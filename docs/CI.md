@@ -27,7 +27,7 @@ npx healwright run healwright-tests --base-url http://localhost:3000
 |---|---|
 | `<paths...>` | Test JSON files or folders (searched for `*.json`). A file may hold one test, an array, or `{ "tests": [...] }`. |
 | `--data-dir <dir>` | Read tests straight from a studio data folder instead (read-only; encrypted stores need `DATA_KEY`). |
-| `--server <url>` | Read tests from a running studio (`STUDIO_TOKEN` or `--token`). |
+| `--server <url>` | Read tests from a running studio (`--token` or `STUDIO_TOKEN`). With sign-in on, use a personal API token: it sees the tests you can see (docs/TEAM.md). |
 | `--base-url <url>` | Run against another environment. Every URL on the origin a test was recorded on (say `http://localhost:3000`) moves to this origin; other sites are left alone. Also `HEALWRIGHT_BASE_URL`. |
 | `--project`, `--grep`, `--grep-invert` | Choose which tests run. `--list` prints the selection. |
 | `--tenant <id>` | The tenant (data scope) the tests belong to. Default `default`. |

@@ -1,14 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
-import { api, connectWs, type EditProposal } from './api';
+import { api, connectWs, teamApi, type ActivityEvent, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
+import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
+/** Works out who is signed in (or shows sign-in), then renders the studio. */
 export function App() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refreshMe = useCallback(() => teamApi.me().then((m) => { setMe(m); setError(null); }).catch((e) => setError(e.message)), []);
+  useEffect(() => {
+    void refreshMe();
+    const onSignedOut = () => void refreshMe();
+    window.addEventListener('hw-signed-out', onSignedOut);
+    return () => window.removeEventListener('hw-signed-out', onSignedOut);
+  }, [refreshMe]);
+  if (!me) return <div className="p-6 text-sm text-slate-500">{error ? `Cannot reach the studio: ${error}` : 'Loading…'}</div>;
+  if (!me.user && me.mode === 'none') {
+    return <div className="p-6 text-sm text-slate-700">This studio is protected by an access token. Open it with the link that includes <code>?token=…</code>.</div>;
+  }
+  if (!me.user) return <AuthScreen me={me} onSignedIn={refreshMe} />;
+  return <Studio key={me.user.id} me={me} refreshMe={refreshMe} />;
+}
+
+function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }) {
+  // --- team: workspace, role, comments, activity ---
+  const [workspaceId, setWorkspaceId] = useState<string>(() => localStorage.getItem('workspace') ?? 'default');
+  const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
+  const role = current?.role;
+  const canEdit = role === 'editor' || role === 'owner';
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [commentStep, setCommentStep] = useState<string | null>(null);
+  const [activity, setActivity] = useState<ActivityEvent[]>([]);
+  const [activityScope, setActivityScope] = useState<'test' | 'workspace'>('workspace');
+  const [dialog, setDialog] = useState<'team' | 'people' | 'tokens' | 'share' | null>(null);
+  const teamRef = useRef({ workspaceId: current?.id, draftId: undefined as string | undefined, scope: activityScope });
+
   const [tests, setTests] = useState<TestCase[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -22,7 +54,7 @@ export function App() {
   const [url, setUrl] = useState(`${location.origin}/fixtures/login.html`);
   const [tabs, setTabs] = useState<{ alias: string; url: string }[]>([]);
   const [activeTab, setActiveTab] = useState('page');
-  const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai'>('steps');
+  const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity'>('steps');
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
@@ -40,6 +72,8 @@ export function App() {
   const frameSink = useRef<(d: string) => void>(() => {});
   const sessionRef = useRef<string | null>(null);
   sessionRef.current = sessionId;
+  teamRef.current = { workspaceId: current?.id, draftId: draft.id, scope: activityScope };
+  const refreshTestsRef = useRef<() => void>(() => {});
 
   const ws = useMemo(() => connectWs((m) => {
     const sid = sessionRef.current;
@@ -56,10 +90,32 @@ export function App() {
     else if (m.t === 'windowClosed' && m.sessionId === sid) setWindowClosed(true);
     else if (m.t === 'testUpdated') setDraft((d) => (d.id === m.test.id && !sessionRef.current ? { ...m.test } : d));
     else if (m.t === 'execution') setExecutions((e) => ({ ...e, [m.execution.id]: m.execution }));
+    // team events
+    else if (m.t === 'comment' && m.comment.testId === teamRef.current.draftId) setComments((cs) => [...cs.filter((c) => c.id !== m.comment.id), m.comment].sort((a, b) => a.createdAt - b.createdAt));
+    else if (m.t === 'commentDeleted') setComments((cs) => cs.filter((c) => c.id !== m.id));
+    else if (m.t === 'activity') {
+      const e = m.event as ActivityEvent;
+      const { workspaceId: ws, draftId, scope } = teamRef.current;
+      if (e.workspaceId === ws && (scope === 'workspace' || e.testId === draftId)) setActivity((a) => [e, ...a.filter((x) => x.id !== e.id)].slice(0, 200));
+      if (e.workspaceId === ws && /^test\.(created|deleted|renamed|cloned|moved_in|moved_out)$/.test(e.action)) refreshTestsRef.current();
+    }
+    else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
+    else if (m.t === 'members') void refreshMe();
   }), []);
   useEffect(() => () => ws.close(), [ws]);
 
-  const refreshTests = useCallback(() => api.tests().then(setTests).catch((e) => setError(e.message)), []);
+  const refreshTests = useCallback(() => (current ? api.tests(current.id).then(setTests).catch((e) => setError(e.message)) : Promise.resolve(setTests([]))), [current?.id]);
+  refreshTestsRef.current = () => void refreshTests();
+  useEffect(() => { if (current) localStorage.setItem('workspace', current.id); }, [current?.id]);
+  // Comments follow the open test; the activity feed follows the workspace (or the test).
+  useEffect(() => {
+    setComments([]); setCommentStep(null);
+    if (draft.id) teamApi.comments(draft.id).then(setComments).catch(() => {});
+  }, [draft.id]);
+  useEffect(() => {
+    if (!current || panel !== 'activity') return;
+    teamApi.activity(current.id, activityScope === 'test' ? draft.id : undefined).then(setActivity).catch(() => {});
+  }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
     api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
@@ -77,6 +133,7 @@ export function App() {
   // ----- persistence of edits -----
   const persistTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const updateActions = (actions: Action[]) => {
+    if (!canEdit) return;
     setDraft((d) => ({ ...d, actions }));
     if (sessionId) void api.setSessionActions(sessionId, actions);
     if (draft.id && !sessionId) {
@@ -85,15 +142,16 @@ export function App() {
     }
   };
   const saveDraft = async (): Promise<string> => {
+    if (!canEdit) throw new Error('You have view-only access to this workspace');
     if (sessionId) { const t = await api.saveSession(sessionId, draft.name, draft.id); setDraft({ ...t }); await refreshTests(); return t.id; }
     if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables }); await refreshTests(); return draft.id; }
-    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables });
+    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, workspaceId: current?.id });
     setDraft({ ...t }); await refreshTests(); return t.id;
   };
 
   // ----- recording controls -----
   const startRecording = guard(async () => {
-    const s = await api.startSession(url, draft.id, liveWanted && liveAvailable);
+    const s = await api.startSession(url, draft.id, liveWanted && liveAvailable, current?.id);
     setViewport(s.viewport); setSessionId(s.id); setSessionLive(s.live); setWindowClosed(false); setMode('record'); setPanel('steps');
   });
   const stopRecording = guard(async () => {
@@ -166,9 +224,29 @@ export function App() {
   })();
 
   const importJson = (file: File) => guard(async () => {
-    const t = await api.createTest(JSON.parse(await file.text()));
+    const t = await api.createTest({ ...JSON.parse(await file.text()), workspaceId: current?.id });
     await refreshTests(); setDraft(t);
   })();
+
+  const switchWorkspace = (id: string) => guard(async () => {
+    if (sessionId) throw new Error('Stop the current recording first');
+    setWorkspaceId(id); setDraft(EMPTY); setCurrentExec(null); setProposal(null);
+  })();
+  const createWorkspace = (name: string) => guard(async () => {
+    const w = await teamApi.createWorkspace(name);
+    await refreshMe(); setWorkspaceId(w.id); setDraft(EMPTY);
+  })();
+  const shareTest = async (ws: string, mode: 'copy' | 'move') => {
+    await teamApi.share(draft.id!, ws, mode);
+    if (mode === 'move') { setDraft(EMPTY); await refreshTests(); }
+  };
+  const openComments = (stepId: string | null) => { setCommentStep(stepId); setPanel('comments'); };
+  const commentCounts = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const c of comments) if (c.stepId && !c.resolved) out[c.stepId] = (out[c.stepId] ?? 0) + 1;
+    return out;
+  }, [comments]);
+  const openComments_ = comments.filter((c) => !c.resolved).length;
 
   const recording = !!sessionId;
   return (
@@ -176,19 +254,25 @@ export function App() {
       {/* header */}
       <header className="flex items-center gap-3 px-4 py-2 bg-white border-b border-slate-200">
         <span className="font-semibold text-indigo-700 whitespace-nowrap">● healwright</span>
-        <select data-testid="test-select" className="inp w-56" value={draft.id ?? ''} onChange={(e) => loadTest(e.target.value)}>
-          <option value="">+ New test</option>
+        <WorkspaceSwitcher workspaces={me.workspaces} current={current} onChange={switchWorkspace} onCreate={createWorkspace} />
+        <select data-testid="test-select" className="inp !w-48 min-w-0" value={draft.id ?? ''} onChange={(e) => loadTest(e.target.value)}>
+          <option value="">{canEdit ? '+ New test' : '(choose a test)'}</option>
           {tests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
-        <input data-testid="test-name" className="inp w-56" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Test name" />
-        <Btn onClick={guard(async () => { await saveDraft(); })}>Save</Btn>
-        <Btn disabled={!draft.id} onClick={guard(async () => { const c = await api.cloneTest(draft.id!); await refreshTests(); setDraft(c); })}>Clone</Btn>
-        <Btn disabled={!draft.id || recording} onClick={guard(async () => { await api.deleteTest(draft.id!); setDraft(EMPTY); await refreshTests(); })}>Delete</Btn>
+        <input data-testid="test-name" className="inp !w-48 min-w-0" value={draft.name} readOnly={!canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Test name" />
+        <Btn disabled={!canEdit} onClick={guard(async () => { await saveDraft(); })}>Save</Btn>
+        <Btn disabled={!draft.id || !canEdit} onClick={guard(async () => { const c = await api.cloneTest(draft.id!); await refreshTests(); setDraft(c); })}>Clone</Btn>
+        <Btn disabled={!draft.id || recording || !canEdit} onClick={guard(async () => { await api.deleteTest(draft.id!); setDraft(EMPTY); await refreshTests(); })}>Delete</Btn>
+        <Btn data-testid="share" disabled={!draft.id || recording || !canEdit} onClick={() => setDialog('share')}>Share</Btn>
         <Btn disabled={!draft.id} onClick={() => window.open(`/api/tests/${draft.id}/export?format=json`)}>Export JSON</Btn>
-        <label className="text-xs px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-100">Import<input type="file" accept=".json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} /></label>
+        {canEdit && <label className="text-xs px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-100">Import<input type="file" accept=".json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} /></label>}
         <div className="flex-1" />
         {error && <span className="text-xs text-red-700 max-w-md truncate" title={error}>⚠ {error}</span>}
+        {me.mode !== 'none' && current && <Btn data-testid="members-btn" onClick={() => setDialog('team')} title="Workspace members">👥 Members</Btn>}
+        <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
       </header>
+      {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}
+      {current && !canEdit && <div className="px-4 py-1.5 text-xs bg-slate-100 border-b border-slate-200" data-testid="view-only">View only: you are a viewer in {current.name}. You can read tests and runs, and comment.</div>}
 
       <div className="flex-1 min-h-0 flex gap-3 p-3">
         {/* browser preview */}
@@ -206,7 +290,7 @@ export function App() {
                 <input data-testid="live-toggle" type="checkbox" disabled={!liveAvailable} checked={liveWanted && liveAvailable} onChange={(e) => setLiveWanted(e.target.checked)} /> Live window
               </label>
             )}
-            {!recording && <Btn data-testid="record" variant="danger" onClick={startRecording}>● Record</Btn>}
+            {!recording && <Btn data-testid="record" variant="danger" disabled={!canEdit} onClick={startRecording}>● Record</Btn>}
             {recording && mode === 'record' && <Btn onClick={() => setRecMode('paused')}>❚❚ Pause</Btn>}
             {recording && mode === 'paused' && <Btn onClick={() => setRecMode('record')}>● Resume</Btn>}
             {recording && <Btn data-testid="assert-mode" onClick={() => setRecMode(mode === 'assert' ? 'record' : 'assert')}>{mode === 'assert' ? 'Cancel pick' : '✔ Add assertion'}</Btn>}
@@ -229,13 +313,13 @@ export function App() {
         {/* side panel */}
         <section className="flex-[2] min-w-[380px] flex flex-col bg-white rounded-lg border border-slate-200 overflow-hidden">
           <div className="flex items-center border-b border-slate-200">
-            {(['steps', 'code', 'results', 'ai'] as const).map((p) => (
-              <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} className={`px-4 py-2 text-sm capitalize ${panel === p ? 'border-b-2 border-indigo-600 font-medium' : 'text-slate-500'}`}>
-                {p === 'ai' ? '✨ AI' : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}
+            {(['steps', 'code', 'results', 'ai', 'comments', 'activity'] as const).map((p) => (
+              <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} className={`px-3 py-2 text-sm capitalize ${panel === p ? 'border-b-2 border-indigo-600 font-medium' : 'text-slate-500'}`}>
+                {p === 'ai' ? '✨ AI' : p === 'comments' ? '💬' : p === 'activity' ? 'Activity' : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
               </button>
             ))}
             <div className="flex-1" />
-            <Btn data-testid="run" variant="primary" className="mr-2" disabled={!draft.actions.length || exec?.status === 'running'} onClick={() => run()}>▶ Run test</Btn>
+            <Btn data-testid="run" variant="primary" className="mr-2" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()}>▶ Run test</Btn>
           </div>
           <div className="flex-1 min-h-0 overflow-auto">
             {panel === 'steps' && (
@@ -245,26 +329,35 @@ export function App() {
                   results={exec?.testId === draft.id ? exec?.steps : undefined}
                   onChange={updateActions}
                   onEdit={setEditing}
-                  canReplay={draft.actions.length > 0}
+                  canReplay={draft.actions.length > 0 && canEdit}
+                  readOnly={!canEdit}
+                  commentCounts={commentCounts}
+                  onComment={draft.id ? (id) => openComments(id) : undefined}
                   onReplay={(o) => run(o)}
                   onAssertOn={(i) => { const a = draft.actions[i]; setPick({ target: a.target!, snapshot: {}, pageAlias: a.pageAlias, url: a.metadata.url, insertAt: i + 1 }); }}
                 />
-                <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2">
+                {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2">
                   <Btn onClick={() => setPageAssert(true)}>+ Assert URL / title</Btn>
                   <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action])}>+ Wait for network idle</Btn>
                   <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action])}>+ Navigate</Btn>
-                </div>
+                </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
                 <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} />
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
             {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} />}
+            {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
+            {panel === 'activity' && <ActivityPanel events={activity} scope={activityScope} onScope={setActivityScope} hasTest={!!draft.id} />}
             {panel === 'ai' && <AiPanel enabled={aiStatus.enabled} model={aiStatus.model} busy={aiBusy} proposal={proposal} onAsk={askAi} onAccept={acceptAi} onReject={rejectAi} />}
           </div>
         </section>
       </div>
 
+      {dialog === 'team' && current && <TeamModal workspace={current} me={me} onClose={() => setDialog(null)} onChanged={() => void refreshMe()} />}
+      {dialog === 'people' && <PeopleModal me={me} onClose={() => setDialog(null)} />}
+      {dialog === 'tokens' && <TokensModal onClose={() => setDialog(null)} />}
+      {dialog === 'share' && draft.id && current && <ShareModal testName={draft.name} workspaces={me.workspaces} currentId={current.id} onShare={shareTest} onClose={() => setDialog(null)} />}
       {editing !== null && draft.actions[editing] && (
         <StepEditor action={draft.actions[editing]} onClose={() => setEditing(null)} onSave={(a) => { updateActions(draft.actions.map((x, i) => (i === editing ? a : x))); setEditing(null); }} />
       )}

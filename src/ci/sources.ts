@@ -129,7 +129,7 @@ export class ServerSource implements TestSource {
     if (this.token) headers.authorization = `Bearer ${this.token}`;
     let res: Response;
     try { res = await this.fetchImpl(url, { headers }); } catch (e) { throw new ConfigError(`Could not reach ${url.origin}: ${(e as Error).message}`); }
-    if (res.status === 401) throw new ConfigError(`${url.origin} needs a token: set STUDIO_TOKEN or pass --token`);
+    if (res.status === 401) throw new ConfigError(`${url.origin} needs a token: pass --token (a personal API token when the studio has sign-in on) or set STUDIO_TOKEN`);
     if (!res.ok) throw new ConfigError(`${url} answered ${res.status}`);
     const list = await res.json() as unknown[];
     if (!Array.isArray(list)) throw new ConfigError(`${url} did not return a list of tests`);
