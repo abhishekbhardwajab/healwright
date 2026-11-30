@@ -199,12 +199,31 @@ export class RecorderSession extends EventEmitter {
    * back/forward move the history index without adding entries, and address-bar
    * navigations carry a 'typed'-like transition type.
    */
-  private async onLiveNavigation(p: Page, url: string, expecting: boolean) {
+  /**
+   * Navigation history of a tab. A CDP session can stop being attached to the
+   * page when Chromium swaps the renderer during a navigation ("Not attached to
+   * an active page"); a fresh session is opened and the call retried once, so a
+   * busy machine does not lose (or misclassify) back/forward/typed navigations.
+   */
+  private async navigationHistory(p: Page) {
     const cdp = this.historyCdp.get(p);
+    if (!cdp) return undefined;
+    try {
+      return await cdp.send('Page.getNavigationHistory');
+    } catch (e) {
+      if (p.isClosed()) throw e;
+      void cdp.detach().catch(() => {});
+      const fresh = await this.context.newCDPSession(p);
+      this.historyCdp.set(p, fresh);
+      return await fresh.send('Page.getNavigationHistory');
+    }
+  }
+
+  private async onLiveNavigation(p: Page, url: string, expecting: boolean) {
     let kind: 'navigate' | 'goBack' | 'goForward' | 'reload' | null = null;
-    if (cdp) {
+    if (this.historyCdp.has(p)) {
       try {
-        const h = await cdp.send('Page.getNavigationHistory');
+        const h = (await this.navigationHistory(p))!;
         const prev = this.navHistory.get(p);
         const entry = h.entries[h.currentIndex];
         this.navHistory.set(p, { index: h.currentIndex, length: h.entries.length });
