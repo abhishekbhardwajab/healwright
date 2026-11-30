@@ -1,0 +1,50 @@
+# Optional nightly job for YOUR application's repository: runs the tests with
+# AI healing, writes the locator fixes that pass healwright's safety gate back
+# into healwright-tests/, and opens a pull request for a person to review.
+# Fixes that are flagged (possible prompt injection, role change, low
+# confidence...) are never written; they are listed in the report instead.
+name: healwright AI fixes
+
+on:
+  schedule:
+    - cron: '0 3 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  heal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the app
+        run: |
+          npm ci && npm run build
+          nohup npm start > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://localhost:3000 > /dev/null && exit 0; sleep 1; done
+          exit 1
+      - name: healwright tests with AI healing
+        uses: abhishekbhardwajab/healwright@main
+        continue-on-error: true
+        with:
+          tests: healwright-tests
+          base-url: http://localhost:3000
+          ai-healing: auto
+          update-tests: 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+      - name: Open a pull request with the fixes
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: healwright/ai-fixes
+          title: 'healwright: AI locator fixes'
+          commit-message: 'healwright: apply AI locator fixes'
+          add-paths: healwright-tests/
+          body: |
+            healwright found broken locators and fixed them with AI healing.
+            Each fix passed the auto-heal safety gate. Review the diff, and see the
+            healwright-report artifact of this run for screenshots and the fixes it held back.

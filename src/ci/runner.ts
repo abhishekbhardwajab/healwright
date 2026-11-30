@@ -1,0 +1,245 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { describeAction, type Action, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { ReplayEngine } from '../replay/ReplayEngine.js';
+import { SecretVault } from '../recorder/secrets.js';
+import { closeBrowser } from '../recorder/browser.js';
+import type { AiModel } from '../ai/types.js';
+import { applyHealProposal } from '../ai/edit.js';
+import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
+import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
+
+export interface RunOptions {
+  /** Folder for screenshots and other per-run artifacts. */
+  artifactsDir: string;
+  tenant?: string;
+  /** Replace the origin the tests were recorded on (e.g. http://localhost:3000) with this one. */
+  baseUrl?: string;
+  workers?: number;
+  /** Re-runs of a failed test. A test that passes on a re-run is reported as flaky. */
+  retries?: number;
+  /** Per-test wall-clock limit. */
+  testTimeoutMs?: number;
+  stepTimeoutMs?: number;
+  screenshots?: 'every-step' | 'on-failure' | 'off';
+  variables?: Record<string, string>;
+  /** off (default in CI) | suggest (heal the run, report the fix) | auto (also write safe fixes back to the test file). */
+  aiHealing?: 'off' | 'suggest' | 'auto';
+  ai?: AiModel;
+  autoHeal?: AutoHealPolicy;
+  /** Write fixes that pass the auto-heal gate back to single-test JSON files. */
+  updateTests?: boolean;
+  failOnFlaky?: boolean;
+  ci?: CiMetadata;
+  /** Progress callback, e.g. for console output. */
+  onResult?: (r: TestRunResult, index: number, total: number) => void;
+  onStart?: (t: LoadedTest, attempt: number) => void;
+  env?: NodeJS.ProcessEnv;
+}
+
+/** Origin a test was recorded against: startUrl, else the first navigate step. */
+export function recordedOrigin(t: TestCase): string | undefined {
+  const first = t.startUrl ?? t.actions.find((a): a is Extract<Action, { type: 'navigate' }> => a.type === 'navigate')?.url ?? t.actions[0]?.metadata?.url;
+  try { const u = new URL(first ?? ''); return /^https?:$/.test(u.protocol) ? u.origin : undefined; } catch { return undefined; }
+}
+
+/**
+ * Points a test at another environment: every URL on the recorded origin
+ * (navigate steps, recorded page URLs, expected navigations, literal URL
+ * assertions) is moved to `baseUrl`'s origin. URLs on other sites are left
+ * alone, as are regex assertions. The original test is not modified.
+ */
+export function withBaseUrl(t: TestCase, baseUrl: string): TestCase {
+  const from = recordedOrigin(t);
+  let to: string;
+  try { to = new URL(baseUrl).origin; } catch { throw new Error(`Invalid base URL: ${baseUrl}`); }
+  if (!from || from === to) return t;
+  const move = (u?: string) => (u && (u === from || u.startsWith(from + '/') || u.startsWith(from + '?') || u.startsWith(from + '#')) ? to + u.slice(from.length) : u);
+  const next = structuredClone(t);
+  next.startUrl = move(next.startUrl);
+  for (const a of next.actions) {
+    a.metadata.url = move(a.metadata.url) ?? a.metadata.url;
+    if (a.type === 'navigate') a.url = move(a.url)!;
+    if (a.signals?.navigation) a.signals.navigation.url = move(a.signals.navigation.url)!;
+    if (a.target?.framePath) for (const h of a.target.framePath) h.url = move(h.url);
+    if (a.type === 'assert' && a.assertion.kind === 'url' && !a.assertion.regex) a.assertion.expected = move(a.assertion.expected);
+  }
+  return next;
+}
+
+/** Secrets the tests need, read from the environment, so they are masked in logs and reports. */
+export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: SecretVault; missing: string[] } {
+  const vault = new SecretVault();
+  const missing = new Set<string>();
+  for (const t of tests) for (const a of t.actions) {
+    if (a.type === 'fill' && a.secretVariable && !a.disabled) {
+      const v = env[a.secretVariable];
+      if (v === undefined) missing.add(a.secretVariable);
+      else vault.set(a.secretVariable, v);
+    }
+  }
+  return { vault, missing: [...missing].sort() };
+}
+
+function firstFailure(e: Execution): { error?: string; failedStep?: number } {
+  const s = e.steps.find((x) => x.status === 'failed');
+  if (s) return { error: `Step ${s.index + 1}: ${(s.error ?? 'failed').split('\n')[0]}`, failedStep: s.index };
+  const log = [...e.logs].reverse().find((l) => l.level === 'error');
+  if (e.status === 'stopped') return { error: 'Timed out (test timeout reached)' };
+  return { error: log?.message ?? `Execution ${e.status}` };
+}
+
+async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
+  const test = o.baseUrl ? withBaseUrl(item.test, o.baseUrl) : item.test;
+  const attempts: Execution[] = [];
+  const started = Date.now();
+  for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
+    o.onStart?.(item, attempt);
+    const engine = new ReplayEngine(test, {
+      stepTimeoutMs: o.stepTimeoutMs,
+      screenshots: o.screenshots ?? 'on-failure',
+      variables: o.variables,
+      // The runner never lets the engine touch the saved test; write-back is handled below.
+      aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
+    }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai });
+    const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
+    const ex = await engine.run();
+    clearTimeout(timer);
+    attempts.push(ex);
+    if (ex.status === 'passed') break;
+  }
+  const last = attempts[attempts.length - 1];
+  const outcome = last.status === 'passed' ? (attempts.length > 1 ? 'flaky' : 'passed') : 'failed';
+  const healProposals: HealProposal[] = attempts.flatMap((e) => e.healProposals ?? []);
+  const result: TestRunResult = {
+    testId: item.test.id,
+    name: item.test.name,
+    projectId: item.test.projectId,
+    source: item.source,
+    outcome,
+    durationMs: Date.now() - started,
+    stepNames: test.actions.map((a) => (a.name || describeAction(a)) + (a.disabled ? ' (disabled)' : '')),
+    attempts,
+    healedSteps: last.steps.filter((s) => s.healed).length,
+    healProposals,
+    ...(outcome === 'failed' ? firstFailure(last) : {}),
+  };
+
+  if (o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
+    // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
+    const safe = selectAutoApplicable(last.healProposals, o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
+    let cur = item.test; // write against the original (un-rebased) test so recorded URLs stay as they were
+    for (const p of safe) {
+      try { cur = applyHealProposal(cur, p); p.status = 'accepted'; } catch { /* step no longer exists */ }
+    }
+    if (cur !== item.test) {
+      writeFileSync(item.file, JSON.stringify({ ...cur, updatedAt: Date.now() }, null, 2) + '\n');
+      result.updatedFile = item.file;
+    }
+  }
+  return result;
+}
+
+/** Runs tests headlessly with a small worker pool and returns the report model. */
+export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<RunReport> {
+  const env = opts.env ?? process.env;
+  const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts };
+  mkdirSync(o.artifactsDir, { recursive: true });
+  const { vault } = vaultFor(tests.map((t) => t.test), env);
+  const startedAt = Date.now();
+  const results: TestRunResult[] = new Array(tests.length);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    while (next < tests.length) {
+      const i = next++;
+      results[i] = await runOne(tests[i], o, vault);
+      o.onResult?.(results[i], ++done, tests.length);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(o.workers, tests.length)) }, worker));
+  } finally {
+    await closeBrowser();
+  }
+  const count = (k: TestRunResult['outcome']) => results.filter((r) => r.outcome === k).length;
+  return {
+    tool: 'healwright',
+    version: 1,
+    tenant: o.tenant ?? 'default',
+    startedAt,
+    finishedAt: Date.now(),
+    ci: o.ci ?? { provider: 'local' },
+    options: { baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky },
+    totals: {
+      total: results.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
+      healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),
+    },
+    tests: results,
+  };
+}
+
+/** 0 = green, 1 = test failures (or flaky tests with --fail-on-flaky). Configuration errors exit 2 before a run. */
+export function exitCodeFor(r: RunReport): 0 | 1 {
+  if (r.totals.failed > 0) return 1;
+  if (r.options.failOnFlaky && r.totals.flaky > 0) return 1;
+  return 0;
+}
+
+/** Commit, branch and run link from the CI provider's environment. */
+export function detectCi(env: NodeJS.ProcessEnv = process.env): CiMetadata {
+  if (env.GITHUB_ACTIONS === 'true') {
+    const server = env.GITHUB_SERVER_URL ?? 'https://github.com';
+    const pr = /^refs\/pull\/(\d+)\//.exec(env.GITHUB_REF ?? '')?.[1];
+    return {
+      provider: 'github-actions',
+      commit: env.GITHUB_SHA,
+      branch: env.GITHUB_HEAD_REF || env.GITHUB_REF_NAME,
+      pullRequest: pr,
+      runId: env.GITHUB_RUN_ID,
+      repository: env.GITHUB_REPOSITORY,
+      runUrl: env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID ? `${server}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` : undefined,
+    };
+  }
+  if (env.JENKINS_URL || env.JENKINS_HOME) {
+    return {
+      provider: 'jenkins',
+      commit: env.GIT_COMMIT,
+      branch: env.CHANGE_BRANCH || env.BRANCH_NAME || env.GIT_BRANCH,
+      pullRequest: env.CHANGE_ID,
+      runId: env.BUILD_NUMBER,
+      runUrl: env.BUILD_URL,
+      repository: env.GIT_URL,
+    };
+  }
+  if (env.GITLAB_CI === 'true') {
+    return {
+      provider: 'gitlab',
+      commit: env.CI_COMMIT_SHA,
+      branch: env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME || env.CI_COMMIT_REF_NAME,
+      pullRequest: env.CI_MERGE_REQUEST_IID,
+      runId: env.CI_PIPELINE_ID,
+      runUrl: env.CI_PIPELINE_URL,
+      repository: env.CI_PROJECT_PATH,
+    };
+  }
+  if (env.CI) return { provider: 'ci', commit: env.GIT_COMMIT ?? env.COMMIT_SHA, branch: env.BRANCH_NAME };
+  return { provider: 'local' };
+}
+
+/** Writes JSON for each test of a source to a folder: what teams commit next to their code. */
+export function exportTests(tests: LoadedTest[], outDir: string): string[] {
+  mkdirSync(outDir, { recursive: true });
+  const used = new Set<string>();
+  return tests.map(({ test }) => {
+    let slug = test.name.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'test';
+    for (let n = 2; used.has(slug); n++) slug = `${slug.replace(/-\d+$/, '')}-${n}`;
+    used.add(slug);
+    const file = path.join(outDir, `${slug}.json`);
+    // Record-time screenshots live in the studio's data folder and mean nothing elsewhere.
+    const portable = structuredClone(test);
+    for (const a of portable.actions) delete a.metadata.screenshot;
+    writeFileSync(file, JSON.stringify(portable, null, 2) + '\n');
+    return file;
+  });
+}

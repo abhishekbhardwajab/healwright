@@ -179,6 +179,17 @@ docker compose up --build
 
 The image is based on `mcr.microsoft.com/playwright:v1.63.0-noble`. It has not been built in the environment where this PoC was developed. See the limitations in docs/ARCHITECTURE.md.
 
+## Run your tests in CI
+
+Export your tests, commit them with your app, and run them on every change:
+
+```bash
+npx healwright export --data-dir ./data --out healwright-tests   # once, or Export → JSON in the studio
+npx healwright run healwright-tests --base-url http://localhost:3000 --retries 1
+```
+
+It runs headless, writes `healwright-report/` (JUnit XML, a single-file HTML report, `results.json`, screenshots), and exits 0 (passed), 1 (tests failed) or 2 (configuration error). The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), and there are ready-made [GitHub Actions](examples/ci/github-actions.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) examples. See **[docs/CI.md](docs/CI.md)** for every option, flaky-test detection, and AI healing in CI.
+
 ## Security
 
 The studio drives a real browser and stores your tests, so it is built to be safe to run locally:
@@ -207,11 +218,12 @@ npm run dev       # hot reload: API on :3000, UI on :5173
 ## Tests
 
 ```bash
-npm test          # 68 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 79 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
                   # 5 live browser window tests (skipped without a display; use `xvfb-run -a npm test` on a server),
+                  # 11 CI runner tests (sources, base URL, reports, exit codes, flaky, AI fix write-back),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck
@@ -236,6 +248,10 @@ src/ai/guard.ts               prompt-injection defences: escaping, kind checks, 
 src/ai/edit.ts                prompt edits: operation validation, apply, diff; heal-proposal apply
 src/server/index.ts           REST + WebSocket API
 src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and store)
+src/cli/main.ts               `healwright` command: run (CI) and export
+src/ci/                       headless runner: test sources, base URL, retries/flaky, JUnit/HTML/JSON reports
+action.yml                    GitHub Action wrapping the CLI
+examples/                     example tests and CI pipelines (GitHub Actions, Jenkins, GitLab)
 web/                          React studio (Vite, Tailwind, Monaco)
 fixtures/site/                demo pages used by the tests
 tests/                        scenario, UI, codegen tests

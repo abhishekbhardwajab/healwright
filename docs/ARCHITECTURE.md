@@ -204,7 +204,8 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 | P2 | Firefox and WebKit execution (the model and replay are browser-neutral; the recorder's CDP screencast is Chromium-only) | Cross-browser |
 | P2 ✅ | AI stage for healing with explanation and one-click "accept healed locator"; prompt-driven test editing with a reviewable diff (section 8) | Reliability, faster maintenance |
 | P2 | Attribute-similarity scoring before the AI stage (cheaper, deterministic) | Reliability |
-| P3 | Scheduling, suites, CI trigger API, Slack/Jira hooks | Operational features |
+| P3 ✅ | Headless CI runner (`healwright run`) with JUnit/HTML/JSON reports, exit codes, retries and flaky detection; GitHub Action; Jenkins and GitLab examples (docs/CI.md) | Run recorded tests on every change |
+| P3 | Scheduling, suites, CI trigger API (server-side runs posting results back), Slack/Jira hooks | Operational features |
 
 ## 7. Known limitations (honest list)
 
