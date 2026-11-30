@@ -1,0 +1,148 @@
+import { createHash } from 'node:crypto';
+import { describeAction, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { selectorLabel } from '../selectors/locator.js';
+import type { RunReport, TestRunResult } from '../ci/types.js';
+import type { HealRecord, RunBatch, RunRecord, RunStepRecord } from './types.js';
+
+/** Bounds for an uploaded results.json, so one upload cannot bloat the store. */
+export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200, text: 300 } as const;
+
+const clip = (s: unknown, n: number = UPLOAD_LIMITS.text) => (typeof s === 'string' ? (s.length > n ? s.slice(0, n - 1) + '…' : s) : undefined);
+const firstLine = (s?: string) => clip(s?.split('\n')[0]);
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+function healRecord(h: HealProposal, stepName: string, extra: Partial<HealRecord> = {}): HealRecord {
+  return {
+    id: String(h.id),
+    actionId: String(h.actionId),
+    stepIndex: num(h.stepIndex) ?? 0,
+    stepName: clip(stepName) ?? `Step ${(num(h.stepIndex) ?? 0) + 1}`,
+    source: h.source === 'ai' ? 'ai' : 'fallback',
+    status: h.status === 'accepted' || h.status === 'rejected' ? h.status : 'pending',
+    confidence: num(h.confidence),
+    model: clip(h.model, 80),
+    locator: h.selectors?.[0] ? clip(safeLabel(h.selectors[0])) : undefined,
+    riskFlags: Array.isArray(h.riskFlags) ? h.riskFlags.slice(0, 10).map((f) => clip(String(f), 120)!) : undefined,
+    ...extra,
+  };
+}
+
+function safeLabel(sel: HealProposal['selectors'][number]): string | undefined {
+  try { return selectorLabel(sel); } catch { return undefined; }
+}
+
+/**
+ * A studio execution as a history record. Partial runs (one step, or "run from
+ * here") and stopped runs are not history: they would skew pass rates.
+ */
+export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' | 'projectId' | 'actions'>, opts: { autoApplied?: Set<string> } = {}): RunRecord | undefined {
+  if (e.status !== 'passed' && e.status !== 'failed') return undefined;
+  if (e.options?.onlyStep !== undefined || e.options?.fromStep !== undefined) return undefined;
+  const names = new Map(t.actions.map((a) => [a.id, a.name || describeAction(a)]));
+  const finishedAt = e.finishedAt ?? Date.now();
+  const failed = e.steps.find((s) => s.status === 'failed');
+  return {
+    id: e.id,
+    workspaceId: t.projectId,
+    testId: t.id,
+    testName: t.name,
+    source: 'studio',
+    outcome: e.status,
+    startedAt: e.startedAt,
+    finishedAt,
+    durationMs: Math.max(0, finishedAt - e.startedAt),
+    attempts: 1,
+    actorId: e.startedBy,
+    error: failed ? firstLine(failed.error) ?? 'Step failed' : undefined,
+    failedStep: failed?.index,
+    steps: e.steps.map((s) => ({
+      actionId: s.actionId, index: s.index, name: clip(names.get(s.actionId) ?? `Step ${s.index + 1}`)!, status: s.status,
+      durationMs: s.durationMs, healed: s.healed || undefined, error: s.status === 'failed' ? firstLine(s.error) : undefined,
+    })),
+    heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
+  };
+}
+
+export class UploadError extends Error {}
+
+/** Same report uploaded twice (a re-run job, a retried step) maps to the same batch. */
+export function batchIdFor(r: Pick<RunReport, 'tenant' | 'startedAt' | 'finishedAt' | 'ci'>, workspaceId: string): string {
+  const key = [r.tenant, workspaceId, r.startedAt, r.finishedAt, r.ci?.provider, r.ci?.runId, r.ci?.commit].join('|');
+  return 'ci-' + createHash('sha256').update(key).digest('hex').slice(0, 20);
+}
+
+/**
+ * Turns an uploaded results.json (RunReport v1) into history records for one
+ * workspace. Validates the shape, copies only what the dashboard needs (no
+ * logs, screenshots or selectors beyond a label) and bounds every list.
+ */
+export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: string, tenant: string): { batch: RunBatch; runs: RunRecord[] } {
+  const r = raw as Partial<RunReport> | null;
+  if (!r || typeof r !== 'object' || r.tool !== 'healwright') throw new UploadError('Not a healwright results.json (expected "tool": "healwright")');
+  if (r.version !== 1) throw new UploadError(`Unsupported results.json version ${String(r.version)}; this studio reads version 1`);
+  if ((r.tenant ?? 'default') !== tenant) throw new UploadError(`This report is for tenant "${r.tenant}", but this studio holds tenant "${tenant}"`);
+  if (!Array.isArray(r.tests)) throw new UploadError('results.json has no "tests" list');
+  if (r.tests.length > UPLOAD_LIMITS.tests) throw new UploadError(`Too many tests in one report (max ${UPLOAD_LIMITS.tests})`);
+  const startedAt = num(r.startedAt);
+  const finishedAt = num(r.finishedAt);
+  if (startedAt === undefined || finishedAt === undefined) throw new UploadError('results.json needs startedAt and finishedAt');
+  const ci = {
+    provider: clip(r.ci?.provider, 40) ?? 'ci',
+    commit: clip(r.ci?.commit, 80), branch: clip(r.ci?.branch, 200), pullRequest: clip(r.ci?.pullRequest, 40),
+    runId: clip(r.ci?.runId, 80), runUrl: safeUrl(r.ci?.runUrl), repository: clip(r.ci?.repository, 200),
+  };
+  const batchId = batchIdFor({ tenant, startedAt, finishedAt, ci }, workspaceId);
+  const runs: RunRecord[] = [];
+  for (const t of r.tests as Partial<TestRunResult>[]) {
+    if (!t || typeof t !== 'object' || typeof t.testId !== 'string' || !t.testId) throw new UploadError('Every test in results.json needs a testId');
+    if (t.outcome === 'skipped') continue;
+    if (t.outcome !== 'passed' && t.outcome !== 'failed' && t.outcome !== 'flaky') throw new UploadError(`Unknown outcome "${String(t.outcome)}" for test ${t.testId}`);
+    const attempts = Array.isArray(t.attempts) ? t.attempts : [];
+    const last = attempts[attempts.length - 1] as Partial<Execution> | undefined;
+    const stepNames = Array.isArray(t.stepNames) ? t.stepNames : [];
+    const steps: RunStepRecord[] = (Array.isArray(last?.steps) ? last!.steps : []).slice(0, UPLOAD_LIMITS.stepsPerTest).map((s, i) => ({
+      actionId: clip(String(s.actionId ?? i), 80)!,
+      index: num(s.index) ?? i,
+      name: clip(stepNames[num(s.index) ?? i]) ?? `Step ${(num(s.index) ?? i) + 1}`,
+      status: (['passed', 'failed', 'skipped', 'pending', 'running'] as const).includes(s.status as never) ? s.status! : 'pending',
+      durationMs: num(s.durationMs),
+      healed: s.healed ? true : undefined,
+      error: s.status === 'failed' ? firstLine(typeof s.error === 'string' ? s.error : undefined) : undefined,
+    }));
+    const seen = new Set<string>();
+    const heals = (Array.isArray(t.healProposals) ? t.healProposals : []).filter((h) => h && !seen.has(h.id) && seen.add(h.id)).slice(0, UPLOAD_LIMITS.healsPerTest)
+      .map((h) => healRecord(h, stepNames[h.stepIndex] ?? '', h.status === 'accepted' ? { auto: true, decidedAt: finishedAt, decidedBy: uploadedBy } : {}));
+    const firstStart = num((attempts[0] as Partial<Execution> | undefined)?.startedAt) ?? startedAt;
+    const duration = num(t.durationMs) ?? 0;
+    runs.push({
+      id: `${batchId}:${t.testId}`.slice(0, 200),
+      workspaceId,
+      testId: clip(t.testId, 120)!,
+      testName: clip(t.name) ?? t.testId,
+      source: 'ci',
+      outcome: t.outcome,
+      startedAt: firstStart,
+      finishedAt: firstStart + duration,
+      durationMs: duration,
+      attempts: Math.max(1, attempts.length),
+      actorId: uploadedBy,
+      batchId,
+      ci,
+      error: t.outcome === 'failed' ? firstLine(t.error) : undefined,
+      failedStep: num(t.failedStep),
+      steps,
+      heals,
+    });
+  }
+  const count = (k: RunRecord['outcome']) => runs.filter((x) => x.outcome === k).length;
+  const batch: RunBatch = {
+    id: batchId, workspaceId, uploadedAt: Date.now(), uploadedBy, startedAt, finishedAt, ci,
+    totals: { total: runs.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), healedSteps: runs.reduce((n, x) => n + x.steps.filter((s) => s.healed).length, 0) },
+  };
+  return { batch, runs };
+}
+
+function safeUrl(u: unknown): string | undefined {
+  if (typeof u !== 'string') return undefined;
+  try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? clip(x.toString(), 500) : undefined; } catch { return undefined; }
+}

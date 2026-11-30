@@ -106,6 +106,22 @@ With `ANTHROPIC_API_KEY` set:
 
 Only single-test JSON files are rewritten; files holding several tests are left alone.
 
+## 6. Run history and the dashboard
+
+Send each CI run to the studio so it shows up on the
+[test health dashboard](DASHBOARD.md) (flaky tests, pass-rate trend, AI-fix
+history):
+
+```bash
+STUDIO_TOKEN=hwt_... npx healwright run healwright-tests --retries 1 --upload https://studio.example.com --workspace default
+npx healwright upload healwright-report/results.json --upload https://studio.example.com   # an existing report
+```
+
+`--upload` also reads `HEALWRIGHT_UPLOAD_URL`, and `--workspace` reads
+`HEALWRIGHT_WORKSPACE`. The token needs the editor role in the workspace. A
+failed upload prints a warning and does not change the exit code. With the
+GitHub Action, set the `upload-url`, `workspace` and `token` inputs.
+
 ## Multi-tenant notes
 
 Nothing in the runner assumes a single user. Tests reach it through the same

@@ -3,6 +3,7 @@ import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, Hea
 import { api, connectWs, teamApi, type ActivityEvent, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
+import { Dashboard } from './dashboard';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
@@ -30,7 +31,10 @@ export function App() {
 
 function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }) {
   // --- team: workspace, role, comments, activity ---
-  const [workspaceId, setWorkspaceId] = useState<string>(() => localStorage.getItem('workspace') ?? 'default');
+  const dashParam = new URLSearchParams(location.search).get('dashboard');
+  const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || localStorage.getItem('workspace') || 'default');
+  const [view, setView] = useState<'studio' | 'dashboard'>(dashParam !== null ? 'dashboard' : 'studio');
+  const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
   const role = current?.role;
   const canEdit = role === 'editor' || role === 'owner';
@@ -101,6 +105,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     }
     else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
     else if (m.t === 'members') void refreshMe();
+    else if (m.t === 'runsChanged' && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
   }), []);
   useEffect(() => () => ws.close(), [ws]);
 
@@ -268,13 +273,18 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {canEdit && <label className="text-xs px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-100">Import<input type="file" accept=".json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} /></label>}
         <div className="flex-1" />
         {error && <span className="text-xs text-red-700 max-w-md truncate" title={error}>⚠ {error}</span>}
+        {current && <Btn data-testid="dashboard-btn" variant={view === 'dashboard' ? 'primary' : 'ghost'} onClick={() => setView(view === 'dashboard' ? 'studio' : 'dashboard')} title="Pass rates, flaky tests and self-heal history">📊 Dashboard</Btn>}
         {me.mode !== 'none' && current && <Btn data-testid="members-btn" onClick={() => setDialog('team')} title="Workspace members">👥 Members</Btn>}
         <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
       </header>
       {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}
       {current && !canEdit && <div className="px-4 py-1.5 text-xs bg-slate-100 border-b border-slate-200" data-testid="view-only">View only: you are a viewer in {current.name}. You can read tests and runs, and comment.</div>}
 
-      <div className="flex-1 min-h-0 flex gap-3 p-3">
+      {view === 'dashboard' && current && (
+        <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => setView('studio')}
+          onOpenTest={(id) => { setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
+      )}
+      <div className={view === 'dashboard' && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
         {/* browser preview */}
         <section className="flex-[3] min-w-0 flex flex-col gap-2 bg-white rounded-lg border border-slate-200 p-2">
           <div className="flex items-center gap-1">

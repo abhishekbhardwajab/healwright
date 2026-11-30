@@ -1,0 +1,102 @@
+import type express from 'express';
+import type { Store } from '../store/Store.js';
+import type { Access } from '../team/access.js';
+import { HttpError, notFound } from '../team/access.js';
+import type { Principal } from '../team/auth.js';
+import { computeInsights } from '../insights/analytics.js';
+import { runsFromReport, UploadError } from '../insights/history.js';
+import type { RunSource } from '../insights/types.js';
+
+type Handler = (req: express.Request, res: express.Response) => unknown;
+type Wrap = (fn: Handler) => express.RequestHandler;
+
+export interface InsightsRouteDeps {
+  store: Store;
+  access: Access;
+  wrap: Wrap;
+  who: (req: express.Request) => Principal;
+  broadcastTo: (workspaceId: string, msg: object) => void;
+  /** Tenant this studio's store holds; uploads for another tenant are refused. */
+  tenant: string;
+  /** Default minutes saved per accepted heal. */
+  minutesPerHeal: number;
+}
+
+/** Default for "time saved": minutes to diagnose and fix one broken locator by hand. Override with HEAL_MINUTES_SAVED. */
+export const DEFAULT_MINUTES_PER_HEAL = 15;
+
+const intParam = (v: unknown, min: number, max: number, fallback: number) => {
+  if (v === undefined || v === '') return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new HttpError(400, `Expected a number, got "${String(v)}"`);
+  return Math.min(Math.max(Math.round(n), min), max);
+};
+const sourceParam = (v: unknown): RunSource | undefined => {
+  if (v === undefined || v === '' || v === 'all') return undefined;
+  if (v === 'studio' || v === 'ci') return v;
+  throw new HttpError(400, 'source must be studio, ci or all');
+};
+
+/**
+ * Run history and the flaky-test / AI-fix dashboard.
+ *
+ *   viewer  read the dashboard and run history
+ *   editor  upload CI results (results.json) into a workspace
+ */
+export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) {
+  const { store, access, wrap, who } = d;
+  /** Role check, plus: the workspace must exist (admins pass role checks for any id). */
+  const workspace = (req: express.Request, need: 'viewer' | 'editor') => {
+    access.require(who(req), req.params.id, need);
+    if (!store.getWorkspace(req.params.id)) throw notFound('workspace');
+    return req.params.id;
+  };
+
+  app.get('/api/workspaces/:id/insights', wrap((req) => {
+    workspace(req, 'viewer');
+    const days = intParam(req.query.days, 1, 365, 30);
+    const source = sourceParam(req.query.source);
+    const now = Date.now();
+    // Two windows: the current one and the one before it, for the pass-rate change.
+    const runs = store.listRuns({ workspaceId: req.params.id, since: now - 2 * days * 86_400_000, limit: 50_000 });
+    return computeInsights(runs, store.listBatches(req.params.id, 50), {
+      days, now, source,
+      minutesPerHeal: intParam(req.query.minutesPerHeal, 0, 480, d.minutesPerHeal),
+      tzOffsetMinutes: intParam(req.query.tz, -840, 840, 0),
+    });
+  }));
+
+  app.get('/api/workspaces/:id/runs', wrap((req) => {
+    workspace(req, 'viewer');
+    return store.listRuns({
+      workspaceId: req.params.id,
+      testId: req.query.testId ? String(req.query.testId) : undefined,
+      source: sourceParam(req.query.source),
+      limit: intParam(req.query.limit, 1, 1000, 100),
+    });
+  }));
+
+  app.get('/api/tests/:id/runs', wrap((req) => {
+    const t = access.test(who(req), req.params.id, 'viewer');
+    return store.listRuns({ workspaceId: t.projectId, testId: t.id, limit: intParam(req.query.limit, 1, 1000, 100) });
+  }));
+
+  /** Ingests a CI run's results.json. Uploading the same report again is a no-op. */
+  app.post('/api/workspaces/:id/runs', wrap((req) => {
+    const p = who(req);
+    workspace(req, 'editor');
+    let parsed;
+    try { parsed = runsFromReport(req.body, req.params.id, p.user.id, d.tenant); }
+    catch (e) { throw new HttpError(e instanceof UploadError ? 400 : 500, (e as Error).message); }
+    const { batch, runs } = parsed;
+    if (store.getBatch(batch.id)) return { batch: store.getBatch(batch.id), runs: 0, duplicate: true };
+    for (const r of runs) store.saveRun(r);
+    store.saveBatch(batch);
+    access.log(p, {
+      workspaceId: req.params.id, action: 'ci.results_uploaded', targetType: 'workspace', targetId: req.params.id,
+      details: { provider: batch.ci.provider, branch: batch.ci.branch ?? null, total: batch.totals.total, failed: batch.totals.failed, flaky: batch.totals.flaky },
+    });
+    d.broadcastTo(req.params.id, { t: 'runsChanged', workspaceId: req.params.id });
+    return { batch, runs: runs.length, duplicate: false };
+  }));
+}

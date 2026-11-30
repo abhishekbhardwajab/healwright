@@ -1,0 +1,222 @@
+import type { HealRecord, RunBatch, RunRecord, RunSource } from './types.js';
+
+/**
+ * Dashboard numbers, computed from run history. Pure functions over
+ * RunRecord[], so a hosted adapter can run the same code on a query result (or
+ * replace it with SQL that returns the same shape).
+ */
+
+export interface InsightsOptions {
+  /** Window in days, ending now. */
+  days: number;
+  now?: number;
+  /** Minutes a person would spend diagnosing and fixing one broken locator by hand. */
+  minutesPerHeal: number;
+  source?: RunSource;
+  /** Day boundaries for the trend, as minutes east of UTC (the browser's -getTimezoneOffset()). */
+  tzOffsetMinutes?: number;
+}
+
+export interface DayBucket { day: string; runs: number; passed: number; failed: number; flaky: number; passRate: number | null }
+
+export interface FlakyTest {
+  testId: string;
+  testName: string;
+  runs: number;
+  /** Passed only on a retry. */
+  retryPasses: number;
+  /** Pass→fail or fail→pass changes between consecutive runs. */
+  flips: number;
+  /** Commits where the same test both passed and failed. */
+  mixedCommits: number;
+  /** 0..1: share of runs that showed flaky behaviour. */
+  score: number;
+  passRate: number;
+  lastOutcome: RunRecord['outcome'];
+  lastRunAt: number;
+}
+
+export interface StepStat {
+  testId: string;
+  testName: string;
+  actionId: string;
+  stepName: string;
+  runs: number;
+  failures: number;
+  failureRate: number;
+  healed: number;
+  avgMs: number;
+  p95Ms: number;
+  lastError?: string;
+}
+
+export interface HealEvent extends HealRecord {
+  runId: string;
+  testId: string;
+  testName: string;
+  runSource: RunSource;
+  at: number;
+  /** Minutes saved by this heal (0 unless accepted). */
+  minutesSaved: number;
+  ci?: RunRecord['ci'];
+}
+
+export interface Insights {
+  window: { days: number; from: number; to: number; source?: RunSource };
+  summary: {
+    runs: number; studioRuns: number; ciRuns: number;
+    passed: number; failed: number; flaky: number;
+    passRate: number | null;
+    /** Change in pass rate (points) against the previous window of the same length. */
+    passRateDelta: number | null;
+    flakyTests: number;
+    testsRun: number;
+    heals: { total: number; accepted: number; auto: number; rejected: number; pending: number; ai: number; fallback: number; acceptanceRate: number | null };
+    minutesSaved: number;
+    minutesPerHeal: number;
+  };
+  trend: DayBucket[];
+  flaky: FlakyTest[];
+  slowestSteps: StepStat[];
+  failingSteps: StepStat[];
+  heals: HealEvent[];
+  recentCiRuns: RunBatch[];
+}
+
+const DAY = 86_400_000;
+const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
+const rate = (a: number, b: number) => (b ? round(a / b) : null);
+
+function dayKey(t: number, tz: number) {
+  return new Date(t + tz * 60_000).toISOString().slice(0, 10);
+}
+
+function p95(xs: number[]) {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.ceil(0.95 * s.length) - 1)];
+}
+
+/** Flaky behaviour per test, worst first. Only tests with at least one sign of flakiness and 2+ runs are listed. */
+export function flakyRanking(runs: RunRecord[]): FlakyTest[] {
+  const byTest = new Map<string, RunRecord[]>();
+  for (const r of runs) (byTest.get(r.testId) ?? byTest.set(r.testId, []).get(r.testId)!).push(r);
+  const out: FlakyTest[] = [];
+  for (const [testId, rs] of byTest) {
+    rs.sort((a, b) => a.startedAt - b.startedAt);
+    if (rs.length < 2 && rs[0].outcome !== 'flaky') continue;
+    const retryPasses = rs.filter((r) => r.outcome === 'flaky').length;
+    let flips = 0;
+    let prev: boolean | undefined;
+    for (const r of rs) {
+      const ok = r.outcome !== 'failed';
+      if (prev !== undefined && ok !== prev) flips++;
+      prev = ok;
+    }
+    const byCommit = new Map<string, Set<boolean>>();
+    for (const r of rs) if (r.ci?.commit) (byCommit.get(r.ci.commit) ?? byCommit.set(r.ci.commit, new Set()).get(r.ci.commit)!).add(r.outcome !== 'failed');
+    const mixedCommits = [...byCommit.values()].filter((s) => s.size > 1).length;
+    // A test that broke once and stayed broken (one flip) is a regression, not flakiness.
+    const flipSignal = flips >= 2 ? flips : 0;
+    const signals = retryPasses + flipSignal + mixedCommits;
+    if (!signals) continue;
+    const last = rs[rs.length - 1];
+    out.push({
+      testId, testName: last.testName, runs: rs.length, retryPasses, flips, mixedCommits,
+      score: round(Math.min(1, signals / rs.length)),
+      passRate: round(rs.filter((r) => r.outcome !== 'failed').length / rs.length),
+      lastOutcome: last.outcome, lastRunAt: last.startedAt,
+    });
+  }
+  return out.sort((a, b) => b.score - a.score || b.runs - a.runs || a.testName.localeCompare(b.testName));
+}
+
+export function stepStats(runs: RunRecord[]): StepStat[] {
+  const m = new Map<string, StepStat & { durations: number[]; lastAt: number; errAt: number }>();
+  for (const r of runs) {
+    for (const s of r.steps) {
+      if (s.status !== 'passed' && s.status !== 'failed') continue;
+      const key = `${r.testId}\u0000${s.actionId}`;
+      let st = m.get(key);
+      if (!st) m.set(key, st = { testId: r.testId, testName: r.testName, actionId: s.actionId, stepName: s.name, runs: 0, failures: 0, failureRate: 0, healed: 0, avgMs: 0, p95Ms: 0, durations: [], lastAt: 0, errAt: 0 });
+      st.runs++;
+      if (s.status === 'failed') st.failures++;
+      if (s.healed) st.healed++;
+      if (s.durationMs !== undefined) st.durations.push(s.durationMs);
+      if (r.startedAt >= st.lastAt) { st.lastAt = r.startedAt; st.stepName = s.name; st.testName = r.testName; }
+      if (s.error && r.startedAt >= st.errAt) { st.errAt = r.startedAt; st.lastError = s.error; }
+    }
+  }
+  return [...m.values()].map(({ durations, lastAt: _l, errAt: _e, ...st }) => ({
+    ...st,
+    failureRate: round(st.failures / st.runs),
+    avgMs: durations.length ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length) : 0,
+    p95Ms: p95(durations),
+  }));
+}
+
+export function computeInsights(all: RunRecord[], batches: RunBatch[], o: InsightsOptions): Insights {
+  const now = o.now ?? Date.now();
+  const days = Math.min(Math.max(Math.round(o.days), 1), 365);
+  const from = now - days * DAY;
+  const tz = o.tzOffsetMinutes ?? 0;
+  const pick = (r: RunRecord) => !o.source || r.source === o.source;
+  const runs = all.filter((r) => pick(r) && r.startedAt >= from && r.startedAt <= now);
+  const prev = all.filter((r) => pick(r) && r.startedAt >= from - days * DAY && r.startedAt < from);
+  const passRate = (rs: RunRecord[]) => rate(rs.filter((r) => r.outcome !== 'failed').length, rs.length);
+  const count = (k: RunRecord['outcome']) => runs.filter((r) => r.outcome === k).length;
+
+  // Trend: one bucket per day in the window, oldest first, including empty days.
+  const buckets = new Map<string, DayBucket>();
+  for (let i = days - 1; i >= 0; i--) {
+    const k = dayKey(now - i * DAY, tz);
+    buckets.set(k, { day: k, runs: 0, passed: 0, failed: 0, flaky: 0, passRate: null });
+  }
+  for (const r of runs) {
+    const k = dayKey(r.startedAt, tz);
+    const b = buckets.get(k) ?? buckets.set(k, { day: k, runs: 0, passed: 0, failed: 0, flaky: 0, passRate: null }).get(k)!;
+    b.runs++; b[r.outcome]++;
+  }
+  for (const b of buckets.values()) b.passRate = rate(b.passed + b.flaky, b.runs);
+  const trend = [...buckets.values()].sort((a, b) => a.day.localeCompare(b.day));
+
+  const steps = stepStats(runs);
+  const heals: HealEvent[] = [];
+  for (const r of runs) for (const h of r.heals) {
+    heals.push({ ...h, runId: r.id, testId: r.testId, testName: r.testName, runSource: r.source, at: h.decidedAt ?? r.finishedAt, minutesSaved: h.status === 'accepted' ? o.minutesPerHeal : 0, ci: r.ci });
+  }
+  heals.sort((a, b) => b.at - a.at);
+  const hc = (f: (h: HealEvent) => boolean) => heals.filter(f).length;
+  const accepted = hc((h) => h.status === 'accepted');
+  const rejected = hc((h) => h.status === 'rejected');
+  const pr = passRate(runs);
+  const prPrev = passRate(prev);
+  const flaky = flakyRanking(runs);
+
+  return {
+    window: { days, from, to: now, source: o.source },
+    summary: {
+      runs: runs.length,
+      studioRuns: runs.filter((r) => r.source === 'studio').length,
+      ciRuns: runs.filter((r) => r.source === 'ci').length,
+      passed: count('passed'), failed: count('failed'), flaky: count('flaky'),
+      passRate: pr,
+      passRateDelta: pr !== null && prPrev !== null ? round(pr - prPrev) : null,
+      flakyTests: flaky.length,
+      testsRun: new Set(runs.map((r) => r.testId)).size,
+      heals: {
+        total: heals.length, accepted, rejected, auto: hc((h) => h.status === 'accepted' && !!h.auto), pending: hc((h) => h.status === 'pending'),
+        ai: hc((h) => h.source === 'ai'), fallback: hc((h) => h.source === 'fallback'),
+        acceptanceRate: rate(accepted, accepted + rejected),
+      },
+      minutesSaved: accepted * o.minutesPerHeal,
+      minutesPerHeal: o.minutesPerHeal,
+    },
+    trend,
+    flaky: flaky.slice(0, 20),
+    slowestSteps: steps.filter((s) => s.p95Ms > 0).sort((a, b) => b.p95Ms - a.p95Ms).slice(0, 10),
+    failingSteps: steps.filter((s) => s.failures > 0).sort((a, b) => b.failures - a.failures || b.failureRate - a.failureRate).slice(0, 10),
+    heals: heals.slice(0, 100),
+    recentCiRuns: batches.filter((b) => b.startedAt >= from).slice(0, 20),
+  };
+}

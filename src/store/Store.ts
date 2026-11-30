@@ -3,13 +3,14 @@ import path from 'node:path';
 import { newId, type Execution, type TestCase } from '../model/actions.js';
 import { isSealed, seal, unseal, type KeyProvider } from './crypto.js';
 import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invite, Membership, User, Workspace } from '../team/types.js';
+import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore {}
 
 export interface TestStore {
   listTests(projectId?: string): TestCase[];
@@ -67,6 +68,27 @@ export interface TeamStore {
   listActivity(q: ActivityQuery): ActivityEvent[];
 }
 
+/**
+ * Run history for the dashboard (studio runs and uploaded CI results). Every
+ * record carries its workspaceId; queries are always for one workspace.
+ */
+export interface RunHistoryStore {
+  saveRun(r: RunRecord): void;
+  getRun(id: string): RunRecord | undefined;
+  /** Newest first. */
+  listRuns(q: RunQuery): RunRecord[];
+  /** Records a reviewer's decision on a heal, wherever that heal appears in history. */
+  setHealOutcome(runId: string, healId: string, status: HealOutcome, by: string, at: number): boolean;
+  /** Moves a test's history along with it (share → move). */
+  moveRuns(testId: string, fromWorkspace: string, toWorkspace: string): number;
+  /** Drops a workspace's history (workspace deleted). */
+  deleteRuns(workspaceId: string): number;
+  getBatch(id: string): RunBatch | undefined;
+  saveBatch(b: RunBatch): void;
+  /** Newest first. */
+  listBatches(workspaceId: string, limit?: number): RunBatch[];
+}
+
 interface Db {
   tests: Record<string, TestCase>;
   executions: Record<string, Execution>;
@@ -79,12 +101,16 @@ interface Db {
   memberships: Record<string, Membership>;
   comments: Record<string, Comment>;
   activity: ActivityEvent[];
+  runs: Record<string, RunRecord>;
+  batches: Record<string, RunBatch>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [] });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
+/** Oldest run records are dropped past this many (per store, i.e. per tenant). */
+export const MAX_RUN_RECORDS = 50_000;
 
 export interface JsonFileStoreOptions {
   /** Encrypts db.json at rest when set. null/undefined = plaintext (opt-out). */
@@ -193,6 +219,7 @@ export class JsonFileStore implements Store {
     delete this.db.workspaces[id];
     for (const [k, m] of Object.entries(this.db.memberships)) if (m.workspaceId === id) delete this.db.memberships[k];
     for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) delete this.db.comments[k];
+    this.deleteRuns(id);
     this.flush();
     return had;
   }
@@ -230,5 +257,49 @@ export class JsonFileStore implements Store {
       out.push(e);
     }
     return out;
+  }
+
+  // --- run history ------------------------------------------------------------------
+  saveRun(r: RunRecord) {
+    this.db.runs[r.id] = r;
+    const ids = Object.keys(this.db.runs);
+    if (ids.length > MAX_RUN_RECORDS) {
+      const oldest = Object.values(this.db.runs).sort((a, b) => a.startedAt - b.startedAt).slice(0, ids.length - MAX_RUN_RECORDS);
+      for (const o of oldest) delete this.db.runs[o.id];
+    }
+    this.flush();
+  }
+  getRun(id: string) { return this.db.runs[id]; }
+  listRuns(q: RunQuery) {
+    const limit = Math.min(Math.max(q.limit ?? 5000, 1), MAX_RUN_RECORDS);
+    return Object.values(this.db.runs)
+      .filter((r) => r.workspaceId === q.workspaceId && (q.since === undefined || r.startedAt >= q.since) && (!q.testId || r.testId === q.testId) && (!q.source || r.source === q.source))
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, limit);
+  }
+  setHealOutcome(runId: string, healId: string, status: HealOutcome, by: string, at: number) {
+    const h = this.db.runs[runId]?.heals.find((x) => x.id === healId);
+    if (!h) return false;
+    h.status = status; h.decidedBy = by; h.decidedAt = at; delete h.auto;
+    this.flush();
+    return true;
+  }
+  moveRuns(testId: string, fromWorkspace: string, toWorkspace: string) {
+    let n = 0;
+    for (const r of Object.values(this.db.runs)) if (r.testId === testId && r.workspaceId === fromWorkspace) { r.workspaceId = toWorkspace; n++; }
+    if (n) this.flush();
+    return n;
+  }
+  deleteRuns(workspaceId: string) {
+    let n = 0;
+    for (const [k, r] of Object.entries(this.db.runs)) if (r.workspaceId === workspaceId) { delete this.db.runs[k]; n++; }
+    for (const [k, b] of Object.entries(this.db.batches)) if (b.workspaceId === workspaceId) delete this.db.batches[k];
+    this.flush();
+    return n;
+  }
+  getBatch(id: string) { return this.db.batches[id]; }
+  saveBatch(b: RunBatch) { this.db.batches[b.id] = b; this.flush(); }
+  listBatches(workspaceId: string, limit = 50) {
+    return Object.values(this.db.batches).filter((b) => b.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
   }
 }

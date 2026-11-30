@@ -110,3 +110,19 @@ export function connectWs(onMessage: (m: any) => void): { send: (m: unknown) => 
     close: () => { closed = true; ws.close(); },
   };
 }
+
+export type { Insights, FlakyTest, StepStat, HealEvent, DayBucket } from '@insights/analytics';
+export type { RunRecord, RunBatch } from '@insights/types';
+import type { Insights } from '@insights/analytics';
+import type { RunRecord } from '@insights/types';
+
+export const insightsApi = {
+  get: (ws: string, q: { days: number; source?: 'studio' | 'ci'; minutesPerHeal?: number }) => {
+    const p = new URLSearchParams({ days: String(q.days), tz: String(-new Date().getTimezoneOffset()) });
+    if (q.source) p.set('source', q.source);
+    if (q.minutesPerHeal !== undefined) p.set('minutesPerHeal', String(q.minutesPerHeal));
+    return call<Insights>('GET', `/api/workspaces/${encodeURIComponent(ws)}/insights?${p}`);
+  },
+  testRuns: (testId: string) => call<RunRecord[]>('GET', `/api/tests/${testId}/runs`),
+  upload: (ws: string, report: unknown) => call<{ runs: number; duplicate: boolean }>('POST', `/api/workspaces/${encodeURIComponent(ws)}/runs`, report),
+};

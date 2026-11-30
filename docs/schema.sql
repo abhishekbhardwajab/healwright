@@ -195,6 +195,64 @@ CREATE TABLE activity_events (                      -- append-only audit trail
   at          timestamptz NOT NULL DEFAULT now()
 );
 
+-- Run history for the dashboard (studio runs and uploaded CI results).
+CREATE TABLE run_batches (                          -- one uploaded results.json
+  id          text PRIMARY KEY,                     -- hash of tenant, workspace, start/finish, CI run id
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  uploaded_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  uploaded_at timestamptz NOT NULL DEFAULT now(),
+  started_at  timestamptz NOT NULL,
+  finished_at timestamptz NOT NULL,
+  ci          jsonb NOT NULL,                       -- provider, commit, branch, pullRequest, runId, runUrl
+  totals      jsonb NOT NULL
+);
+
+CREATE TABLE run_records (
+  id          text PRIMARY KEY,                     -- execution id (studio) or batch:test (CI)
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  test_id     text NOT NULL,                        -- not a FK: CI tests may come from files
+  test_name   text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('studio','ci')),
+  outcome     text NOT NULL CHECK (outcome IN ('passed','failed','flaky')),
+  started_at  timestamptz NOT NULL,
+  finished_at timestamptz NOT NULL,
+  duration_ms integer NOT NULL,
+  attempts    smallint NOT NULL DEFAULT 1,
+  actor_id    uuid REFERENCES users(id) ON DELETE SET NULL,
+  batch_id    text REFERENCES run_batches(id) ON DELETE CASCADE,
+  ci_commit   text,
+  error       text,
+  failed_step integer,
+  steps       jsonb NOT NULL                        -- [{actionId,index,name,status,durationMs,healed,error}]
+);
+
+CREATE TABLE heal_records (
+  run_id      text NOT NULL REFERENCES run_records(id) ON DELETE CASCADE,
+  heal_id     text NOT NULL,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,
+  action_id   text NOT NULL,
+  step_index  integer NOT NULL,
+  step_name   text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('fallback','ai')),
+  status      text NOT NULL CHECK (status IN ('pending','accepted','rejected')),
+  auto        boolean NOT NULL DEFAULT false,
+  confidence  real,
+  model       text,
+  locator     text,
+  risk_flags  text[],
+  decided_at  timestamptz,
+  decided_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (run_id, heal_id)
+);
+
+CREATE INDEX ON run_records (tenant_id, project_id, started_at DESC);
+CREATE INDEX ON run_records (tenant_id, project_id, test_id, started_at DESC);
+CREATE INDEX ON run_batches (tenant_id, project_id, started_at DESC);
+CREATE INDEX ON heal_records (tenant_id, project_id, decided_at DESC);
+
 CREATE INDEX ON test_cases (tenant_id, project_id);
 CREATE INDEX ON comments (tenant_id, test_id, created_at);
 CREATE INDEX ON activity_events (tenant_id, project_id, at DESC);

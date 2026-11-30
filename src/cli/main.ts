@@ -8,6 +8,8 @@ import type { AiModel } from '../ai/types.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
 import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/runner.js';
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
+import { uploadReport } from '../ci/upload.js';
+import type { RunReport } from '../ci/types.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -18,6 +20,7 @@ const HELP = `healwright: run recorded tests headlessly (CI) and export them
 Usage:
   healwright run [test files or folders...] [options]
   healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
+  healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -49,6 +52,12 @@ Running:
 Output:
   --report-dir <dir>       junit.xml, index.html, results.json and screenshots (default: healwright-report)
   --allow-no-tests         Exit 0 when no tests match (default: exit 2)
+
+Run history (flaky-test and AI-fix dashboard):
+  --upload <url>           After the run, send results.json to this studio (default: HEALWRIGHT_UPLOAD_URL).
+                           Needs the editor role; the token comes from --token or STUDIO_TOKEN.
+                           A failed upload is a warning; it never changes the exit code.
+  --workspace <id>         Workspace to file the run under (default: HEALWRIGHT_WORKSPACE or "default")
 
 Exit codes: 0 all passed, 1 tests failed, 2 configuration or usage error.
 `;
@@ -90,6 +99,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
   try {
     if (cmd === 'run') return await run(rest, io);
     if (cmd === 'export') return await exportCmd(rest, io);
+    if (cmd === 'upload') return await uploadCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
@@ -128,6 +138,8 @@ async function run(args: string[], io: Io): Promise<number> {
       'fail-on-flaky': { type: 'boolean' },
       'report-dir': { type: 'string' },
       'allow-no-tests': { type: 'boolean' },
+      upload: { type: 'string' },
+      workspace: { type: 'string' },
     },
   });
   const env = io.env;
@@ -188,6 +200,8 @@ async function run(args: string[], io: Io): Promise<number> {
   const T = report.totals;
   io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
+  const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;
+  if (uploadTo) await sendReport(report, uploadTo, values.workspace ?? env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? env.STUDIO_TOKEN, io);
   return exitCodeFor(report);
 }
 
@@ -204,4 +218,28 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
   return EXIT.OK;
+}
+
+async function sendReport(report: RunReport, server: string, workspace: string, token: string | undefined, io: Io): Promise<boolean> {
+  try {
+    const r = await uploadReport(report, server, workspace, token);
+    io.out(r.duplicate ? `Run history: this run was already uploaded (${r.dashboardUrl})` : `Run history: uploaded ${r.runs} test run(s) to ${r.dashboardUrl}`);
+    return true;
+  } catch (e) {
+    io.err(`healwright: warning: could not upload results: ${(e as Error).message}`);
+    return false;
+  }
+}
+
+/** Uploads an existing results.json (e.g. from a CI artifact) into a studio's run history. */
+async function uploadCmd(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { upload: { type: 'string' }, server: { type: 'string' }, workspace: { type: 'string' }, token: { type: 'string' } } });
+  const server = values.upload ?? values.server ?? io.env.HEALWRIGHT_UPLOAD_URL;
+  if (!server) throw new ConfigError('upload needs the studio URL: --upload <url> (or HEALWRIGHT_UPLOAD_URL)');
+  if (positionals.length !== 1) throw new ConfigError('upload takes one results.json file');
+  let report: RunReport;
+  try { report = JSON.parse(readFileSync(path.resolve(io.cwd, positionals[0]), 'utf8')); }
+  catch (e) { throw new ConfigError(`Cannot read ${positionals[0]}: ${(e as Error).message}`); }
+  const ok = await sendReport(report, server, values.workspace ?? io.env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? io.env.STUDIO_TOKEN, io);
+  return ok ? EXIT.OK : EXIT.TESTS_FAILED;
 }
