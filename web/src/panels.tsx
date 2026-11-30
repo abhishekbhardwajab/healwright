@@ -306,6 +306,8 @@ function HealProposals({ execution, actions, onDecide, onAcceptAll }: { executio
             {p.previousPrimary && <div className="font-mono text-red-700 line-through truncate" title={selectorText(p.previousPrimary)}>{selectorText(p.previousPrimary)}</div>}
             <div className="font-mono text-emerald-700 truncate" title={selectorText(p.selectors[0])}>{selectorText(p.selectors[0])}</div>
             {p.reasoning && <div className="text-slate-600">{p.reasoning}</div>}
+            {!!p.riskFlags?.length && <div className="text-red-700" data-testid="heal-risk">⚠ Review carefully: {p.riskFlags.join('; ')}</div>}
+            {p.heldForReview && p.status === 'pending' && <div className="text-amber-800" data-testid="heal-held">Not applied automatically: {p.heldForReview}</div>}
             <div className="flex gap-2">
               {p.status === 'pending' && onDecide ? (<>
                 <Btn variant="primary" data-testid="heal-accept" onClick={() => onDecide(p, true)}>Accept</Btn>

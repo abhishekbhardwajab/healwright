@@ -280,6 +280,10 @@ export interface HealProposal {
   reasoning?: string;
   confidence?: number;
   model?: string;
+  /** Why this AI heal needs a person to look at it (possible prompt injection, kind change…). Auto mode never applies a flagged heal. */
+  riskFlags?: string[];
+  /** Set when auto mode left this proposal pending, with the reason. */
+  heldForReview?: string;
   status: 'pending' | 'accepted' | 'rejected';
 }
 

@@ -143,7 +143,7 @@ Live mode needs a screen: it works when the studio runs on your own Mac, Windows
 
 Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a key both are off and the rest of the studio works as before.
 
-- **Self-healing.** When every recorded locator for a step fails during a run, the studio sends Claude a snapshot of the page's interactive elements plus what was recorded about the element (role, name, text, old locators). If Claude picks an element with at least 70% confidence, the studio builds fresh locators for it, checks they match exactly that one element, and carries on. The Results panel then lists the fix (old vs new locator, confidence, reasoning) with **Accept** / **Reject** / **Accept all**. Accepting rewrites the step's locators and the generated code. Run settings → *AI self-healing* switches between *suggest* (default), *auto* (save fixes without review) and *off*.
+- **Self-healing.** When every recorded locator for a step fails during a run, the studio sends Claude a snapshot of the page's interactive elements plus what was recorded about the element (role, name, text, old locators). If Claude picks an element with at least 70% confidence, the studio builds fresh locators for it, checks they match exactly that one element, and carries on. The Results panel then lists the fix (old vs new locator, confidence, reasoning) with **Accept** / **Reject** / **Accept all**. Accepting rewrites the step's locators and the generated code. Run settings → *AI self-healing* switches between *suggest* (default), *auto* (save safe fixes without review) and *off*. In *auto* mode a fix is saved only if it has at least 85% confidence and raised no warning (instruction-like text on the page, a hidden element, a changed element kind, a different site), and at most 3 per run; anything else waits in the Results panel for review with the reason shown.
 - **Prompt editing.** Open the **✨ AI** tab, describe the change ("use a variable for the username, drop the Remember me step, check the heading says Welcome"), and press **Propose change**. Claude returns step operations; the studio validates them and shows a code diff. Nothing is saved until you press **Accept change**. If you are recording, Claude also sees the elements on the live page.
 
 ![Reviewing an AI locator fix](docs/screenshots/ai-heal-review.png)
@@ -164,6 +164,12 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `AI_MODEL` | `claude-opus-5-5` | Claude model used for both features |
 | `AI_ENABLED` | auto | `false` turns AI off even when a key is set |
 | `AI_HEAL_MIN_CONFIDENCE` | `0.7` | Minimum model confidence for an AI heal to be used |
+| `AI_AUTO_HEAL_MIN_CONFIDENCE` | `0.85` | In *auto* mode, minimum confidence for a heal to be saved without review |
+| `AI_AUTO_HEAL_MAX_PER_RUN` | `3` | In *auto* mode, at most this many AI heals are saved per run; the rest wait for review |
+| `ENCRYPT_AT_REST` | `true` | `false` stores `db.json` in plain text (not recommended) |
+| `DATA_KEY` | unset | Key for encrypting `db.json` (32 bytes as base64/hex, or a passphrase). Unset: a random key is created in `DATA_DIR/.data-key` |
+| `DATA_KEY_PREVIOUS` | unset | Comma-separated old keys, so data written before a key change can still be read |
+| `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 
 ### Docker
 
@@ -181,9 +187,14 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **Same-origin only.** The API and WebSocket reject requests from other websites (Origin/Host checks), so a page you happen to be visiting can't drive your studio or watch your recordings.
 - **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
+- **Encrypted at rest.** `data/db.json` is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. An existing plain-text `db.json` is encrypted on the next start.
+- **Rate limited.** Each client gets a budget of API calls (300 burst, 10/s), a tighter one for starting recordings, runs and AI calls (20 burst, one every 2 s), and at most 20 WebSocket connections. JSON bodies are capped at 2 MB (15 MB for file uploads) and WebSocket messages at 256 KB. Normal use never hits these.
+- **AI heals can't be steered by the page.** Page text sent to Claude is escaped and labelled untrusted. Heals are checked without trusting the model: a typing step can only land on a text field, a check step on a checkbox, a select step on a list; and heals from pages with instruction-like text, hidden targets, changed element kinds or a different site are flagged and never saved automatically.
 - **Secrets stay local.** Password-class values never enter the saved test, the generated code, logs, or the live update stream — they live only in memory and are read from `TEST_*` env vars at replay.
 
-Tests are stored in `data/db.json` in plain text; protect that folder with normal file permissions. For a shared deployment, put the studio behind TLS and set `STUDIO_TOKEN`.
+Screenshots and uploads under `data/artifacts` and `data/uploads` are not encrypted; protect that folder with normal file permissions. For a shared deployment, put the studio behind TLS and set `STUDIO_TOKEN`.
+
+The encryption key, rate-limit key and store are all pluggable (`KeyProvider` in `src/store/crypto.ts`, `rateLimitKey`/`BucketStore` in `src/server/rateLimit.ts`, the `Store` port), so a hosted multi-tenant deployment can use per-tenant keys from a KMS, per-tenant limits, and a shared limiter store without changing the studio.
 
 ## Developer quick start
 
@@ -196,9 +207,10 @@ npm run dev       # hot reload: API on :3000, UI on :5173
 ## Tests
 
 ```bash
-npm test          # 49 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 68 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
+                  # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
                   # 5 live browser window tests (skipped without a display; use `xvfb-run -a npm test` on a server),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
@@ -216,11 +228,14 @@ src/recorder/RecorderSession  context, binding, merge rules, signals, screencast
 src/selectors/locator.ts      SelectorCandidate -> Locator and -> source code
 src/codegen/playwright.ts     model -> @playwright/test spec
 src/replay/ReplayEngine.ts    model -> execution with fallback locators and step results
-src/store/Store.ts            persistence port + JSON adapter
+src/store/Store.ts            persistence port + JSON adapter (encrypted at rest)
+src/store/crypto.ts           AES-256-GCM sealing, KeyProvider port, local key provider
 src/ai/claude.ts              Claude client (structured outputs), prompts, env config
 src/ai/heal.ts                page snapshot, AI element choice, locator rebuild and verification
+src/ai/guard.ts               prompt-injection defences: escaping, kind checks, risk flags, auto-apply gate
 src/ai/edit.ts                prompt edits: operation validation, apply, diff; heal-proposal apply
 src/server/index.ts           REST + WebSocket API
+src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and store)
 web/                          React studio (Vite, Tailwind, Monaco)
 fixtures/site/                demo pages used by the tests
 tests/                        scenario, UI, codegen tests

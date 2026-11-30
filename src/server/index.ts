@@ -9,6 +9,9 @@ import { SecretVault } from '../recorder/secrets.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
 import { JsonFileStore } from '../store/Store.js';
+import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
+import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
+import type { IncomingMessage } from 'node:http';
 import { newId, type Action, type ExecutionOptions, type TestCase } from '../model/actions.js';
 import { closeBrowser, liveBrowserAvailable } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
@@ -16,6 +19,7 @@ import { AiUnavailableError } from '../ai/types.js';
 import { aiFromEnv } from '../ai/claude.js';
 import { proposeEdit, applyHealProposal, type EditProposal } from '../ai/edit.js';
 import { snapshotFrame } from '../ai/heal.js';
+import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
@@ -35,6 +39,21 @@ export interface ServerConfig {
   maxSessions?: number;
   maxExecutions?: number;
   executionTimeoutMs?: number;
+  /**
+   * Encrypt db.json at rest (AES-256-GCM). Default true. The key comes from
+   * `keys`, else DATA_KEY, else a key file created in the data folder.
+   */
+  encryptAtRest?: boolean;
+  /** Key provider for encryption at rest (per-tenant KMS in a hosted deployment). */
+  keys?: KeyProvider;
+  /** Key scope (tenant) for the store. Default "default". */
+  tenant?: string;
+  /** Rate limits for API and WebSocket; false turns them off. Defaults in rateLimit.ts. */
+  rateLimit?: Partial<RateLimitConfig> | false;
+  /** What requests are counted against. Default: client address. A hosted deployment returns the tenant id. */
+  rateLimitKey?: (req: IncomingMessage) => string;
+  /** Limits on what "auto" healing may apply without review. Default from env (AI_AUTO_HEAL_*). */
+  autoHeal?: AutoHealPolicy;
   /** AI model for healing and prompt editing. undefined = from env (Claude if credentials exist); null = disabled. */
   ai?: AiModel | null;
 }
@@ -44,7 +63,10 @@ export async function startServer(cfg: ServerConfig) {
   const uploadsDir = path.join(cfg.dataDir, 'uploads');
   mkdirSync(artifactsDir, { recursive: true });
   mkdirSync(uploadsDir, { recursive: true });
-  const store = new JsonFileStore(cfg.dataDir);
+  const keys = cfg.encryptAtRest === false ? null : cfg.keys ?? new LocalKeyProvider(cfg.dataDir);
+  const store = new JsonFileStore(cfg.dataDir, { keys, scope: cfg.tenant });
+  const limiter = cfg.rateLimit === false ? undefined : new RateLimiter(cfg.rateLimit);
+  const limitKey = cfg.rateLimitKey ?? ((req: IncomingMessage) => req.socket.remoteAddress ?? 'unknown');
   const sessions = new Map<string, RecorderSession>();
   const runs = new Map<string, ReplayEngine>();
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
@@ -89,9 +111,30 @@ export async function startServer(cfg: ServerConfig) {
     next();
   });
 
-  app.use(express.json({ limit: '15mb' }));
+  // --- rate limiting (before auth, so token guessing is throttled too) ---------------
+  if (limiter) {
+    app.use('/api', (req, res, next) => {
+      const key = limitKey(req);
+      let r = limiter.take('api', key);
+      if (r.ok && isExpensive(req.method, req.originalUrl.split('?')[0])) r = limiter.take('expensive', key);
+      if (r.ok) return next();
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(r.retryAfterMs / 1000))));
+      res.status(429).json({ error: 'Too many requests; slow down and try again shortly' });
+    });
+  }
+
+  // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
+  const smallJson = express.json({ limit: '2mb' });
+  const uploadJson = express.json({ limit: '15mb' });
+  app.use((req, res, next) => (/^\/api\/sessions\/[^/]+\/filechooser$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
+  app.use((err: { status?: number; type?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
+    if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Malformed JSON body' });
+    next(err);
+  });
   const server = createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // maxPayload: the studio only sends small input events; refuse giant frames outright.
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });
   const clients = new Set<WebSocket>();
 
   const broadcast = (msg: object) => {
@@ -110,10 +153,16 @@ export async function startServer(cfg: ServerConfig) {
     const origin = req.headers.origin;
     if (origin) { try { if (new URL(origin).host !== req.headers.host) { ws.close(4403, 'cross-origin'); return; } } catch { ws.close(4403, 'cross-origin'); return; } }
     const tok = new URL(req.url ?? '', 'http://x').searchParams.get('token') ?? undefined;
+    const key = limitKey(req);
+    if (limiter && !limiter.take('api', key).ok) { ws.close(4429, 'rate limited'); return; }
     if (!authed(tok)) { ws.close(4401, 'unauthorized'); return; }
+    const release = limiter?.openSocket(key);
+    if (limiter && !release) { ws.close(4429, 'too many connections'); return; }
+    ws.on('error', () => ws.terminate()); // e.g. a frame over maxPayload; never let it crash the server
     clients.add(ws);
-    ws.on('close', () => clients.delete(ws));
+    ws.on('close', () => { clients.delete(ws); release?.(); });
     ws.on('message', (raw) => {
+      if (limiter && !limiter.take('wsMessages', key).ok) return; // excess input events are dropped
       let msg: { t: string; sessionId: string; ev: InputEvent };
       try { msg = JSON.parse(String(raw)); } catch { return; }
       if (msg.t === 'input') sessions.get(msg.sessionId)?.input(msg.ev).catch(() => {});
@@ -259,7 +308,8 @@ export async function startServer(cfg: ServerConfig) {
       runs.delete(e.id);
       if (ai && options.aiHealing === 'auto' && e.healProposals?.length) {
         let cur = store.getTest(t.id);
-        for (const p of e.healProposals) {
+        // Only heals that pass the deterministic gate are applied; the rest stay pending for review.
+        for (const p of selectAutoApplicable(e.healProposals, cfg.autoHeal ?? autoHealPolicyFromEnv())) {
           try { if (cur) { cur = applyHealProposal(cur, p); p.status = 'accepted'; } } catch { /* step removed meanwhile */ }
         }
         if (cur) { store.saveTest(cur); broadcast({ t: 'testUpdated', test: cur }); }
@@ -345,6 +395,7 @@ export async function startServer(cfg: ServerConfig) {
     async close() {
       for (const s of sessions.values()) await s.stop();
       for (const r of runs.values()) r.stop();
+      store.flushNow();
       wss.close();
       await new Promise((r) => server.close(r));
     },
@@ -364,7 +415,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     process.exit(1);
   }
   const allowedHosts = process.env.ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean);
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts }).then((s) => {
+  const encryptAtRest = process.env.ENCRYPT_AT_REST !== 'false';
+  const rateLimit = process.env.RATE_LIMIT === 'off' ? false as const : undefined;
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
