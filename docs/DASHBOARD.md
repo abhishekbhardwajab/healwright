@@ -87,6 +87,15 @@ its workspace.
 
 `npm run demo:dashboard` starts a studio on port 3100 with 30 days of made-up
 history in a throwaway folder (`.tmp/demo-dashboard`), for demos and screenshots.
+[DEMO.md](DEMO.md) walks through it.
+
+| Flaky tests and steps | Self-heal timeline |
+|---|---|
+| ![Flaky tests, most failing and slowest steps](screenshots/dashboard/flaky-and-steps.png) | ![Self-heal timeline](screenshots/dashboard/heal-timeline.png) |
+| **Recent CI uploads** | **Time saved** |
+| ![Recent CI uploads](screenshots/dashboard/ci-uploads.png) | ![Time saved tiles](screenshots/dashboard/time-saved.png) |
+
+A short clip of the dashboard: [screenshots/dashboard/demo.gif](screenshots/dashboard/demo.gif).
 
 ## Hosted (multi-tenant) notes
 

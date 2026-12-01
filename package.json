@@ -12,7 +12,8 @@
     "metrics": "tsx tests/summarize-metrics.ts",
     "healwright": "node bin/healwright.mjs",
     "demo:dashboard": "tsx scripts/demo-dashboard.ts",
-    "build:extension": "tsx scripts/build-extension.ts"
+    "build:extension": "tsx scripts/build-extension.ts",
+    "demo:screenshots": "tsx scripts/demo-screenshots.ts"
   },
   "author": "",
   "license": "ISC",

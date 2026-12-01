@@ -1,20 +1,115 @@
 # healwright
 
-healwright is a record-and-play test studio built on Playwright. You open the studio, record real interactions in a live remote Chromium, review and edit the captured steps, read the generated Playwright test, and replay it with step-by-step results. Optional Claude integration heals broken locators during replay and edits tests from plain-English instructions, always behind a reviewable diff.
+healwright is a record-and-play test studio built on Playwright. Record real interactions in a live browser, review and edit the steps, read the generated Playwright test, and replay it with step-by-step results. When the app changes and a locator breaks, healwright heals it during the run (with ranked fallback locators, then optionally Claude) and puts every fix up for review. Teams share tests in workspaces, run them in CI, watch flaky tests on a dashboard, and get alerts in Slack, Teams or Jira.
 
 > Proof of concept: see the known limitations in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Highlights**
-- Real browser recording: input is forwarded to a remote Chromium, and each step stores ranked locators (test id → role → label → placeholder → text → CSS → XPath), verified by Playwright at record time.
-- Engine-neutral action model, with a Playwright code generator and a replay engine (fallback locators, screenshots, per-step logs, replay from any step).
-- AI self-healing and prompt-driven editing with Claude (optional, needs an API key).
-- 38 automated tests across 20 recording/replay scenarios, generated-spec runs, UI end-to-end and AI flows.
-
 ![Recording in the studio](docs/screenshots/studio-recording.png)
 
-- **Feature status, architecture, sequence diagram, roadmap, limitations:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- **Measured results from the last test run:** [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md)
-- **PostgreSQL schema (target design):** [docs/schema.sql](docs/schema.sql)
+## What's inside
+
+| | Feature | In one line | Docs |
+|---|---|---|---|
+| 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
+| ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
+| 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
+| 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
+| 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
+| 👥 | [Teams](#work-as-a-team) | Accounts, workspaces, viewer/editor/owner roles, comments on steps, sharing, activity trail | [TEAM.md](docs/TEAM.md) |
+| 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
+| 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
+
+Giving a demo? **[docs/DEMO.md](docs/DEMO.md)** is a 15-minute walkthrough with ready-made data, and `npm run demo:screenshots` rebuilds every picture below from made-up team data.
+
+### Record and replay
+
+Press **● Record** and use the site in the live view (or tick *Live window* for a real Chromium window on your desktop). Each step stores ranked locators (test id → role → label → placeholder → text → CSS → XPath), each checked by Playwright at record time. Add assertions by clicking an element, edit, reorder or disable steps, and open **Code** for a standalone `@playwright/test` spec. **▶ Run test** replays the steps with fallback locators, screenshots and logs per step, and you can replay from any step.
+
+![Generated Playwright code](docs/screenshots/studio-code.png)
+
+### AI self-healing and prompt editing
+
+When every recorded locator for a step fails, Claude looks at the page and picks the element the step meant. The studio rebuilds locators for it, checks they match exactly that element, and carries on. Each fix shows the old and new locator, the confidence and the reasoning, with **Accept** / **Reject**. In the **✨ AI** tab, describe a change ("drop the Remember me step, check the heading says Welcome") and review the code diff before anything is saved. Optional: needs an Anthropic API key (Step 6 below).
+
+![Reviewing an AI locator fix](docs/screenshots/ai-heal-review.png)
+
+### Run in CI
+
+Export tests, commit them with your app, and run them headless on every change. `healwright run` writes JUnit XML, a single-file HTML report, `results.json` and screenshots, retries failures and reports tests that pass only on a retry as flaky, and exits 0 / 1 / 2 for passed / failed / configuration error.
+
+```bash
+npx healwright export --data-dir ./data --out healwright-tests   # or Export JSON in the studio
+TEST_PASSWORD=... npx healwright run healwright-tests --base-url https://staging.example.com --retries 1
+```
+
+The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), with ready-made [GitHub Actions](examples/ci/github-actions.yml), [nightly AI-fix](examples/ci/github-actions-ai-fix.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) pipelines. Add `--upload <studio url>` to send the results to the dashboard. See **[docs/CI.md](docs/CI.md)**.
+
+![HTML report from a CI run](docs/screenshots/demo/ci-report.png)
+
+### Test health dashboard
+
+**📊 Dashboard** shows a workspace's studio and CI runs for the last 7, 30 or 90 days: pass rate by day, flaky tests ranked with the evidence behind each score (retry passes, pass/fail flips, mixed results on one commit), the most failing and slowest steps, and a timeline of every self-heal with who accepted it. Time saved counts accepted fixes at 15 minutes each (`HEAL_MINUTES_SAVED`, editable on the tile). Try it with `npm run demo:dashboard`. See **[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
+
+![Test health dashboard](docs/screenshots/demo/dashboard.png)
+
+### Alerts: Slack, Teams, Jira and webhooks
+
+**🔔 Alerts** sends a workspace's test health to where the team already works: real failures, flaky tests, recovered tests, AI fixes waiting for review and a summary of each CI run go to **Slack** or **Microsoft Teams**. **Jira** gets one issue per test that really fails (flaky failures are told apart using the run history), with comments instead of duplicates while it stays open. A **signed webhook** covers anything else. Owners set it up per workspace; webhook URLs and tokens are encrypted and never shown again. Set `PUBLIC_URL` so messages link back to the dashboard. See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**.
+
+![Alerts for a workspace, with the Slack delivery log](docs/screenshots/demo/alerts.png)
+
+### Work as a team
+
+By default the studio is for one person and needs no accounts. Start it with `AUTH_MODE=local` (or `sso`, or `proxy` behind an authenticating proxy) and it becomes a shared studio:
+
+- **Workspaces and roles.** Members are **viewers** (read and comment), **editors** (record, edit, run, share) or **owners** (also manage members and alerts). The server enforces roles on every API call, the live WebSocket stream and run screenshots.
+- **Comments** on a test or on any step, live for everyone looking at it.
+- **Sharing.** Copy or move a test to another workspace.
+- **Activity.** Who created, edited, ran, healed, shared or commented on what, plus a tenant-wide audit log for admins.
+- **API tokens** for CI, acting with your own roles.
+
+See **[docs/TEAM.md](docs/TEAM.md)** for setup, the role table and the API.
+
+![Members and roles of a workspace](docs/screenshots/demo/team-members.png)
+
+| Comments on a step | Workspace activity |
+|---|---|
+| ![A viewer's comment on a step and the editor's reply](docs/screenshots/demo/team-comments.png) | ![Workspace activity feed](docs/screenshots/demo/team-activity.png) |
+
+### Single sign-on
+
+`AUTH_MODE=sso` signs people in with **Google**, **Microsoft Entra ID** or any **OpenID Connect** provider (Okta, Auth0, Keycloak, ...). New accounts are created only for verified emails in `SSO_ALLOWED_DOMAINS`, and existing accounts are linked by verified email. `AUTH_MODE=local` with SSO settings offers passwords and SSO side by side. The Chrome extension signs in with the same providers. See **[docs/SSO.md](docs/SSO.md)**.
+
+![Sign-in page with Google and Microsoft](docs/screenshots/sso-signin.png)
+
+### Record in your own Chrome
+
+The **healwright recorder** extension records in your everyday Chrome, on any site and with your sign-ins, and saves the recording to a workspace as a normal test. It shares the studio's recorder, so the steps, selectors and generated code are the same. Passwords are never recorded or sent.
+
+```bash
+npm run build:extension   # then chrome://extensions → Developer mode → Load unpacked → dist/extension
+```
+
+See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and the server side.
+
+| Recording in Chrome | Saved to a workspace |
+|---|---|
+| ![The extension recording](docs/screenshots/extension-recording.png) | ![The extension after saving](docs/screenshots/extension-saved.png) |
+
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
+| [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
+| [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
+| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
+| [docs/TEAM.md](docs/TEAM.md) | Sign-in modes, workspaces, roles, comments, sharing, activity, API tokens |
+| [docs/SSO.md](docs/SSO.md) | Google, Microsoft and OIDC set-up, sign-in rules, the extension |
+| [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
+| [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
+| [docs/schema.sql](docs/schema.sql) | PostgreSQL schema (target design) |
 
 ## How to run (step by step)
 
@@ -146,7 +241,6 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 - **Self-healing.** When every recorded locator for a step fails during a run, the studio sends Claude a snapshot of the page's interactive elements plus what was recorded about the element (role, name, text, old locators). If Claude picks an element with at least 70% confidence, the studio builds fresh locators for it, checks they match exactly that one element, and carries on. The Results panel then lists the fix (old vs new locator, confidence, reasoning) with **Accept** / **Reject** / **Accept all**. Accepting rewrites the step's locators and the generated code. Run settings → *AI self-healing* switches between *suggest* (default), *auto* (save safe fixes without review) and *off*. In *auto* mode a fix is saved only if it has at least 85% confidence and raised no warning (instruction-like text on the page, a hidden element, a changed element kind, a different site), and at most 3 per run; anything else waits in the Results panel for review with the reason shown.
 - **Prompt editing.** Open the **✨ AI** tab, describe the change ("use a variable for the username, drop the Remember me step, check the heading says Welcome"), and press **Propose change**. Claude returns step operations; the studio validates them and shows a code diff. Nothing is saved until you press **Accept change**. If you are recording, Claude also sees the elements on the live page.
 
-![Reviewing an AI locator fix](docs/screenshots/ai-heal-review.png)
 ![Prompt edit with code diff](docs/screenshots/ai-prompt-edit.png)
 
 ### Configuration
@@ -188,66 +282,6 @@ docker compose up --build
 
 The image is based on `mcr.microsoft.com/playwright:v1.63.0-noble`. It has not been built in the environment where this PoC was developed. See the limitations in docs/ARCHITECTURE.md.
 
-## Working as a team
-
-By default the studio is for one person and needs no accounts. Start it with `AUTH_MODE=local` and it becomes a shared studio for a team:
-
-- **Sign-in.** The first visit creates the administrator account; the admin adds people and sends them a one-time invite link. Or use `AUTH_MODE=sso` to sign people in with Google, Microsoft or any OIDC provider ([docs/SSO.md](docs/SSO.md)), or `AUTH_MODE=proxy` behind an authenticating proxy.
-- **Workspaces and roles.** Tests live in workspaces. Members are **viewers** (read and comment), **editors** (record, edit, run, share) or **owners** (also manage members). The server enforces roles on every API call, the live WebSocket stream and run screenshots.
-- **Comments** on a test or on any step, live for everyone looking at it.
-- **Sharing.** Copy or move a test to another workspace.
-- **Activity.** Who created, edited, ran, healed, shared or commented on what, plus a tenant-wide audit log for admins.
-- **API tokens** for CI, acting with your own roles.
-
-See **[docs/TEAM.md](docs/TEAM.md)** for setup, the role table and the API.
-
-## Test health dashboard
-
-**📊 Dashboard** shows a workspace's pass-rate trend, a ranking of flaky tests,
-the slowest and most failing steps, and a timeline of self-heals (AI and fallback
-locator fixes) with what reviewers decided and the time the accepted fixes saved.
-It reads studio runs and CI runs: add `--upload <studio url>` to `healwright run`,
-or upload a `results.json`. Try it with `npm run demo:dashboard`. See
-**[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
-
-![Dashboard](docs/screenshots/dashboard.png)
-
-## Alerts: Slack, Teams and Jira
-
-**🔔 Alerts** sends a workspace's test health to where the team already works:
-real failures and flaky tests to **Slack** or **Microsoft Teams**, AI fixes that
-are waiting for review, a summary of each CI run, and a **Jira** issue for each
-test that really fails (flaky ones are told apart from the run history, and an
-open issue gets comments instead of duplicates). A **signed webhook** covers
-anything else. Owners set it up per workspace; webhook URLs and tokens are
-encrypted and never shown again. See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**.
-
-![Alerts](docs/screenshots/alerts.png)
-
-## Record in your own Chrome
-
-The **healwright recorder** extension records in your everyday Chrome, on any
-site and with your sign-ins, and saves the recording to a workspace as a normal
-test. It shares the studio's recorder, so the steps, selectors and generated code
-are the same. Passwords are never recorded or sent.
-
-```bash
-npm run build:extension   # then chrome://extensions → Developer mode → Load unpacked → dist/extension
-```
-
-See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and the server side.
-
-## Run your tests in CI
-
-Export your tests, commit them with your app, and run them on every change:
-
-```bash
-npx healwright export --data-dir ./data --out healwright-tests   # once, or Export → JSON in the studio
-npx healwright run healwright-tests --base-url http://localhost:3000 --retries 1
-```
-
-It runs headless, writes `healwright-report/` (JUnit XML, a single-file HTML report, `results.json`, screenshots), and exits 0 (passed), 1 (tests failed) or 2 (configuration error). The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), and there are ready-made [GitHub Actions](examples/ci/github-actions.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) examples. See **[docs/CI.md](docs/CI.md)** for every option, flaky-test detection, and AI healing in CI.
-
 ## Security
 
 The studio drives a real browser and stores your tests, so it is built to be safe to run locally:
@@ -272,6 +306,9 @@ The encryption key, rate-limit key and store are all pluggable (`KeyProvider` in
 npm run setup     # npm install + Chromium for Playwright + build the UI (web/dist)
 npm start         # http://localhost:3000
 npm run dev       # hot reload: API on :3000, UI on :5173
+npm run demo:dashboard     # studio with 30 days of made-up run history on :3100
+npm run demo:screenshots   # rebuilds docs/screenshots/demo/*.png from made-up team data
+npm run build:extension    # the Chrome extension, in dist/extension
 ```
 
 ## Tests
@@ -317,6 +354,7 @@ src/server/index.ts           REST + WebSocket API
 src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and store)
 src/server/team.ts            sign-in, people, workspaces, members, comments, activity endpoints
 src/team/                     team model, pluggable sign-in providers, role checks (Access)
+src/team/sso/                 single sign-on: OIDC connector, Google and Microsoft presets, sign-in policy
 src/cli/main.ts               `healwright` command: run (CI), export and upload
 src/insights/                 run history model, results.json ingestion, dashboard analytics
 src/server/insights.ts        dashboard and run-history endpoints
@@ -327,6 +365,7 @@ extension/                    Chrome extension (MV3): bridge, service worker, po
 scripts/build-extension.ts    builds dist/extension (bundles the shared recorder code)
 web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
 scripts/demo-dashboard.ts     studio with made-up history, for demos
+scripts/demo-screenshots.ts   README screenshots from made-up team data (docs/screenshots/demo)
 src/ci/                       headless runner: test sources, base URL, retries/flaky, JUnit/HTML/JSON reports
 action.yml                    GitHub Action wrapping the CLI
 examples/                     example tests and CI pipelines (GitHub Actions, Jenkins, GitLab)

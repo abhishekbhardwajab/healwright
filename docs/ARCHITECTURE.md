@@ -70,6 +70,17 @@ This document describes what the studio does today, how it is built, and what co
 | Replaying one step, or from a step | Done (scenario 20) |
 | Variables and test data | Partial: `${name}` variables with env overrides; no generator functions |
 
+### Platform
+
+| Capability | Status | Docs |
+|---|---|---|
+| Headless CI runner, GitHub Action, Jenkins/GitLab examples, JUnit/HTML/JSON reports | Done | [CI.md](CI.md) |
+| Accounts, workspaces, viewer/editor/owner roles, comments, sharing, activity, API tokens | Done | [TEAM.md](TEAM.md) |
+| Single sign-on (Google, Microsoft Entra ID, OIDC) for the studio and the extension | Done; not tried against live Google/Microsoft tenants (tested with a stand-in provider) | [SSO.md](SSO.md) |
+| Test health dashboard (flaky tests, self-heal history, time saved) | Done | [DASHBOARD.md](DASHBOARD.md) |
+| Alerts to Slack, Teams, Jira and webhooks | Done; not tried against live Slack/Teams/Jira (tested with stand-in servers) | [INTEGRATIONS.md](INTEGRATIONS.md) |
+| Chrome extension recorder | Done; tested in Playwright's Chromium, not yet in an installed Chrome | [EXTENSION.md](EXTENSION.md) |
+
 ### Execution
 
 | Capability | Status |
@@ -80,7 +91,7 @@ This document describes what the studio does today, how it is built, and what co
 | Retries and timeouts | Done (per-step retries, timeouts, continue on failure) |
 | Self-healing | Done: ranked fallback locators, then an optional Claude stage with reasoning and reviewable fixes (section 8) |
 | Cross-browser and real devices | Chromium only (roadmap P2) |
-| Scheduling | Not built |
+| Scheduling | Not built (runs are started from the studio or CI) |
 | Exporting code | Done: standalone `@playwright/test` spec, type-checked and run in tests |
 
 ## 2. System architecture
@@ -198,7 +209,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 | P0 ✅ | Event recorder, action model, selector engine with Playwright verification, replay engine, code generator, studio UI | The foundation. Done in this PoC and covered by tests. |
 | P1 | Automatic hover recording, plus hover-lock (freeze the page for assertions on menus and tooltips) | Main functional gap |
 | P1 ✅ | Team features: sign-in (local accounts, SSO proxy, pluggable provider), workspaces, viewer/editor/owner roles on API + WebSocket, sharing, comments on tests and steps, activity/audit trail, API tokens (docs/TEAM.md) | Needed for multiple users |
-| P1 | PostgreSQL adapter, native OIDC provider, encrypted secret storage | Hosted, multi-tenant deployment |
+| P1 | PostgreSQL adapter, encrypted secret storage | Hosted, multi-tenant deployment |
 | P1 | Execution workers behind Redis/BullMQ, one container per run, CPU/memory/time limits | Isolation and scale; the PoC runs executions in-process |
 | P1 | Step thumbnails as element crops, and video recording of runs | Richer run reports |
 | P2 | Visual assertions (`toHaveScreenshot` with baselines), extract-value-to-variable, data-driven runs (CSV) | Missing assertion types |
@@ -208,7 +219,9 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 | P3 ✅ | Headless CI runner (`healwright run`) with JUnit/HTML/JSON reports, exit codes, retries and flaky detection; GitHub Action; Jenkins and GitLab examples (docs/CI.md) | Run recorded tests on every change |
 | P3 ✅ | Single sign-on: Google, Microsoft Entra ID and any OIDC provider, for the studio and the Chrome extension; pluggable connectors, tenant-scoped (docs/SSO.md) | Teams sign in with the accounts they have |
 | P3 ✅ | Chrome extension recorder: record in your own Chrome, save to a workspace; shares the recorder, merge rules and codegen (docs/EXTENSION.md) | Record where users already are |
-| P3 | Scheduling, suites, CI trigger API (server-side runs posting results back), Slack/Jira hooks | Operational features |
+| P3 ✅ | Test health dashboard: run history from studio and CI, pass-rate trends, flaky-test ranking, slowest/most failing steps, self-heal timeline and time saved (docs/DASHBOARD.md) | Show where the suite is weak and what healing saves |
+| P3 ✅ | Alerts: Slack, Microsoft Teams, Jira issues for real failures, signed webhooks, per workspace (docs/INTEGRATIONS.md) | Test health where the team already works |
+| P3 | Scheduling, suites, CI trigger API (server-side runs posting results back), Jira transitions, interactive Slack actions | Operational features |
 
 ## 7. Known limitations (honest list)
 

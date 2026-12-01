@@ -81,6 +81,8 @@ the HTTP API, the WebSocket and the `/artifacts` screenshots:
   sharing is for, and it checks both sides.
 - A workspace always keeps at least one owner, and the tenant at least one active admin.
 
+![Members and roles of a workspace](screenshots/demo/team-members.png)
+
 ### Sharing a test
 
 **Share** in the header copies or moves the open test to another workspace you
