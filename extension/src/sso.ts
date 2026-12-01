@@ -1,3 +1,4 @@
+/// <reference types="chrome" />
 /**
  * Single sign-on for the extension. The studio runs the sign-in with the
  * identity provider (Google, Microsoft, OIDC); the extension opens it with
