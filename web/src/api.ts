@@ -17,12 +17,53 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
+  // A signed-out (or removed) user: let the app show the sign-in screen again.
+  if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event('hw-signed-out'));
   if (!res.ok) throw new Error(json.error ?? res.statusText);
   return json as T;
 }
 
+export type Role = 'owner' | 'editor' | 'viewer';
+export interface PublicUser { id: string; name: string; email?: string; admin: boolean; disabled: boolean }
+export interface Workspace { id: string; name: string; createdAt: number; createdBy: string; role: Role }
+export interface Me { mode: 'none' | 'local' | 'proxy'; user: PublicUser | null; needsSetup: boolean; workspaces: Workspace[] }
+export interface Member { workspaceId: string; userId: string; role: Role; addedAt: number; user: PublicUser }
+export interface Comment { id: string; workspaceId: string; testId: string; stepId?: string; authorId: string; body: string; createdAt: number; editedAt?: number; resolved?: boolean; resolvedBy?: string; author: PublicUser }
+export interface ActivityEvent { id: string; workspaceId: string | null; actorId: string; action: string; targetType?: string; targetId?: string; testId?: string; at: number; details?: Record<string, string | number | boolean | null>; actor: { id: string; name: string } }
+export interface ApiToken { id: string; name?: string; createdAt: number; lastUsedAt?: number }
+export interface Invite { inviteCode: string; invitePath: string; expiresAt: number }
+
+export const teamApi = {
+  me: () => call<Me>('GET', '/api/auth/me'),
+  login: (email: string, password: string) => call<{ user: PublicUser }>('POST', '/api/auth/login', { email, password }),
+  setup: (name: string, email: string, password: string) => call<{ user: PublicUser }>('POST', '/api/auth/setup', { name, email, password }),
+  acceptInvite: (code: string, password: string, name?: string) => call<{ user: PublicUser }>('POST', '/api/auth/accept-invite', { code, password, name }),
+  logout: () => call('POST', '/api/auth/logout'),
+  tokens: () => call<ApiToken[]>('GET', '/api/auth/tokens'),
+  createToken: (name: string) => call<ApiToken & { token: string }>('POST', '/api/auth/tokens', { name }),
+  revokeToken: (id: string) => call('DELETE', `/api/auth/tokens/${id}`),
+  users: () => call<Array<PublicUser & { hasPassword: boolean }>>('GET', '/api/users'),
+  addUser: (name: string, email: string, admin: boolean) => call<{ user: PublicUser } & Partial<Invite>>('POST', '/api/users', { name, email, admin }),
+  reinvite: (id: string) => call<Invite>('POST', `/api/users/${id}/invite`),
+  updateUser: (id: string, patch: { admin?: boolean; disabled?: boolean; name?: string }) => call<PublicUser>('PATCH', `/api/users/${id}`, patch),
+  workspaces: () => call<Workspace[]>('GET', '/api/workspaces'),
+  createWorkspace: (name: string) => call<Workspace>('POST', '/api/workspaces', { name }),
+  renameWorkspace: (id: string, name: string) => call<Workspace>('PATCH', `/api/workspaces/${id}`, { name }),
+  deleteWorkspace: (id: string) => call('DELETE', `/api/workspaces/${id}`),
+  members: (ws: string) => call<Member[]>('GET', `/api/workspaces/${ws}/members`),
+  addMember: (ws: string, email: string, role: Role) => call<Member>('POST', `/api/workspaces/${ws}/members`, { email, role }),
+  setRole: (ws: string, userId: string, role: Role) => call('PATCH', `/api/workspaces/${ws}/members/${userId}`, { role }),
+  removeMember: (ws: string, userId: string) => call('DELETE', `/api/workspaces/${ws}/members/${userId}`),
+  comments: (testId: string) => call<Comment[]>('GET', `/api/tests/${testId}/comments`),
+  addComment: (testId: string, body: string, stepId?: string) => call<Comment>('POST', `/api/tests/${testId}/comments`, { body, stepId }),
+  updateComment: (id: string, patch: { body?: string; resolved?: boolean }) => call<Comment>('PATCH', `/api/comments/${id}`, patch),
+  deleteComment: (id: string) => call('DELETE', `/api/comments/${id}`),
+  activity: (ws: string, testId?: string) => call<ActivityEvent[]>('GET', testId ? `/api/tests/${testId}/activity` : `/api/workspaces/${ws}/activity`),
+  share: (testId: string, workspaceId: string, mode: 'copy' | 'move') => call<TestCase>('POST', `/api/tests/${testId}/share`, { workspaceId, mode }),
+};
+
 export const api = {
-  startSession: (url: string, testId?: string, live?: boolean) => call<{ id: string; viewport: { width: number; height: number }; live: boolean }>('POST', '/api/sessions', { url, testId, live }),
+  startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string) => call<{ id: string; viewport: { width: number; height: number }; live: boolean }>('POST', '/api/sessions', { url, testId, live, workspaceId }),
   status: () => call<{ liveBrowser: boolean; ai: { enabled: boolean; model: string | null } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
@@ -34,9 +75,9 @@ export const api = {
   fileChooser: (id: string, chooserId: string, files: { name: string; dataBase64: string }[]) => call('POST', `/api/sessions/${id}/filechooser`, { id: chooserId, files }),
   saveSession: (id: string, name?: string, testId?: string) => call<TestCase>('POST', `/api/sessions/${id}/save`, { name, testId }),
   stopSession: (id: string) => call('POST', `/api/sessions/${id}/stop`),
-  tests: () => call<TestCase[]>('GET', '/api/tests'),
+  tests: (workspaceId?: string) => call<TestCase[]>('GET', `/api/tests${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
   test: (id: string) => call<TestCase>('GET', `/api/tests/${id}`),
-  createTest: (t: Partial<TestCase>) => call<TestCase>('POST', '/api/tests', t),
+  createTest: (t: Partial<TestCase> & { workspaceId?: string }) => call<TestCase>('POST', '/api/tests', t),
   updateTest: (id: string, t: Partial<TestCase>) => call<TestCase>('PUT', `/api/tests/${id}`, t),
   deleteTest: (id: string) => call('DELETE', `/api/tests/${id}`),
   cloneTest: (id: string) => call<TestCase>('POST', `/api/tests/${id}/clone`),
@@ -69,3 +110,19 @@ export function connectWs(onMessage: (m: any) => void): { send: (m: unknown) => 
     close: () => { closed = true; ws.close(); },
   };
 }
+
+export type { Insights, FlakyTest, StepStat, HealEvent, DayBucket } from '@insights/analytics';
+export type { RunRecord, RunBatch } from '@insights/types';
+import type { Insights } from '@insights/analytics';
+import type { RunRecord } from '@insights/types';
+
+export const insightsApi = {
+  get: (ws: string, q: { days: number; source?: 'studio' | 'ci'; minutesPerHeal?: number }) => {
+    const p = new URLSearchParams({ days: String(q.days), tz: String(-new Date().getTimezoneOffset()) });
+    if (q.source) p.set('source', q.source);
+    if (q.minutesPerHeal !== undefined) p.set('minutesPerHeal', String(q.minutesPerHeal));
+    return call<Insights>('GET', `/api/workspaces/${encodeURIComponent(ws)}/insights?${p}`);
+  },
+  testRuns: (testId: string) => call<RunRecord[]>('GET', `/api/tests/${testId}/runs`),
+  upload: (ws: string, report: unknown) => call<{ runs: number; duplicate: boolean }>('POST', `/api/workspaces/${encodeURIComponent(ws)}/runs`, report),
+};

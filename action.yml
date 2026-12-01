@@ -1,0 +1,197 @@
+name: healwright tests
+description: Run browser tests recorded with the healwright studio, with JUnit and HTML reports and optional AI self-healing.
+author: healwright
+branding:
+  icon: check-circle
+  color: green
+
+inputs:
+  tests:
+    description: Exported test JSON files or folders, separated by spaces or new lines. Leave empty when using server or data-dir.
+    required: false
+    default: healwright-tests
+  base-url:
+    description: Run against this environment; replaces the origin the tests were recorded on (for example http://localhost:3000).
+    required: false
+    default: ''
+  workers:
+    description: Tests to run in parallel.
+    required: false
+    default: '1'
+  retries:
+    description: Re-runs of a failed test. A test that passes on a re-run is reported as flaky.
+    required: false
+    default: '0'
+  fail-on-flaky:
+    description: Fail the job when a test only passed on a re-run.
+    required: false
+    default: 'false'
+  ai-healing:
+    description: off, suggest (heal the run and report the fix) or auto (also write safe fixes to the test files). Needs ANTHROPIC_API_KEY in env.
+    required: false
+    default: 'off'
+  update-tests:
+    description: With ai-healing auto, write fixes that pass the safety gate back to the test files (commit them with a later step).
+    required: false
+    default: 'false'
+  project:
+    description: Only run tests in this project.
+    required: false
+    default: ''
+  grep:
+    description: Only run tests whose name matches this regular expression.
+    required: false
+    default: ''
+  tenant:
+    description: Tenant (data scope) the tests belong to.
+    required: false
+    default: ''
+  server:
+    description: Load tests from a running studio at this URL instead of files.
+    required: false
+    default: ''
+  upload-url:
+    description: Send results.json to this studio after the run, for its flaky-test and AI-fix dashboard. Uses token (an editor's API token when sign-in is on).
+    required: false
+    default: ''
+  workspace:
+    description: Studio workspace to file uploaded runs under.
+    required: false
+    default: ''
+  token:
+    description: Token for server and upload-url (pass a secret).
+    required: false
+    default: ''
+  data-dir:
+    description: Load tests from a studio data folder instead of files.
+    required: false
+    default: ''
+  report-dir:
+    description: Folder for junit.xml, index.html, results.json and screenshots.
+    required: false
+    default: healwright-report
+  upload-report:
+    description: Upload the report folder as a workflow artifact.
+    required: false
+    default: 'true'
+  artifact-name:
+    description: Name of the uploaded report artifact.
+    required: false
+    default: healwright-report
+  args:
+    description: Extra command-line arguments for "healwright run" (for example "--var plan=pro --step-timeout 20").
+    required: false
+    default: ''
+  node-version:
+    description: Node.js version to run healwright with.
+    required: false
+    default: '22'
+
+outputs:
+  total:
+    description: Tests run.
+    value: ${{ steps.run.outputs.total }}
+  passed:
+    description: Tests that passed on the first attempt.
+    value: ${{ steps.run.outputs.passed }}
+  failed:
+    description: Tests that failed.
+    value: ${{ steps.run.outputs.failed }}
+  flaky:
+    description: Tests that passed only on a re-run.
+    value: ${{ steps.run.outputs.flaky }}
+  healed-steps:
+    description: Steps that passed thanks to a fallback or AI locator.
+    value: ${{ steps.run.outputs.healed-steps }}
+  report-dir:
+    description: Folder with the reports.
+    value: ${{ steps.run.outputs.report-dir }}
+  exit-code:
+    description: 0 all passed, 1 tests failed, 2 configuration error.
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Install healwright and Chromium
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        npm ci --omit=dev --no-audit --no-fund
+        npx playwright install --with-deps chromium
+
+    - name: Run healwright tests
+      id: run
+      shell: bash
+      # Inputs reach the script only through environment variables, never by
+      # template expansion, so a test name or path cannot inject shell code.
+      env:
+        HW_TESTS: ${{ inputs.tests }}
+        HW_BASE_URL: ${{ inputs.base-url }}
+        HW_WORKERS: ${{ inputs.workers }}
+        HW_RETRIES: ${{ inputs.retries }}
+        HW_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
+        HW_AI_HEALING: ${{ inputs.ai-healing }}
+        HW_UPDATE_TESTS: ${{ inputs.update-tests }}
+        HW_PROJECT: ${{ inputs.project }}
+        HW_GREP: ${{ inputs.grep }}
+        HW_TENANT: ${{ inputs.tenant }}
+        HW_SERVER: ${{ inputs.server }}
+        HW_TOKEN: ${{ inputs.token }}
+        HW_UPLOAD_URL: ${{ inputs.upload-url }}
+        HW_WORKSPACE: ${{ inputs.workspace }}
+        HW_DATA_DIR: ${{ inputs.data-dir }}
+        HW_REPORT_DIR: ${{ inputs.report-dir }}
+        HW_ARGS: ${{ inputs.args }}
+        HW_BIN: ${{ github.action_path }}/bin/healwright.mjs
+      run: |
+        args=(run --report-dir "$HW_REPORT_DIR" --workers "$HW_WORKERS" --retries "$HW_RETRIES" --ai-healing "$HW_AI_HEALING")
+        if [ -n "$HW_SERVER" ]; then
+          args+=(--server "$HW_SERVER")
+          [ -n "$HW_TOKEN" ] && export STUDIO_TOKEN="$HW_TOKEN"
+        elif [ -n "$HW_DATA_DIR" ]; then
+          args+=(--data-dir "$HW_DATA_DIR")
+        else
+          read -r -d '' -a paths <<< "$HW_TESTS" || true
+          args+=("${paths[@]}")
+        fi
+        [ -n "$HW_BASE_URL" ] && args+=(--base-url "$HW_BASE_URL")
+        if [ -n "$HW_UPLOAD_URL" ]; then
+          args+=(--upload "$HW_UPLOAD_URL")
+          [ -n "$HW_WORKSPACE" ] && args+=(--workspace "$HW_WORKSPACE")
+          [ -n "$HW_TOKEN" ] && export STUDIO_TOKEN="$HW_TOKEN"
+        fi
+        [ -n "$HW_PROJECT" ] && args+=(--project "$HW_PROJECT")
+        [ -n "$HW_GREP" ] && args+=(--grep "$HW_GREP")
+        [ -n "$HW_TENANT" ] && args+=(--tenant "$HW_TENANT")
+        [ "$HW_FAIL_ON_FLAKY" = "true" ] && args+=(--fail-on-flaky)
+        [ "$HW_UPDATE_TESTS" = "true" ] && args+=(--update-tests)
+        if [ -n "$HW_ARGS" ]; then read -r -a extra <<< "$HW_ARGS"; args+=("${extra[@]}"); fi
+        set +e
+        node "$HW_BIN" "${args[@]}"
+        code=$?
+        set -e
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        # The report is uploaded first; the job fails in the last step.
+        exit 0
+
+    - name: Upload report
+      if: always() && inputs.upload-report == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.report-dir }}
+        if-no-files-found: ignore
+
+    - name: Fail on test failures
+      if: steps.run.outputs.exit-code != '0'
+      shell: bash
+      env:
+        CODE: ${{ steps.run.outputs.exit-code }}
+      run: |
+        if [ "$CODE" = "2" ]; then echo "::error::healwright could not run (configuration error, see the log above)"; else echo "::error::healwright tests failed"; fi
+        exit 1

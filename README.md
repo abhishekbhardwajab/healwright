@@ -154,9 +154,12 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | Env var | Default | Purpose |
 |---|---|---|
 | `PORT` | 3000 | HTTP and WebSocket port |
-| `HOST` | `127.0.0.1` | Interface to bind. Loopback by default, so the studio is reachable only from this machine. Set `HOST=0.0.0.0` to expose it on the network — which then **requires** `STUDIO_TOKEN`. |
+| `HOST` | `127.0.0.1` | Interface to bind. Loopback by default, so the studio is reachable only from this machine. Set `HOST=0.0.0.0` to expose it on the network — which then **requires** sign-in (`AUTH_MODE=local`, or `proxy` with `AUTH_PROXY_SECRET`) or a `STUDIO_TOKEN`. |
 | `DATA_DIR` | `./data` | Tests, executions, screenshots, uploads |
-| `STUDIO_TOKEN` | unset | If set, the API and WebSocket require `Authorization: Bearer <token>` (UI: `?token=`). Required when `HOST` is not loopback; the startup URL then includes the token. |
+| `STUDIO_TOKEN` | unset | Single-user mode only. If set, the API and WebSocket require `Authorization: Bearer <token>` (UI: `?token=`). Required when `HOST` is not loopback and sign-in is off; the startup URL then includes the token. |
+| `AUTH_MODE` | `none` | `none`: single user, no accounts. `local`: team accounts with email and password. `proxy`: sign-in through an SSO proxy. See [docs/TEAM.md](docs/TEAM.md). |
+| `SETUP_TOKEN` | unset | Lets the first admin account be created from another machine (`AUTH_MODE=local`) |
+| `AUTH_PROXY_SECRET`, `AUTH_PROXY_EMAIL_HEADER`, `AUTH_PROXY_NAME_HEADER`, `AUTH_ADMINS` | | `AUTH_MODE=proxy` settings (docs/TEAM.md) |
 | `ALLOWED_HOSTS` | loopback | Comma-separated extra hostnames accepted in the `Host` header (anti DNS-rebinding). Add your public hostname when exposing the studio. |
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
@@ -169,6 +172,7 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `ENCRYPT_AT_REST` | `true` | `false` stores `db.json` in plain text (not recommended) |
 | `DATA_KEY` | unset | Key for encrypting `db.json` (32 bytes as base64/hex, or a passphrase). Unset: a random key is created in `DATA_DIR/.data-key` |
 | `DATA_KEY_PREVIOUS` | unset | Comma-separated old keys, so data written before a key change can still be read |
+| `HEAL_MINUTES_SAVED` | `15` | Dashboard: minutes of manual work one accepted locator fix saves |
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 
 ### Docker
@@ -179,11 +183,47 @@ docker compose up --build
 
 The image is based on `mcr.microsoft.com/playwright:v1.63.0-noble`. It has not been built in the environment where this PoC was developed. See the limitations in docs/ARCHITECTURE.md.
 
+## Working as a team
+
+By default the studio is for one person and needs no accounts. Start it with `AUTH_MODE=local` and it becomes a shared studio for a team:
+
+- **Sign-in.** The first visit creates the administrator account; the admin adds people and sends them a one-time invite link. Or use `AUTH_MODE=proxy` to sign people in through your company SSO via an authenticating proxy.
+- **Workspaces and roles.** Tests live in workspaces. Members are **viewers** (read and comment), **editors** (record, edit, run, share) or **owners** (also manage members). The server enforces roles on every API call, the live WebSocket stream and run screenshots.
+- **Comments** on a test or on any step, live for everyone looking at it.
+- **Sharing.** Copy or move a test to another workspace.
+- **Activity.** Who created, edited, ran, healed, shared or commented on what, plus a tenant-wide audit log for admins.
+- **API tokens** for CI, acting with your own roles.
+
+See **[docs/TEAM.md](docs/TEAM.md)** for setup, the role table and the API.
+
+## Test health dashboard
+
+**📊 Dashboard** shows a workspace's pass-rate trend, a ranking of flaky tests,
+the slowest and most failing steps, and a timeline of self-heals (AI and fallback
+locator fixes) with what reviewers decided and the time the accepted fixes saved.
+It reads studio runs and CI runs: add `--upload <studio url>` to `healwright run`,
+or upload a `results.json`. Try it with `npm run demo:dashboard`. See
+**[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
+
+![Dashboard](docs/screenshots/dashboard.png)
+
+## Run your tests in CI
+
+Export your tests, commit them with your app, and run them on every change:
+
+```bash
+npx healwright export --data-dir ./data --out healwright-tests   # once, or Export → JSON in the studio
+npx healwright run healwright-tests --base-url http://localhost:3000 --retries 1
+```
+
+It runs headless, writes `healwright-report/` (JUnit XML, a single-file HTML report, `results.json`, screenshots), and exits 0 (passed), 1 (tests failed) or 2 (configuration error). The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), and there are ready-made [GitHub Actions](examples/ci/github-actions.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) examples. See **[docs/CI.md](docs/CI.md)** for every option, flaky-test detection, and AI healing in CI.
+
 ## Security
 
 The studio drives a real browser and stores your tests, so it is built to be safe to run locally:
 
-- **Loopback by default.** It binds `127.0.0.1`, so nothing on your network can reach it. Expose it deliberately with `HOST=0.0.0.0`, which then requires a `STUDIO_TOKEN`.
+- **Loopback by default.** It binds `127.0.0.1`, so nothing on your network can reach it. Expose it deliberately with `HOST=0.0.0.0`, which then requires sign-in or a `STUDIO_TOKEN`.
+- **Accounts and roles when shared.** With `AUTH_MODE=local` or `proxy`, every API call, WebSocket message and screenshot is checked against the caller's workspace role; outsiders cannot even learn that a test exists. Passwords are scrypt-hashed, session cookies are `HttpOnly` and `SameSite=Strict`, and sign-ins are rate limited and audited (docs/TEAM.md).
 - **Same-origin only.** The API and WebSocket reject requests from other websites (Origin/Host checks), so a page you happen to be visiting can't drive your studio or watch your recordings.
 - **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
@@ -192,7 +232,7 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **AI heals can't be steered by the page.** Page text sent to Claude is escaped and labelled untrusted. Heals are checked without trusting the model: a typing step can only land on a text field, a check step on a checkbox, a select step on a list; and heals from pages with instruction-like text, hidden targets, changed element kinds or a different site are flagged and never saved automatically.
 - **Secrets stay local.** Password-class values never enter the saved test, the generated code, logs, or the live update stream — they live only in memory and are read from `TEST_*` env vars at replay.
 
-Screenshots and uploads under `data/artifacts` and `data/uploads` are not encrypted; protect that folder with normal file permissions. For a shared deployment, put the studio behind TLS and set `STUDIO_TOKEN`.
+Screenshots and uploads under `data/artifacts` and `data/uploads` are not encrypted; protect that folder with normal file permissions. For a shared deployment, put the studio behind TLS and turn on sign-in (`AUTH_MODE=local` or `proxy`).
 
 The encryption key, rate-limit key and store are all pluggable (`KeyProvider` in `src/store/crypto.ts`, `rateLimitKey`/`BucketStore` in `src/server/rateLimit.ts`, the `Store` port), so a hosted multi-tenant deployment can use per-tenant keys from a KMS, per-tenant limits, and a shared limiter store without changing the studio.
 
@@ -207,11 +247,15 @@ npm run dev       # hot reload: API on :3000, UI on :5173
 ## Tests
 
 ```bash
-npm test          # 68 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 106 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
                   # 5 live browser window tests (skipped without a display; use `xvfb-run -a npm test` on a server),
+                  # 11 CI runner tests (sources, base URL, reports, exit codes, flaky, AI fix write-back),
+                  # 13 team tests (sign-in modes, roles on API/WebSocket/screenshots, sharing, comments,
+                  # activity, API tokens) and a team UI end-to-end,
+                  # 13 dashboard tests (flakiness scoring, results.json ingestion, roles, CLI upload, UI),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck
@@ -236,6 +280,16 @@ src/ai/guard.ts               prompt-injection defences: escaping, kind checks, 
 src/ai/edit.ts                prompt edits: operation validation, apply, diff; heal-proposal apply
 src/server/index.ts           REST + WebSocket API
 src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and store)
+src/server/team.ts            sign-in, people, workspaces, members, comments, activity endpoints
+src/team/                     team model, pluggable sign-in providers, role checks (Access)
+src/cli/main.ts               `healwright` command: run (CI), export and upload
+src/insights/                 run history model, results.json ingestion, dashboard analytics
+src/server/insights.ts        dashboard and run-history endpoints
+web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
+scripts/demo-dashboard.ts     studio with made-up history, for demos
+src/ci/                       headless runner: test sources, base URL, retries/flaky, JUnit/HTML/JSON reports
+action.yml                    GitHub Action wrapping the CLI
+examples/                     example tests and CI pipelines (GitHub Actions, Jenkins, GitLab)
 web/                          React studio (Vite, Tailwind, Monaco)
 fixtures/site/                demo pages used by the tests
 tests/                        scenario, UI, codegen tests

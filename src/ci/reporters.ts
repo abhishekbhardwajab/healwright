@@ -1,0 +1,178 @@
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Execution } from '../model/actions.js';
+import type { RunReport, TestRunResult } from './types.js';
+
+const xml = (s: string) => s
+  // XML 1.0 forbids most control characters, even escaped.
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+const html = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const secs = (ms: number) => (ms / 1000).toFixed(3);
+
+function stepLog(e: Execution): string {
+  return e.logs.map((l) => `[${l.level}] ${l.message}`).join('\n');
+}
+
+/**
+ * JUnit XML, as read by GitHub test reporters, Jenkins' junit step, GitLab and
+ * most other CI systems. One <testsuite> per project; flaky tests pass with a
+ * "flaky" property and their earlier failure in <system-err>.
+ */
+export function junitXml(r: RunReport): string {
+  const byProject = new Map<string, TestRunResult[]>();
+  for (const t of r.tests) byProject.set(t.projectId, [...(byProject.get(t.projectId) ?? []), t]);
+  const out: string[] = ['<?xml version="1.0" encoding="UTF-8"?>'];
+  const total = (r.finishedAt - r.startedAt);
+  out.push(`<testsuites name="healwright" tests="${r.totals.total}" failures="${r.totals.failed}" errors="0" skipped="${r.totals.skipped}" time="${secs(total)}">`);
+  for (const [project, tests] of byProject) {
+    const failures = tests.filter((t) => t.outcome === 'failed').length;
+    const skipped = tests.filter((t) => t.outcome === 'skipped').length;
+    const time = tests.reduce((n, t) => n + t.durationMs, 0);
+    out.push(`  <testsuite name="${xml(project)}" tests="${tests.length}" failures="${failures}" errors="0" skipped="${skipped}" time="${secs(time)}" timestamp="${new Date(r.startedAt).toISOString()}">`);
+    out.push(`    <properties><property name="tenant" value="${xml(r.tenant)}"/>${r.ci.commit ? `<property name="commit" value="${xml(r.ci.commit)}"/>` : ''}</properties>`);
+    for (const t of tests) {
+      const last = t.attempts[t.attempts.length - 1];
+      out.push(`    <testcase classname="healwright.${xml(project)}" name="${xml(t.name)}" file="${xml(t.source)}" time="${secs(t.durationMs)}">`);
+      const props = [
+        ['testId', t.testId],
+        ['attempts', String(t.attempts.length)],
+        ...(t.outcome === 'flaky' ? [['flaky', 'true']] : []),
+        ...(t.healedSteps ? [['healedSteps', String(t.healedSteps)]] : []),
+        ...(t.healProposals.length ? [['healProposals', String(t.healProposals.length)]] : []),
+      ];
+      out.push(`      <properties>${props.map(([k, v]) => `<property name="${k}" value="${xml(v)}"/>`).join('')}</properties>`);
+      if (t.outcome === 'failed') {
+        const s = t.failedStep !== undefined ? last?.steps[t.failedStep] : undefined;
+        out.push(`      <failure message="${xml(t.error ?? 'failed')}" type="${s ? 'StepFailed' : 'ExecutionFailed'}">${xml(s?.error ?? t.error ?? '')}</failure>`);
+      }
+      if (t.outcome === 'skipped') out.push('      <skipped/>');
+      if (last) out.push(`      <system-out>${xml(stepLog(last))}</system-out>`);
+      if (t.outcome === 'flaky') {
+        const earlier = t.attempts.slice(0, -1).map((e, i) => `--- attempt ${i + 1} (${e.status}) ---\n${stepLog(e)}`).join('\n');
+        out.push(`      <system-err>${xml(earlier)}</system-err>`);
+      }
+      out.push('    </testcase>');
+    }
+    out.push('  </testsuite>');
+  }
+  out.push('</testsuites>');
+  return out.join('\n') + '\n';
+}
+
+const BADGE: Record<string, string> = { passed: '#15803d', failed: '#b91c1c', flaky: '#b45309', skipped: '#6b7280', healed: '#7c3aed' };
+
+/** One self-contained HTML file. Screenshots are linked relative to the report folder. */
+export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
+  const badge = (k: string, label = k) => `<span class="b" style="background:${BADGE[k] ?? '#374151'}">${html(label)}</span>`;
+  const ci = r.ci;
+  const meta = [
+    `Tenant <b>${html(r.tenant)}</b>`,
+    ci.provider !== 'local' ? `CI <b>${html(ci.provider)}</b>` : '',
+    ci.branch ? `Branch <b>${html(ci.branch)}</b>` : '',
+    ci.commit ? `Commit <code>${html(ci.commit.slice(0, 12))}</code>` : '',
+    ci.runUrl && /^https?:\/\//.test(ci.runUrl) ? `<a href="${html(ci.runUrl)}">CI run</a>` : '',
+    r.options.baseUrl ? `Base URL <code>${html(r.options.baseUrl)}</code>` : '',
+    `${new Date(r.startedAt).toISOString()} · ${secs(r.finishedAt - r.startedAt)}s`,
+  ].filter(Boolean).join(' · ');
+  const tests = [...r.tests].sort((a, b) => order(a) - order(b)).map((t) => {
+    const last = t.attempts[t.attempts.length - 1];
+    const steps = (last?.steps ?? []).map((s) => {
+      const shot = s.screenshot ? `<a href="${html(artifactsRel + '/' + s.screenshot)}"><img loading="lazy" src="${html(artifactsRel + '/' + s.screenshot)}" alt="step ${s.index + 1}"></a>` : '';
+      const extra = [s.healed ? badge('healed', s.ai ? 'AI healed' : 'healed') : '', s.usedSelector && s.healed ? `<code>${html(s.usedSelector.strategy)}=${html(s.usedSelector.value)}</code>` : ''].join(' ');
+      return `<tr class="${s.status}"><td>${s.index + 1}</td><td>${html(t.stepNames?.[s.index] ?? '')}</td><td>${badge(s.status === 'pending' ? 'skipped' : s.status, s.status)}</td><td>${html(s.error?.split('\n')[0] ?? '')} ${extra}</td><td>${s.durationMs ?? ''}</td><td>${shot}</td></tr>`;
+    }).join('');
+    const heals = t.healProposals.length
+      ? `<h4>Locator fixes for review</h4><ul>${t.healProposals.map((p) => `<li>Step ${p.stepIndex + 1}: ${html(p.source)} → <code>${html(p.selectors[0]?.strategy ?? '')}=${html(p.selectors[0]?.value ?? '')}</code>${p.confidence !== undefined ? ` (confidence ${p.confidence.toFixed(2)})` : ''}${p.riskFlags?.length ? ` <b>flags:</b> ${html(p.riskFlags.join(', '))}` : ''} — ${html(p.status)}${p.heldForReview ? ` (${html(p.heldForReview)})` : ''}</li>`).join('')}</ul>`
+      : '';
+    const logs = last ? `<details><summary>Log</summary><pre>${html(stepLog(last))}</pre></details>` : '';
+    return `<details class="t" ${t.outcome === 'failed' ? 'open' : ''}><summary>${badge(t.outcome)} <b>${html(t.name)}</b> <span class="m">${html(t.projectId)} · ${html(t.source)} · ${secs(t.durationMs)}s${t.attempts.length > 1 ? ` · ${t.attempts.length} attempts` : ''}${t.healedSteps ? ` · ${t.healedSteps} healed step(s)` : ''}</span></summary>
+${t.error ? `<p class="err">${html(t.error)}</p>` : ''}${t.updatedFile ? `<p>Fixes written to <code>${html(t.updatedFile)}</code></p>` : ''}
+<table><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Detail</th><th>ms</th><th>Screenshot</th></tr></thead><tbody>${steps}</tbody></table>${heals}${logs}</details>`;
+  }).join('\n');
+  const T = r.totals;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>healwright report: ${T.failed ? `${T.failed} failed` : 'all passed'}</title>
+<style>
+body{font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;margin:0;padding:24px;color:#111827;background:#f9fafb}
+h1{font-size:20px;margin:0 0 4px}.m{color:#6b7280;font-weight:normal}.meta{color:#4b5563;margin-bottom:16px}
+.tot{display:flex;gap:12px;margin:12px 0 20px}.tot div{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:10px 16px;min-width:80px}
+.tot b{display:block;font-size:22px}.b{color:#fff;border-radius:4px;padding:1px 6px;font-size:12px;text-transform:uppercase}
+details.t{background:#fff;border:1px solid #e5e7eb;border-radius:8px;margin:8px 0;padding:8px 12px}summary{cursor:pointer}
+table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border-top:1px solid #f3f4f6;padding:4px 6px;text-align:left;vertical-align:top}
+tr.failed td{background:#fef2f2}img{max-width:160px;max-height:100px;border:1px solid #e5e7eb}.err{color:#b91c1c;font-weight:600}
+pre{white-space:pre-wrap;background:#f3f4f6;padding:8px;border-radius:6px;font-size:12px}code{font-size:12px}
+</style></head><body>
+<h1>healwright test report</h1><div class="meta">${meta}</div>
+<div class="tot"><div><b>${T.total}</b>tests</div><div style="color:${BADGE.passed}"><b>${T.passed}</b>passed</div><div style="color:${BADGE.failed}"><b>${T.failed}</b>failed</div><div style="color:${BADGE.flaky}"><b>${T.flaky}</b>flaky</div><div style="color:${BADGE.healed}"><b>${T.healedSteps}</b>healed steps</div></div>
+${tests || '<p>No tests ran.</p>'}
+</body></html>
+`;
+}
+
+const order = (t: TestRunResult) => ({ failed: 0, flaky: 1, passed: 2, skipped: 3 })[t.outcome];
+
+/** Markdown summary: GitHub job summary, PR comments, chat notifications. */
+export function markdownSummary(r: RunReport, reportUrl?: string): string {
+  const T = r.totals;
+  const icon = T.failed ? '❌' : T.flaky ? '⚠️' : '✅';
+  const lines = [
+    `### ${icon} healwright: ${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky (${T.total} tests, ${secs(r.finishedAt - r.startedAt)}s)`,
+    '',
+  ];
+  const notable = r.tests.filter((t) => t.outcome !== 'passed' || t.healedSteps || t.healProposals.length);
+  if (notable.length) {
+    lines.push('| Test | Result | Detail |', '| --- | --- | --- |');
+    for (const t of notable.sort((a, b) => order(a) - order(b))) {
+      const detail = [t.error, t.healedSteps ? `${t.healedSteps} healed step(s)` : '', t.healProposals.length ? `${t.healProposals.length} locator fix(es) to review` : '', t.updatedFile ? 'fixes written back' : '']
+        .filter(Boolean).join('; ');
+      lines.push(`| ${md(t.name)} | ${t.outcome} | ${md(detail)} |`);
+    }
+    lines.push('');
+  }
+  if (reportUrl) lines.push(`[Full report](${reportUrl})`, '');
+  return lines.join('\n');
+}
+const md = (s: string) => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').slice(0, 300);
+
+export interface WrittenReports { dir: string; junit: string; html: string; json: string }
+
+/** Writes junit.xml, index.html and results.json into `dir`. */
+export function writeReports(r: RunReport, dir: string, artifactsDir: string): WrittenReports {
+  mkdirSync(dir, { recursive: true });
+  const files = { dir, junit: path.join(dir, 'junit.xml'), html: path.join(dir, 'index.html'), json: path.join(dir, 'results.json') };
+  writeFileSync(files.junit, junitXml(r));
+  writeFileSync(files.html, htmlReport(r, path.relative(dir, artifactsDir).split(path.sep).join('/') || '.'));
+  writeFileSync(files.json, JSON.stringify(r, null, 2) + '\n');
+  return files;
+}
+
+/**
+ * GitHub Actions integration with no extra dependencies: annotations on the
+ * run, a job summary, and step outputs. No-op outside Actions.
+ */
+export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS.ProcessEnv = process.env, log: (s: string) => void = console.log) {
+  if (env.GITHUB_ACTIONS !== 'true') return;
+  const esc = (s: string) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  const prop = (s: string) => esc(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
+  for (const t of r.tests) {
+    const file = t.source.endsWith('.json') && !t.source.startsWith('/') ? `file=${prop(t.source)},` : '';
+    if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${t.name}`)}::${esc(t.error ?? 'failed')}`);
+    else if (t.outcome === 'flaky') log(`::warning ${file}title=${prop(`healwright flaky: ${t.name}`)}::${esc(`Passed on attempt ${t.attempts.length} of ${t.attempts.length}`)}`);
+    else if (t.healProposals.some((p) => p.status === 'pending')) log(`::notice ${file}title=${prop(`healwright: ${t.name}`)}::${esc(`${t.healProposals.length} locator fix(es) found; review them in the report`)}`);
+  }
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, markdownSummary(r) + '\n');
+  if (env.GITHUB_OUTPUT) {
+    const T = r.totals;
+    appendFileSync(env.GITHUB_OUTPUT, [`total=${T.total}`, `passed=${T.passed}`, `failed=${T.failed}`, `flaky=${T.flaky}`, `healed-steps=${T.healedSteps}`, `report-dir=${files.dir}`, `junit=${files.junit}`, `html=${files.html}`, `results=${files.json}`].join('\n') + '\n');
+  }
+}
+
+/** Plain console line per test, CI-log friendly (no colours unless a TTY). */
+export function consoleLine(t: TestRunResult, i: number, n: number, tty = !!process.stdout.isTTY): string {
+  const c = (code: number, s: string) => (tty ? `\u001b[${code}m${s}\u001b[0m` : s);
+  const mark = { passed: c(32, 'PASS'), failed: c(31, 'FAIL'), flaky: c(33, 'FLAKY'), skipped: c(90, 'SKIP') }[t.outcome];
+  const extra = [t.healedSteps ? `${t.healedSteps} healed` : '', t.attempts.length > 1 ? `${t.attempts.length} attempts` : ''].filter(Boolean).join(', ');
+  return `[${i}/${n}] ${mark} ${t.name} (${secs(t.durationMs)}s${extra ? `, ${extra}` : ''})${t.error ? `\n        ${t.error}` : ''}`;
+}
+

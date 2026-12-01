@@ -15,6 +15,57 @@ CREATE TABLE projects (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- Team features (src/team, docs/TEAM.md). projects are the studio's "workspaces".
+CREATE TABLE users (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name        text NOT NULL,
+  email       text,                                 -- lower-cased
+  subject     text,                                 -- external identity, e.g. 'oidc:<iss>|<sub>'
+  is_admin    boolean NOT NULL DEFAULT false,
+  disabled    boolean NOT NULL DEFAULT false,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, email),
+  UNIQUE (tenant_id, subject)
+);
+
+CREATE TABLE user_credentials (                     -- local sign-in only
+  user_id     uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  hash        text NOT NULL,                        -- scrypt$N$r$p$salt$hash
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE auth_tokens (                          -- browser sessions and personal API tokens
+  id          text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        text NOT NULL CHECK (kind IN ('session','api')),
+  token_hash  text NOT NULL UNIQUE,                 -- sha256, never the secret
+  name        text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz,
+  last_used_at timestamptz
+);
+
+CREATE TABLE invites (
+  code_hash   text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  expires_at  timestamptz NOT NULL
+);
+
+CREATE TABLE project_members (
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role        text NOT NULL CHECK (role IN ('owner','editor','viewer')),
+  added_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+  added_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, user_id)
+);
+
 CREATE TABLE test_suites (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -117,7 +168,95 @@ CREATE TABLE execution_logs (
   message      text NOT NULL                         -- secret-masked before insert
 );
 
+CREATE TABLE comments (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  test_id     uuid NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+  step_id     text,                                 -- null = whole test
+  author_id   uuid REFERENCES users(id) ON DELETE SET NULL,
+  body        text NOT NULL CHECK (length(body) <= 4000),
+  resolved    boolean NOT NULL DEFAULT false,
+  resolved_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  edited_at   timestamptz
+);
+
+CREATE TABLE activity_events (                      -- append-only audit trail
+  id          bigserial PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid,                                 -- null = tenant-level (sign-in, users)
+  actor_id    text NOT NULL,
+  action      text NOT NULL,                        -- e.g. 'test.updated', 'member.added'
+  target_type text,
+  target_id   text,
+  test_id     uuid,
+  details     jsonb,
+  at          timestamptz NOT NULL DEFAULT now()
+);
+
+-- Run history for the dashboard (studio runs and uploaded CI results).
+CREATE TABLE run_batches (                          -- one uploaded results.json
+  id          text PRIMARY KEY,                     -- hash of tenant, workspace, start/finish, CI run id
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  uploaded_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  uploaded_at timestamptz NOT NULL DEFAULT now(),
+  started_at  timestamptz NOT NULL,
+  finished_at timestamptz NOT NULL,
+  ci          jsonb NOT NULL,                       -- provider, commit, branch, pullRequest, runId, runUrl
+  totals      jsonb NOT NULL
+);
+
+CREATE TABLE run_records (
+  id          text PRIMARY KEY,                     -- execution id (studio) or batch:test (CI)
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  test_id     text NOT NULL,                        -- not a FK: CI tests may come from files
+  test_name   text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('studio','ci')),
+  outcome     text NOT NULL CHECK (outcome IN ('passed','failed','flaky')),
+  started_at  timestamptz NOT NULL,
+  finished_at timestamptz NOT NULL,
+  duration_ms integer NOT NULL,
+  attempts    smallint NOT NULL DEFAULT 1,
+  actor_id    uuid REFERENCES users(id) ON DELETE SET NULL,
+  batch_id    text REFERENCES run_batches(id) ON DELETE CASCADE,
+  ci_commit   text,
+  error       text,
+  failed_step integer,
+  steps       jsonb NOT NULL                        -- [{actionId,index,name,status,durationMs,healed,error}]
+);
+
+CREATE TABLE heal_records (
+  run_id      text NOT NULL REFERENCES run_records(id) ON DELETE CASCADE,
+  heal_id     text NOT NULL,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,
+  action_id   text NOT NULL,
+  step_index  integer NOT NULL,
+  step_name   text NOT NULL,
+  source      text NOT NULL CHECK (source IN ('fallback','ai')),
+  status      text NOT NULL CHECK (status IN ('pending','accepted','rejected')),
+  auto        boolean NOT NULL DEFAULT false,
+  confidence  real,
+  model       text,
+  locator     text,
+  risk_flags  text[],
+  decided_at  timestamptz,
+  decided_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (run_id, heal_id)
+);
+
+CREATE INDEX ON run_records (tenant_id, project_id, started_at DESC);
+CREATE INDEX ON run_records (tenant_id, project_id, test_id, started_at DESC);
+CREATE INDEX ON run_batches (tenant_id, project_id, started_at DESC);
+CREATE INDEX ON heal_records (tenant_id, project_id, decided_at DESC);
+
 CREATE INDEX ON test_cases (tenant_id, project_id);
+CREATE INDEX ON comments (tenant_id, test_id, created_at);
+CREATE INDEX ON activity_events (tenant_id, project_id, at DESC);
+CREATE INDEX ON activity_events (tenant_id, test_id, at DESC);
 CREATE INDEX ON test_executions (tenant_id, test_id, started_at DESC);
 CREATE INDEX ON execution_logs (execution_id, ts);
 

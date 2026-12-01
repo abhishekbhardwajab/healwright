@@ -46,9 +46,14 @@ interface StepsProps {
   onReplay: (opts: { onlyStep?: number; fromStep?: number }) => void;
   onAssertOn: (index: number) => void;
   canReplay: boolean;
+  /** Open comments per step id (team feature). */
+  commentCounts?: Record<string, number>;
+  onComment?: (stepId: string) => void;
+  /** View-only (viewer role): no editing controls. */
+  readOnly?: boolean;
 }
 
-export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAssertOn, canReplay }: StepsProps) {
+export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAssertOn, canReplay, commentCounts, onComment, readOnly }: StepsProps) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const move = (from: number, to: number) => {
     if (to < 0 || to >= actions.length || from === to) return;
@@ -66,7 +71,7 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
           <li
             key={a.id}
             data-testid="step"
-            draggable
+            draggable={!readOnly}
             onDragStart={() => setDragFrom(i)}
             onDragOver={(e) => e.preventDefault()}
             onDrop={() => { if (dragFrom !== null) move(dragFrom, i); setDragFrom(null); }}
@@ -81,11 +86,16 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {r?.healed && <span className="text-[10px] px-1 rounded bg-amber-100 text-amber-800" title={r.usedSelector ? selectorText(r.usedSelector) : ''}>healed</span>}
                 {a.signals?.popup && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">opens {a.signals.popup}</span>}
                 {a.signals?.dialog && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">dialog</span>}
+                {!!commentCounts?.[a.id] && <button data-testid="step-comments" className="text-[10px] px-1 rounded bg-sky-100 text-sky-800" title="Open comments on this step" onClick={() => onComment?.(a.id)}>💬 {commentCounts[a.id]}</button>}
               </div>
               {a.target && <code className="block text-xs text-indigo-700 truncate" title={selectorText(a.target.selectors[0])}>{a.target.framePath ? '⧉ iframe › ' : ''}{selectorText(a.target.selectors[0])}</code>}
               {r?.error && <pre className="text-xs text-red-700 whitespace-pre-wrap mt-1 max-h-24 overflow-auto">{r.error}</pre>}
               {r?.durationMs !== undefined && <span className="text-[11px] text-slate-400">{r.durationMs} ms{r.attempts && r.attempts > 1 ? ` · ${r.attempts} attempts` : ''}</span>}
-              <div className="hidden group-hover:flex flex-wrap gap-1 mt-1">
+              {readOnly ? (
+                <div className="hidden group-hover:flex flex-wrap gap-1 mt-1">
+                  {onComment && <Btn onClick={() => onComment(a.id)}>Comment</Btn>}
+                </div>
+              ) : <div className="hidden group-hover:flex flex-wrap gap-1 mt-1">
                 <Btn onClick={() => onEdit(i)}>Edit</Btn>
                 <Btn onClick={() => onChange(actions.filter((_, k) => k !== i))}>Delete</Btn>
                 <Btn onClick={() => { const c = { ...structuredClone(a), id: `${a.id}-copy-${Date.now().toString(36)}` }; const n = [...actions]; n.splice(i + 1, 0, c); onChange(n); }}>Duplicate</Btn>
@@ -95,7 +105,8 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {a.target && <Btn onClick={() => onAssertOn(i)}>Assert on element</Btn>}
                 <Btn disabled={!canReplay} onClick={() => onReplay({ onlyStep: i })}>Replay step</Btn>
                 <Btn disabled={!canReplay} onClick={() => onReplay({ fromStep: i })}>Replay from here</Btn>
-              </div>
+                {onComment && <Btn onClick={() => onComment(a.id)}>Comment</Btn>}
+              </div>}
             </div>
             {(r?.screenshot || a.metadata.screenshot) && (
               <a href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer">
@@ -112,7 +123,7 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
 export function Btn(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'danger' | 'ghost' }) {
   const { variant = 'ghost', className = '', ...rest } = props;
   const v = variant === 'primary' ? 'bg-indigo-600 text-white hover:bg-indigo-700' : variant === 'danger' ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100';
-  return <button {...rest} className={`text-xs px-2 py-1 rounded disabled:opacity-40 ${v} ${className}`} />;
+  return <button {...rest} className={`text-xs px-2 py-1 rounded whitespace-nowrap disabled:opacity-40 ${v} ${className}`} />;
 }
 
 // ------------------------------------------------------------------------------------

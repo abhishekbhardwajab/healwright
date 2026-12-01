@@ -1,0 +1,75 @@
+# Example workflow for YOUR application's repository: runs the healwright tests
+# committed in healwright-tests/ on every push and pull request.
+#
+# Copy to .github/workflows/healwright.yml and adjust the "Start the app" step.
+#
+# 1. In the studio, export your tests (Export → JSON, or
+#      npx healwright export --data-dir ./data --out healwright-tests
+#    ) and commit the folder.
+# 2. Add each secret the tests use (TEST_PASSWORD, ...) under
+#    Settings → Secrets and variables → Actions.
+# 3. Reference the action. If the healwright repository is private, allow access
+#    under its Settings → Actions → General → Access, or use the "Checkout
+#    healwright" variant at the bottom of this file.
+name: healwright
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Start the application under test. Replace with your own build/start
+      # commands, a docker compose up, or remove it and point base-url at a
+      # preview or staging deployment instead.
+      - name: Start the app
+        run: |
+          npm ci
+          npm run build
+          nohup npm start > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS http://localhost:3000 > /dev/null && exit 0; sleep 1; done
+          cat app.log; exit 1
+
+      - name: healwright tests
+        uses: abhishekbhardwajab/healwright@main
+        with:
+          tests: healwright-tests
+          base-url: http://localhost:3000
+          workers: 2
+          retries: 1          # a test that passes on the re-run is reported as flaky
+          # ai-healing: suggest  # needs ANTHROPIC_API_KEY below; fixes are listed in the report
+        env:
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+          # ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      # Optional: show results as checks on the pull request (needs checks: write).
+      # - uses: mikepenz/action-junit-report@v5
+      #   if: always()
+      #   with:
+      #     report_paths: healwright-report/junit.xml
+
+# Variant without the action (works with a private healwright repository via a token):
+#
+#      - uses: actions/checkout@v4
+#        with:
+#          repository: abhishekbhardwajab/healwright
+#          path: .healwright
+#          token: ${{ secrets.HEALWRIGHT_REPO_TOKEN }}
+#      - run: cd .healwright && npm ci --omit=dev && npx playwright install --with-deps chromium
+#      - run: node .healwright/bin/healwright.mjs run healwright-tests --base-url http://localhost:3000
+#        env:
+#          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+#      - uses: actions/upload-artifact@v4
+#        if: always()
+#        with:
+#          name: healwright-report
+#          path: healwright-report

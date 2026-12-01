@@ -1,0 +1,18 @@
+# Example job for a GitLab CI pipeline (.gitlab-ci.yml) in YOUR application's
+# repository. Set TEST_PASSWORD (and other test secrets) as masked CI/CD variables.
+healwright:
+  image: mcr.microsoft.com/playwright:v1.63.0-noble
+  variables:
+    HEALWRIGHT_BASE_URL: http://localhost:3000
+  script:
+    - git clone --depth 1 https://github.com/abhishekbhardwajab/healwright.git .healwright
+    - (cd .healwright && npm ci --omit=dev --no-audit --no-fund)
+    # Start your app here (or point HEALWRIGHT_BASE_URL at a deployed environment):
+    - npm ci && npm run build && (nohup npm start > app.log 2>&1 &)
+    - for i in $(seq 1 60); do curl -fsS "$HEALWRIGHT_BASE_URL" > /dev/null && break; sleep 1; done
+    - node .healwright/bin/healwright.mjs run healwright-tests --workers 2 --retries 1
+  artifacts:
+    when: always
+    paths: [healwright-report/]
+    reports:
+      junit: healwright-report/junit.xml

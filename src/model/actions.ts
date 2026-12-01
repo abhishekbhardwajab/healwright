@@ -243,6 +243,9 @@ export interface TestCase {
   /** Non-secret test data, referenced from fill values as ${name}. */
   variables: Record<string, string>;
   actions: Action[];
+  /** User ids (team mode). Absent on tests made before sign-in existed. */
+  createdBy?: string;
+  updatedBy?: string;
 }
 
 export type StepStatus = 'pending' | 'running' | 'passed' | 'failed' | 'skipped';
@@ -322,6 +325,9 @@ export interface Execution {
   steps: StepResult[];
   logs: Array<{ ts: number; level: 'info' | 'warn' | 'error'; message: string }>;
   healProposals?: HealProposal[];
+  /** Workspace the test belonged to when it ran, and who started it (team mode). */
+  workspaceId?: string;
+  startedBy?: string;
 }
 
 let counter = 0;
