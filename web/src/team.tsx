@@ -13,9 +13,48 @@ const ago = (ts: number) => {
 };
 
 // ---------------------------------------------------------------------------------
-// Sign-in, first-run setup and invite acceptance (AUTH_MODE=local)
+// Sign-in, first-run setup and invite acceptance (AUTH_MODE=local), single sign-on (sso, or local + SSO)
 // ---------------------------------------------------------------------------------
+const SSO_ERRORS: Record<string, string> = {
+  not_invited: 'You do not have an account here yet. Ask an administrator to add you.',
+  email_not_verified: 'Your identity provider did not confirm your email address. Ask an administrator to add you.',
+  domain_not_allowed: 'Sign in with your work account.',
+  tenant_not_allowed: 'Your organisation is not allowed to sign in here.',
+  account_disabled: 'Your account is disabled. Ask an administrator.',
+  access_denied: 'Sign-in was cancelled.',
+  expired: 'That sign-in took too long or was already used. Try again.',
+  state_mismatch: 'That sign-in was started in another browser or tab. Try again.',
+  unknown_provider: 'That sign-in option is not set up.',
+};
+
+/** The ?sso_error= the server sends people back with, read once and removed from the address bar. */
+function takeSsoError(): string | null {
+  const q = new URLSearchParams(location.search);
+  const code = q.get('sso_error');
+  if (!code) return null;
+  q.delete('sso_error');
+  history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : ''));
+  return SSO_ERRORS[code] ?? 'Sign-in failed. Try again, or ask an administrator.';
+}
+
+function SsoButtons({ me }: { me: Me }) {
+  if (!me.sso?.length) return null;
+  const back = location.pathname + location.search;
+  return (
+    <div className="space-y-2" data-testid="sso-buttons">
+      {me.sso.map((p) => (
+        // A plain link: the browser goes to the identity provider and comes back signed in.
+        <a key={p.id} data-testid={`sso-${p.id}`} className="flex items-center justify-center gap-2 w-full border border-slate-300 rounded px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          href={`/api/auth/sso/${encodeURIComponent(p.id)}/start?return=${encodeURIComponent(back)}`}>
+          Sign in with {p.label}
+        </a>
+      ))}
+    </div>
+  );
+}
+
 export function AuthScreen({ me, onSignedIn }: { me: Me; onSignedIn: () => void }) {
+  const [ssoError] = useState(takeSsoError);
   const invite = new URLSearchParams(location.search).get('invite');
   const kind: 'setup' | 'invite' | 'login' = me.needsSetup ? 'setup' : invite ? 'invite' : 'login';
   const [name, setName] = useState('');
@@ -26,6 +65,15 @@ export function AuthScreen({ me, onSignedIn }: { me: Me; onSignedIn: () => void 
 
   if (me.mode === 'proxy') {
     return <Centered title="Sign-in needed"><p className="text-sm text-slate-600">This studio signs people in through your company's single sign-on. Open it through the sign-in link your team uses.</p></Centered>;
+  }
+  if (me.mode === 'sso' || (kind === 'login' && me.sso?.length && me.passwords === false)) {
+    return (
+      <Centered title="Sign in to healwright">
+        <p className="text-sm text-slate-600">Use your work account.</p>
+        {ssoError && <p className="text-xs text-red-700" role="alert" data-testid="sso-error">{ssoError}</p>}
+        <SsoButtons me={me} />
+      </Centered>
+    );
   }
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setError(null); setBusy(true);
@@ -48,6 +96,13 @@ export function AuthScreen({ me, onSignedIn }: { me: Me; onSignedIn: () => void 
         {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
         <Btn variant="primary" type="submit" disabled={busy} data-testid="auth-submit">{kind === 'setup' ? 'Create account' : kind === 'invite' ? 'Set password' : 'Sign in'}</Btn>
       </form>
+      {kind === 'login' && !!me.sso?.length && (
+        <>
+          <div className="flex items-center gap-2 text-[11px] text-slate-400"><span className="flex-1 border-t" />or<span className="flex-1 border-t" /></div>
+          {ssoError && <p className="text-xs text-red-700" role="alert" data-testid="sso-error">{ssoError}</p>}
+          <SsoButtons me={me} />
+        </>
+      )}
     </Centered>
   );
 }
@@ -94,8 +149,8 @@ export function UserMenu({ me, onOpen, onSignOut }: { me: Me; onOpen: (what: 'te
           {me.mode !== 'none' && item('Workspace members', () => onOpen('team'), 'menu-team')}
           {me.mode !== 'none' && me.user.admin && item('People (admin)', () => onOpen('people'), 'menu-people')}
           {me.mode !== 'none' && item('API tokens for CI', () => onOpen('tokens'), 'menu-tokens')}
-          {me.mode === 'none' && <p className="px-3 py-1.5 text-[11px] text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local to work as a team.</p>}
-          {me.mode === 'local' && item('Sign out', onSignOut, 'menu-signout')}
+          {me.mode === 'none' && <p className="px-3 py-1.5 text-[11px] text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local (accounts) or AUTH_MODE=sso (Google, Microsoft, OIDC) to work as a team.</p>}
+          {(me.mode === 'local' || me.mode === 'sso') && item('Sign out', onSignOut, 'menu-signout')}
         </div>
       )}
     </div>
@@ -164,7 +219,7 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
 // People (tenant admins): add accounts, hand out invite links, disable people
 // ---------------------------------------------------------------------------------
 export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
-  const [users, setUsers] = useState<Array<PublicUser & { hasPassword: boolean }>>([]);
+  const [users, setUsers] = useState<Array<PublicUser & { hasPassword: boolean; sso?: boolean }>>([]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [admin, setAdmin] = useState(false);
@@ -180,7 +235,7 @@ export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
         <tbody>
           {users.map((u) => (
             <tr key={u.id} className="border-t border-slate-100">
-              <td className="py-1.5">{u.name}{u.admin ? ' · admin' : ''}{u.disabled ? ' · disabled' : ''}<div className="text-[11px] text-slate-500">{u.email}</div></td>
+              <td className="py-1.5">{u.name}{u.admin ? ' · admin' : ''}{u.disabled ? ' · disabled' : ''}{u.sso ? ' · SSO' : ''}<div className="text-[11px] text-slate-500">{u.email}</div></td>
               <td className="text-right space-x-1">
                 {me.mode === 'local' && !u.disabled && <Btn onClick={act(async () => showLink((await teamApi.reinvite(u.id)).invitePath))}>{u.hasPassword ? 'Reset link' : 'Invite link'}</Btn>}
                 {u.id !== me.user?.id && <Btn onClick={act(() => teamApi.updateUser(u.id, { disabled: !u.disabled }))}>{u.disabled ? 'Enable' : 'Disable'}</Btn>}
@@ -201,6 +256,7 @@ export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
           <input data-testid="invite-link" readOnly className="inp font-mono text-[11px]" value={link} onFocus={(e) => e.target.select()} />
         </div>
       )}
+      {me.mode === 'sso' && <p className="text-[11px] text-slate-500">People sign in with {me.sso?.map((p) => p.label).join(' or ') || 'single sign-on'}. Add someone by their work email to let them in (and give them workspace roles) before they arrive; people from your allowed domains get an account on their first sign-in.</p>}
       {me.mode === 'proxy' && <p className="text-[11px] text-slate-500">People sign in through your SSO proxy and appear here on first visit. Adding someone here lets you give them workspace roles before they arrive.</p>}
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-end"><Btn onClick={onClose}>Close</Btn></div>

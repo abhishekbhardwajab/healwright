@@ -29,6 +29,14 @@ CREATE TABLE users (
   UNIQUE (tenant_id, subject)
 );
 
+CREATE TABLE user_identities (                      -- single sign-on identities linked to a user (src/team/sso)
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  subject     text NOT NULL,                        -- 'oidc:<iss>|<sub>'
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  linked_at   timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, subject)
+);
+
 CREATE TABLE user_credentials (                     -- local sign-in only
   user_id     uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

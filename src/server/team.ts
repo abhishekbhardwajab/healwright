@@ -23,6 +23,8 @@ export interface TeamRouteDeps {
   broadcastTo: (workspaceId: string, msg: object) => void;
   /** Lets the first admin account be created only by someone on this machine, or with SETUP_TOKEN. */
   setupToken?: string;
+  /** Single sign-on buttons for the sign-in page (local and sso modes). */
+  ssoProviders?: Array<{ id: string; label: string; kind: string }>;
 }
 
 const publicUser = (u: User | undefined, id: string) =>
@@ -40,9 +42,10 @@ function isLocalRequest(req: IncomingMessage) {
   return (a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1') && !req.headers['x-forwarded-for'];
 }
 
-function setSessionCookie(req: express.Request, res: express.Response, secret: string) {
+/** The Set-Cookie value for a new browser session. */
+export function setSessionCookie(req: express.Request, secret: string) {
   const secure = req.secure || req.headers['x-forwarded-proto'] === 'https';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(secret)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure ? '; Secure' : ''}`);
+  return `${SESSION_COOKIE}=${encodeURIComponent(secret)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${secure ? '; Secure' : ''}`;
 }
 const clearSessionCookie = (res: express.Response) => res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
 
@@ -53,7 +56,7 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
 
   const login = (req: express.Request, res: express.Response, user: User) => {
     const { secret } = issueToken(store, user.id, 'session');
-    setSessionCookie(req, res, secret);
+    res.setHeader('Set-Cookie', setSessionCookie(req, secret));
     access.log({ user }, { workspaceId: null, action: 'auth.login', targetType: 'user', targetId: user.id });
     return { user: publicUser(user, user.id) };
   };
@@ -66,6 +69,10 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
       mode: auth.mode,
       user: p ? publicUser(p.user, p.user.id) : null,
       needsSetup: auth.mode === 'local' && !hasAccounts(),
+      /** Email + password sign-in is offered. */
+      passwords: auth.mode === 'local',
+      /** Single sign-on buttons: start at /api/auth/sso/<id>/start. */
+      sso: d.ssoProviders ?? [],
       workspaces: p ? access.workspacesFor(p) : [],
     };
   }));
@@ -141,7 +148,7 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
   }));
   app.post('/api/auth/tokens', wrap((req) => {
     const p = who(req);
-    if (auth.mode === 'none') throw new HttpError(400, 'API tokens need sign-in (AUTH_MODE=local or proxy). In single-user mode use STUDIO_TOKEN.');
+    if (auth.mode === 'none') throw new HttpError(400, 'API tokens need sign-in (AUTH_MODE=local, sso or proxy). In single-user mode use STUDIO_TOKEN.');
     if (p.via === 'api-token') throw new HttpError(403, 'An API token cannot create more tokens; sign in to the studio');
     const name = text((req.body as { name?: string }).name ?? 'API token', 'Name', 80);
     const { secret, id } = issueToken(store, p.user.id, 'api', name);
@@ -160,7 +167,7 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
   // --- users (tenant admins) -------------------------------------------------------------
   app.get('/api/users', wrap((req) => {
     access.requireAdmin(who(req));
-    return store.listUsers().filter((u) => u.id !== LOCAL_USER_ID || auth.mode === 'none').map((u) => ({ ...publicUser(u, u.id), hasPassword: !!store.getCredential(u.id), createdAt: u.createdAt }));
+    return store.listUsers().filter((u) => u.id !== LOCAL_USER_ID || auth.mode === 'none').map((u) => ({ ...publicUser(u, u.id), hasPassword: !!store.getCredential(u.id), sso: !!u.identities?.length, createdAt: u.createdAt }));
   }));
   const newInvite = (p: Principal, userId: string) => {
     const code = randomSecret();
@@ -176,7 +183,7 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
     if (store.findUserByEmail(email)) throw new HttpError(409, 'Someone with this email already has an account');
     const user = store.saveUser({ id: newId('user'), name: text(body.name ?? email.split('@')[0], 'Name', 80), email, admin: !!body.admin, createdAt: Date.now() });
     access.log(p, { workspaceId: null, action: 'user.created', targetType: 'user', targetId: user.id, details: { email, admin: !!body.admin } });
-    // In proxy mode people sign in through the proxy; no invite needed.
+    // With SSO or a proxy people sign in through their identity provider (matched by email); no invite needed.
     return { user: publicUser(user, user.id), ...(auth.mode === 'local' ? newInvite(p, user.id) : {}) };
   }));
   app.post('/api/users/:id/invite', wrap((req) => {

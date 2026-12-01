@@ -128,7 +128,7 @@ async function onPopup(msg: PopupMsg) {
     case 'config': {
       const settings = await getSettings();
       const client = HealwrightClient.from(settings);
-      return { settings: { ...settings, token: settings.token ? '••••' : undefined }, config: await client.config() };
+      return { settings: { ...settings, token: settings.token ? '••••' : undefined, sso: settings.sso ? { ...settings.sso, token: '••••' } : undefined }, config: await client.config() };
     }
     case 'save': {
       const settings = await getSettings();

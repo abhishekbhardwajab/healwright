@@ -21,6 +21,8 @@ export interface User {
   email?: string;
   /** Identity at an external provider, e.g. "proxy:ana@example.com" or "oidc:<iss>|<sub>". */
   subject?: string;
+  /** More external identities linked by single sign-on ("oidc:<iss>|<sub>"), one per provider used. Unique within a tenant. */
+  identities?: string[];
   /** Tenant administrator: manages users and can act as owner in every workspace. */
   admin?: boolean;
   disabled?: boolean;

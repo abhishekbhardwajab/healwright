@@ -13,14 +13,16 @@ import type { User } from './types.js';
  *           studio is the built-in local user. STUDIO_TOKEN still gates access.
  *  - local: email + password accounts kept in the Store, with browser session
  *           cookies and personal API tokens.
+ *  - sso:   single sign-on with Google, Microsoft or any OIDC provider, built
+ *           in (src/team/sso). Sign-in pages set the same session cookie as
+ *           local accounts; SSO can also be added to local mode, next to passwords.
  *  - proxy: an authenticating reverse proxy (oauth2-proxy, Cloudflare Access,
- *           an ALB with OIDC...) passes the user's email in a header. This is how
- *           OIDC/SSO plugs in today; a native OIDC provider implements the same
- *           interface later.
+ *           an ALB with OIDC...) passes the user's email in a header.
  *
- * Personal API tokens (Authorization: Bearer hwt_...) work with local and proxy.
+ * Personal API tokens (Authorization: Bearer hwt_...) work with every mode but none.
  */
-export type AuthMode = 'none' | 'local' | 'proxy';
+export type AuthMode = 'none' | 'local' | 'sso' | 'proxy';
+export const AUTH_MODES: AuthMode[] = ['none', 'local', 'sso', 'proxy'];
 
 export interface Principal {
   user: User;
@@ -113,12 +115,14 @@ export function tokenPrincipal(store: TeamStore, req: IncomingMessage): Principa
   return null;
 }
 
-export function issueToken(store: TeamStore, userId: string, kind: 'session' | 'api', name?: string): { secret: string; id: string } {
+export function issueToken(store: TeamStore, userId: string, kind: 'session' | 'api', name?: string, ttlMs?: number): { secret: string; id: string; expiresAt?: number } {
   const secret = randomSecret(kind === 'api' ? 'hwt_' : '');
   const id = newId(kind === 'api' ? 'tok' : 'sess');
   const now = Date.now();
-  store.saveToken({ id, userId, kind, tokenHash: sha256(secret), name, createdAt: now, expiresAt: kind === 'session' ? now + SESSION_TTL_MS : undefined });
-  return { secret, id };
+  const ttl = ttlMs ?? (kind === 'session' ? SESSION_TTL_MS : undefined);
+  const expiresAt = ttl ? now + ttl : undefined;
+  store.saveToken({ id, userId, kind, tokenHash: sha256(secret), name, createdAt: now, expiresAt });
+  return { secret, id, expiresAt };
 }
 
 // --- providers ---------------------------------------------------------------------------
@@ -143,6 +147,13 @@ export class NoAuthProvider implements AuthProvider {
 
 export class LocalAuthProvider implements AuthProvider {
   readonly mode = 'local' as const;
+  constructor(private store: TeamStore) {}
+  authenticate(req: IncomingMessage) { return tokenPrincipal(this.store, req); }
+}
+
+/** Built-in single sign-on: sessions and API tokens only; people get a session through /api/auth/sso/... (see SsoService). */
+export class SsoAuthProvider implements AuthProvider {
+  readonly mode = 'sso' as const;
   constructor(private store: TeamStore) {}
   authenticate(req: IncomingMessage) { return tokenPrincipal(this.store, req); }
 }

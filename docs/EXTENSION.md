@@ -25,7 +25,8 @@ npm run build:extension        # builds dist/extension
 2. **Load unpacked** → choose the `dist/extension` folder.
 3. The settings page opens. Enter the server URL (default `http://localhost:3000`) and how to sign in:
    - **None**: a local studio started without a token (`npm start`).
-   - **API token**: a personal token from the studio's **Access tokens** dialog (`AUTH_MODE=local` or `proxy`), or the `STUDIO_TOKEN` of a single-user studio.
+   - **API token**: a personal token from the studio's **Access tokens** dialog (`AUTH_MODE=local`, `sso` or `proxy`), or the `STUDIO_TOKEN` of a single-user studio.
+   - **Single sign-on**: the buttons the server offers (Google, Microsoft, ...). The extension signs in through the studio and keeps a 30-day API token; **Sign out** revokes it. See [SSO.md](SSO.md#the-chrome-extension).
 4. **Test connection** lists the workspaces you can record into. Pick where recordings go, then **Save settings**.
 
 Works in Chrome, Edge and other Chromium browsers (version 116 or later).
@@ -64,7 +65,7 @@ Password-class fields (type `password`, `autocomplete` of passwords, one-time co
 
 Nothing in the extension assumes one user or one server:
 
-- The server URL and sign-in are settings. Sign-in is an `AuthStrategy` (`extension/src/client.ts`): `none` and `token` today. An OAuth/OIDC strategy (for example with `chrome.identity`) fits there without touching the recorder.
+- The server URL and sign-in are settings. Sign-in is an `AuthStrategy` (`extension/src/client.ts`): `none`, `token` and `sso` (`extension/src/sso.ts`, `chrome.identity.launchWebAuthFlow` plus PKCE; needs the `identity` permission).
 - Every save names its workspace, and the server checks the caller's role in it. Tenant scoping stays on the server (store, keys, rate limits), the same as for the studio.
 - For the Chrome Web Store, build with `npm run build:extension -- --store` (`dist/extension-store`, without the `key`). The store assigns its own id; add it to `EXTENSION_ORIGINS`.
 
