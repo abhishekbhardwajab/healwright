@@ -1,0 +1,92 @@
+import type { CiMetadata } from '../ci/types.js';
+
+/**
+ * Run history: one record per test run, from the studio or from CI.
+ *
+ * This is what the flaky-test and AI-fix dashboard reads. Records are small and
+ * self-contained (step names and heal outcomes are copied in), so history
+ * survives later edits or deletion of the test, and a hosted adapter can store
+ * them in one table keyed by (tenant_id, workspace_id, started_at).
+ */
+
+export type RunSource = 'studio' | 'ci';
+export type RunOutcome = 'passed' | 'failed' | 'flaky';
+
+export interface RunStepRecord {
+  actionId: string;
+  index: number;
+  name: string;
+  status: 'passed' | 'failed' | 'skipped' | 'pending' | 'running';
+  durationMs?: number;
+  /** Passed only thanks to a fallback or AI locator. */
+  healed?: boolean;
+  /** First line of the error, for failed steps. */
+  error?: string;
+}
+
+export type HealOutcome = 'pending' | 'accepted' | 'rejected';
+
+export interface HealRecord {
+  /** The HealProposal id. */
+  id: string;
+  actionId: string;
+  stepIndex: number;
+  stepName: string;
+  source: 'fallback' | 'ai';
+  status: HealOutcome;
+  /** Applied without review (studio auto mode, or CI --update-tests). */
+  auto?: boolean;
+  confidence?: number;
+  model?: string;
+  /** The new primary locator, human readable ("role button \"Sign in\""). */
+  locator?: string;
+  riskFlags?: string[];
+  decidedAt?: number;
+  decidedBy?: string;
+}
+
+export interface RunRecord {
+  /** Studio runs use the execution id; CI runs `${batchId}:${testId}`. */
+  id: string;
+  workspaceId: string;
+  testId: string;
+  testName: string;
+  source: RunSource;
+  outcome: RunOutcome;
+  startedAt: number;
+  finishedAt: number;
+  durationMs: number;
+  /** Attempts it took (CI retries). 1 for studio runs. */
+  attempts: number;
+  /** Who started it (studio) or uploaded it (CI). */
+  actorId?: string;
+  /** The CI upload this run came from. */
+  batchId?: string;
+  ci?: CiMetadata;
+  error?: string;
+  failedStep?: number;
+  steps: RunStepRecord[];
+  heals: HealRecord[];
+}
+
+/** One uploaded results.json. */
+export interface RunBatch {
+  id: string;
+  workspaceId: string;
+  uploadedAt: number;
+  uploadedBy: string;
+  startedAt: number;
+  finishedAt: number;
+  ci: CiMetadata;
+  totals: { total: number; passed: number; failed: number; flaky: number; healedSteps: number };
+}
+
+export interface RunQuery {
+  workspaceId: string;
+  /** Only runs started at or after this time. */
+  since?: number;
+  testId?: string;
+  source?: RunSource;
+  /** Newest first, at most this many. Default 5000. */
+  limit?: number;
+}

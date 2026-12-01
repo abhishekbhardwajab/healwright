@@ -94,5 +94,5 @@ export class RateLimiter {
 /** Routes that start a browser, call the model, or check a password. */
 export function isExpensive(method: string, p: string): boolean {
   if (method !== 'POST') return false;
-  return p === '/api/sessions' || p === '/api/auth/login' || p === '/api/auth/setup' || p === '/api/auth/accept-invite' || /^\/api\/tests\/[^/]+\/run$/.test(p) || /^\/api\/tests\/[^/]+\/ai\/edit$/.test(p);
+  return p === '/api/sessions' || p === '/api/auth/login' || p === '/api/auth/setup' || p === '/api/auth/accept-invite' || /^\/api\/tests\/[^/]+\/run$/.test(p) || /^\/api\/tests\/[^/]+\/ai\/edit$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p);
 }

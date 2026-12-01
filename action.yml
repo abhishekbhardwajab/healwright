@@ -50,8 +50,16 @@ inputs:
     description: Load tests from a running studio at this URL instead of files.
     required: false
     default: ''
+  upload-url:
+    description: Send results.json to this studio after the run, for its flaky-test and AI-fix dashboard. Uses token (an editor's API token when sign-in is on).
+    required: false
+    default: ''
+  workspace:
+    description: Studio workspace to file uploaded runs under.
+    required: false
+    default: ''
   token:
-    description: Token for server (pass a secret).
+    description: Token for server and upload-url (pass a secret).
     required: false
     default: ''
   data-dir:
@@ -134,6 +142,8 @@ runs:
         HW_TENANT: ${{ inputs.tenant }}
         HW_SERVER: ${{ inputs.server }}
         HW_TOKEN: ${{ inputs.token }}
+        HW_UPLOAD_URL: ${{ inputs.upload-url }}
+        HW_WORKSPACE: ${{ inputs.workspace }}
         HW_DATA_DIR: ${{ inputs.data-dir }}
         HW_REPORT_DIR: ${{ inputs.report-dir }}
         HW_ARGS: ${{ inputs.args }}
@@ -150,6 +160,11 @@ runs:
           args+=("${paths[@]}")
         fi
         [ -n "$HW_BASE_URL" ] && args+=(--base-url "$HW_BASE_URL")
+        if [ -n "$HW_UPLOAD_URL" ]; then
+          args+=(--upload "$HW_UPLOAD_URL")
+          [ -n "$HW_WORKSPACE" ] && args+=(--workspace "$HW_WORKSPACE")
+          [ -n "$HW_TOKEN" ] && export STUDIO_TOKEN="$HW_TOKEN"
+        fi
         [ -n "$HW_PROJECT" ] && args+=(--project "$HW_PROJECT")
         [ -n "$HW_GREP" ] && args+=(--grep "$HW_GREP")
         [ -n "$HW_TENANT" ] && args+=(--tenant "$HW_TENANT")

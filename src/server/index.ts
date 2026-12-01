@@ -24,6 +24,8 @@ import { Access, HttpError, notFound } from '../team/access.js';
 import { LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
 import type { Role } from '../team/types.js';
 import { mountTeamRoutes } from './team.js';
+import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
+import { runFromExecution } from '../insights/history.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
@@ -69,6 +71,8 @@ export interface ServerConfig {
   autoHeal?: AutoHealPolicy;
   /** AI model for healing and prompt editing. undefined = from env (Claude if credentials exist); null = disabled. */
   ai?: AiModel | null;
+  /** Dashboard: minutes saved per accepted heal. Default HEAL_MINUTES_SAVED, else 15. */
+  minutesPerHeal?: number;
 }
 
 export async function startServer(cfg: ServerConfig) {
@@ -147,7 +151,8 @@ export async function startServer(cfg: ServerConfig) {
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
   const uploadJson = express.json({ limit: '15mb' });
-  app.use((req, res, next) => (/^\/api\/sessions\/[^/]+\/filechooser$/.test(req.path) ? uploadJson : smallJson)(req, res, next));
+  const bigBody = (p: string) => /^\/api\/sessions\/[^/]+\/filechooser$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p);
+  app.use((req, res, next) => (bigBody(req.path) ? uploadJson : smallJson)(req, res, next));
   app.use((err: { status?: number; type?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
     if (err?.type === 'entity.parse.failed') return res.status(400).json({ error: 'Malformed JSON body' });
@@ -242,6 +247,11 @@ export async function startServer(cfg: ServerConfig) {
   const pushTest = (t: TestCase) => broadcastTo(t.projectId, { t: 'testUpdated', test: t });
 
   mountTeamRoutes(app, { store, access, auth, wrap, who, broadcastTo, setupToken: cfg.setupToken });
+  const envMinutes = Number(process.env.HEAL_MINUTES_SAVED);
+  mountInsightsRoutes(app, {
+    store, access, wrap, who, broadcastTo, tenant: cfg.tenant ?? 'default',
+    minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
+  });
 
   // --- recording sessions -------------------------------------------------------
   app.post('/api/sessions', wrap(async (req) => {
@@ -394,6 +404,7 @@ export async function startServer(cfg: ServerConfig) {
     const to = store.getWorkspace(workspaceId)!;
     if (mode === 'move') {
       for (const c of store.listComments(t.id)) store.saveComment({ ...c, workspaceId });
+      store.moveRuns(t.id, t.projectId, workspaceId);
       const moved = store.saveTest({ ...t, projectId: workspaceId, updatedBy: p.user.id });
       const details = { name: t.name, from: from.name, to: to.name };
       access.log(p, { workspaceId: from.id, action: 'test.moved_out', targetType: 'test', targetId: t.id, testId: t.id, details });
@@ -448,11 +459,12 @@ export async function startServer(cfg: ServerConfig) {
       clearTimeout(timeout);
       runs.delete(e.id);
       let cur = store.getTest(t.id);
+      const autoApplied = new Set<string>();
       if (ai && options.aiHealing === 'auto' && e.healProposals?.length && cur) {
         // Only heals that pass the deterministic gate are applied; the rest stay pending for review.
         let applied = 0;
         for (const h of selectAutoApplicable(e.healProposals, cfg.autoHeal ?? autoHealPolicyFromEnv())) {
-          try { if (cur) { cur = applyHealProposal(cur, h); h.status = 'accepted'; applied++; } } catch { /* step removed meanwhile */ }
+          try { if (cur) { cur = applyHealProposal(cur, h); h.status = 'accepted'; applied++; autoApplied.add(h.id); } } catch { /* step removed meanwhile */ }
         }
         if (cur && applied) {
           store.saveTest(cur); pushTest(cur);
@@ -462,6 +474,8 @@ export async function startServer(cfg: ServerConfig) {
       store.saveExecution(e);
       // A test moved to another workspace mid-run reports there.
       const wsNow = cur?.projectId ?? t.projectId;
+      const record = runFromExecution(e, { ...t, ...(cur ? { name: cur.name } : {}), projectId: wsNow }, { autoApplied });
+      if (record) { store.saveRun(record); broadcastTo(wsNow, { t: 'runsChanged', workspaceId: wsNow }); }
       broadcastTo(wsNow, { t: 'execution', execution: e });
       access.log(p, { workspaceId: wsNow, action: 'run.finished', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, status: e.status } });
       if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode);
@@ -486,6 +500,7 @@ export async function startServer(cfg: ServerConfig) {
     if (accept) { t = store.saveTest({ ...applyHealProposal(t, h), updatedBy: p.user.id }); pushTest(t); }
     h.status = accept ? 'accepted' : 'rejected';
     store.saveExecution(e);
+    store.setHealOutcome(e.id, h.id, h.status, p.user.id, Date.now());
     broadcastTo(t.projectId, { t: 'execution', execution: e });
     access.log(p, { workspaceId: t.projectId, action: accept ? 'heal.accepted' : 'heal.rejected', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name } });
     return { test: t, execution: e };

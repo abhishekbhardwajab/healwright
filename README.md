@@ -172,6 +172,7 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `ENCRYPT_AT_REST` | `true` | `false` stores `db.json` in plain text (not recommended) |
 | `DATA_KEY` | unset | Key for encrypting `db.json` (32 bytes as base64/hex, or a passphrase). Unset: a random key is created in `DATA_DIR/.data-key` |
 | `DATA_KEY_PREVIOUS` | unset | Comma-separated old keys, so data written before a key change can still be read |
+| `HEAL_MINUTES_SAVED` | `15` | Dashboard: minutes of manual work one accepted locator fix saves |
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 
 ### Docker
@@ -194,6 +195,17 @@ By default the studio is for one person and needs no accounts. Start it with `AU
 - **API tokens** for CI, acting with your own roles.
 
 See **[docs/TEAM.md](docs/TEAM.md)** for setup, the role table and the API.
+
+## Test health dashboard
+
+**📊 Dashboard** shows a workspace's pass-rate trend, a ranking of flaky tests,
+the slowest and most failing steps, and a timeline of self-heals (AI and fallback
+locator fixes) with what reviewers decided and the time the accepted fixes saved.
+It reads studio runs and CI runs: add `--upload <studio url>` to `healwright run`,
+or upload a `results.json`. Try it with `npm run demo:dashboard`. See
+**[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
+
+![Dashboard](docs/screenshots/dashboard.png)
 
 ## Run your tests in CI
 
@@ -235,7 +247,7 @@ npm run dev       # hot reload: API on :3000, UI on :5173
 ## Tests
 
 ```bash
-npm test          # 93 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 106 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -243,6 +255,7 @@ npm test          # 93 tests: 20 recording/replay scenarios, generated specs run
                   # 11 CI runner tests (sources, base URL, reports, exit codes, flaky, AI fix write-back),
                   # 13 team tests (sign-in modes, roles on API/WebSocket/screenshots, sharing, comments,
                   # activity, API tokens) and a team UI end-to-end,
+                  # 13 dashboard tests (flakiness scoring, results.json ingestion, roles, CLI upload, UI),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck
@@ -269,7 +282,11 @@ src/server/index.ts           REST + WebSocket API
 src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and store)
 src/server/team.ts            sign-in, people, workspaces, members, comments, activity endpoints
 src/team/                     team model, pluggable sign-in providers, role checks (Access)
-src/cli/main.ts               `healwright` command: run (CI) and export
+src/cli/main.ts               `healwright` command: run (CI), export and upload
+src/insights/                 run history model, results.json ingestion, dashboard analytics
+src/server/insights.ts        dashboard and run-history endpoints
+web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
+scripts/demo-dashboard.ts     studio with made-up history, for demos
 src/ci/                       headless runner: test sources, base URL, retries/flaky, JUnit/HTML/JSON reports
 action.yml                    GitHub Action wrapping the CLI
 examples/                     example tests and CI pipelines (GitHub Actions, Jenkins, GitLab)

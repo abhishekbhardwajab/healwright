@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "playwright test --trace off",
     "metrics": "tsx tests/summarize-metrics.ts",
-    "healwright": "node bin/healwright.mjs"
+    "healwright": "node bin/healwright.mjs",
+    "demo:dashboard": "tsx scripts/demo-dashboard.ts"
   },
   "author": "",
   "license": "ISC",
