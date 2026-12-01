@@ -15,6 +15,57 @@ CREATE TABLE projects (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
+-- Team features (src/team, docs/TEAM.md). projects are the studio's "workspaces".
+CREATE TABLE users (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name        text NOT NULL,
+  email       text,                                 -- lower-cased
+  subject     text,                                 -- external identity, e.g. 'oidc:<iss>|<sub>'
+  is_admin    boolean NOT NULL DEFAULT false,
+  disabled    boolean NOT NULL DEFAULT false,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, email),
+  UNIQUE (tenant_id, subject)
+);
+
+CREATE TABLE user_credentials (                     -- local sign-in only
+  user_id     uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  hash        text NOT NULL,                        -- scrypt$N$r$p$salt$hash
+  updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE auth_tokens (                          -- browser sessions and personal API tokens
+  id          text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        text NOT NULL CHECK (kind IN ('session','api')),
+  token_hash  text NOT NULL UNIQUE,                 -- sha256, never the secret
+  name        text,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  expires_at  timestamptz,
+  last_used_at timestamptz
+);
+
+CREATE TABLE invites (
+  code_hash   text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  expires_at  timestamptz NOT NULL
+);
+
+CREATE TABLE project_members (
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role        text NOT NULL CHECK (role IN ('owner','editor','viewer')),
+  added_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+  added_at    timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (project_id, user_id)
+);
+
 CREATE TABLE test_suites (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -117,7 +168,37 @@ CREATE TABLE execution_logs (
   message      text NOT NULL                         -- secret-masked before insert
 );
 
+CREATE TABLE comments (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  test_id     uuid NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+  step_id     text,                                 -- null = whole test
+  author_id   uuid REFERENCES users(id) ON DELETE SET NULL,
+  body        text NOT NULL CHECK (length(body) <= 4000),
+  resolved    boolean NOT NULL DEFAULT false,
+  resolved_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  edited_at   timestamptz
+);
+
+CREATE TABLE activity_events (                      -- append-only audit trail
+  id          bigserial PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid,                                 -- null = tenant-level (sign-in, users)
+  actor_id    text NOT NULL,
+  action      text NOT NULL,                        -- e.g. 'test.updated', 'member.added'
+  target_type text,
+  target_id   text,
+  test_id     uuid,
+  details     jsonb,
+  at          timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE INDEX ON test_cases (tenant_id, project_id);
+CREATE INDEX ON comments (tenant_id, test_id, created_at);
+CREATE INDEX ON activity_events (tenant_id, project_id, at DESC);
+CREATE INDEX ON activity_events (tenant_id, test_id, at DESC);
 CREATE INDEX ON test_executions (tenant_id, test_id, started_at DESC);
 CREATE INDEX ON execution_logs (execution_id, ts);
 
