@@ -3,20 +3,23 @@
  * constants, so the same extension works with a local studio, a team server
  * or a hosted (multi-tenant) one.
  *
- * Sign-in is pluggable: an AuthStrategy adds whatever a request needs. Today:
+ * Sign-in is pluggable: an AuthStrategy adds whatever a request needs:
  *   none   a local studio without a token
  *   token  a personal API token (hwt_…) or the studio's STUDIO_TOKEN
- * A hosted deployment can add e.g. an OAuth strategy (chrome.identity) here
- * without touching the recorder.
+ *   sso    single sign-on (Google, Microsoft, OIDC) through the server, which
+ *          hands the extension an expiring API token (see sso.ts)
  */
 import type { Action, TestCase } from '../../src/model/actions.js';
+import type { SsoSession } from './sso.js';
 
-export type AuthKind = 'none' | 'token';
+export type AuthKind = 'none' | 'token' | 'sso';
 
 export interface Settings {
   serverUrl: string;
   auth: AuthKind;
   token?: string;
+  /** Set after a single sign-on; its token is what the extension sends. */
+  sso?: SsoSession;
   /** Workspace new recordings are saved to. Empty = the server's default for this user. */
   workspaceId?: string;
 }
@@ -34,14 +37,17 @@ export class NoAuth implements AuthStrategy {
 }
 
 export class TokenAuth implements AuthStrategy {
-  readonly kind = 'token';
-  constructor(private token: string) {}
+  constructor(private token: string, readonly kind: AuthKind = 'token') {}
   async headers(): Promise<Record<string, string>> { return { Authorization: `Bearer ${this.token}` }; }
 }
 
 export function authFor(s: Settings): AuthStrategy {
+  if (s.auth === 'sso') return s.sso?.token ? new TokenAuth(s.sso.token, 'sso') : new NoAuth();
   return s.auth === 'token' && s.token ? new TokenAuth(s.token) : new NoAuth();
 }
+
+/** What the server's public /api/auth/me says about signing in. */
+export interface ServerAuthInfo { mode: string; sso?: Array<{ id: string; label: string; kind: string }> }
 
 export interface RecorderConfig {
   user: { id: string; name: string };
@@ -91,7 +97,7 @@ export class HealwrightClient {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = (data as { error?: string }).error;
-      if (res.status === 401) throw new ApiError(401, 'Not signed in: add an API token in the extension options.');
+      if (res.status === 401) throw new ApiError(401, this.auth.kind === 'sso' ? 'Your sign-in has expired or was revoked: sign in again in the extension options.' : 'Not signed in: add an API token or sign in, in the extension options.');
       if (res.status === 403 && msg === 'cross-origin request blocked') throw new ApiError(403, 'The server does not allow this extension yet. Add its origin to EXTENSION_ORIGINS on the server.');
       throw new ApiError(res.status, msg ?? `Request failed (${res.status})`);
     }
@@ -99,6 +105,12 @@ export class HealwrightClient {
   }
 
   config() { return this.call<RecorderConfig>('GET', '/api/recorder/config'); }
+
+  /** Sign-in options the server offers (public). */
+  authInfo() { return this.call<ServerAuthInfo>('GET', '/api/auth/me'); }
+
+  /** Signs out: revokes the token this extension holds. */
+  revokeToken(id: string) { return this.call<{ deleted: boolean }>('DELETE', `/api/auth/tokens/${encodeURIComponent(id)}`); }
 
   saveRecording(workspaceId: string, rec: SaveRecording) {
     return this.call<{ test: TestCase; secrets: string[] }>('POST', `/api/workspaces/${encodeURIComponent(workspaceId)}/recordings`, rec);

@@ -32,6 +32,7 @@ export interface TeamStore {
   listUsers(): User[];
   getUser(id: string): User | undefined;
   findUserByEmail(email: string): User | undefined;
+  /** Matches User.subject or any of User.identities. */
   findUserBySubject(subject: string): User | undefined;
   saveUser(u: User): User;
 
@@ -193,7 +194,7 @@ export class JsonFileStore implements Store {
   listUsers() { return Object.values(this.db.users).sort((a, b) => a.createdAt - b.createdAt); }
   getUser(id: string) { return this.db.users[id]; }
   findUserByEmail(email: string) { const e = email.trim().toLowerCase(); return Object.values(this.db.users).find((u) => u.email === e); }
-  findUserBySubject(subject: string) { return Object.values(this.db.users).find((u) => u.subject === subject); }
+  findUserBySubject(subject: string) { return Object.values(this.db.users).find((u) => u.subject === subject || !!u.identities?.includes(subject)); }
   saveUser(u: User) { this.db.users[u.id] = u; this.flush(); return u; }
 
   getCredential(userId: string) { return this.db.credentials[userId]; }

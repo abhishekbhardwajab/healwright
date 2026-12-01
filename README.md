@@ -154,12 +154,13 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | Env var | Default | Purpose |
 |---|---|---|
 | `PORT` | 3000 | HTTP and WebSocket port |
-| `HOST` | `127.0.0.1` | Interface to bind. Loopback by default, so the studio is reachable only from this machine. Set `HOST=0.0.0.0` to expose it on the network — which then **requires** sign-in (`AUTH_MODE=local`, or `proxy` with `AUTH_PROXY_SECRET`) or a `STUDIO_TOKEN`. |
+| `HOST` | `127.0.0.1` | Interface to bind. Loopback by default, so the studio is reachable only from this machine. Set `HOST=0.0.0.0` to expose it on the network — which then **requires** sign-in (`AUTH_MODE=local` or `sso`, or `proxy` with `AUTH_PROXY_SECRET`) or a `STUDIO_TOKEN`. |
 | `DATA_DIR` | `./data` | Tests, executions, screenshots, uploads |
 | `STUDIO_TOKEN` | unset | Single-user mode only. If set, the API and WebSocket require `Authorization: Bearer <token>` (UI: `?token=`). Required when `HOST` is not loopback and sign-in is off; the startup URL then includes the token. |
-| `AUTH_MODE` | `none` | `none`: single user, no accounts. `local`: team accounts with email and password. `proxy`: sign-in through an SSO proxy. See [docs/TEAM.md](docs/TEAM.md). |
+| `AUTH_MODE` | `none` | `none`: single user, no accounts. `local`: team accounts with email and password. `sso`: Google, Microsoft or OIDC single sign-on ([docs/SSO.md](docs/SSO.md)). `proxy`: sign-in through an SSO proxy. See [docs/TEAM.md](docs/TEAM.md). |
 | `SETUP_TOKEN` | unset | Lets the first admin account be created from another machine (`AUTH_MODE=local`) |
 | `AUTH_PROXY_SECRET`, `AUTH_PROXY_EMAIL_HEADER`, `AUTH_PROXY_NAME_HEADER`, `AUTH_ADMINS` | | `AUTH_MODE=proxy` settings (docs/TEAM.md) |
+| `SSO_GOOGLE_*`, `SSO_MICROSOFT_*`, `SSO_OIDC_*`, `SSO_ALLOWED_DOMAINS`, `PUBLIC_URL` | | Single sign-on providers and who may sign in (`AUTH_MODE=sso`, or `local` for passwords plus SSO). See [docs/SSO.md](docs/SSO.md). |
 | `ALLOWED_HOSTS` | loopback | Comma-separated extra hostnames accepted in the `Host` header (anti DNS-rebinding). Add your public hostname when exposing the studio. |
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
@@ -188,7 +189,7 @@ The image is based on `mcr.microsoft.com/playwright:v1.63.0-noble`. It has not b
 
 By default the studio is for one person and needs no accounts. Start it with `AUTH_MODE=local` and it becomes a shared studio for a team:
 
-- **Sign-in.** The first visit creates the administrator account; the admin adds people and sends them a one-time invite link. Or use `AUTH_MODE=proxy` to sign people in through your company SSO via an authenticating proxy.
+- **Sign-in.** The first visit creates the administrator account; the admin adds people and sends them a one-time invite link. Or use `AUTH_MODE=sso` to sign people in with Google, Microsoft or any OIDC provider ([docs/SSO.md](docs/SSO.md)), or `AUTH_MODE=proxy` behind an authenticating proxy.
 - **Workspaces and roles.** Tests live in workspaces. Members are **viewers** (read and comment), **editors** (record, edit, run, share) or **owners** (also manage members). The server enforces roles on every API call, the live WebSocket stream and run screenshots.
 - **Comments** on a test or on any step, live for everyone looking at it.
 - **Sharing.** Copy or move a test to another workspace.
@@ -237,7 +238,7 @@ It runs headless, writes `healwright-report/` (JUnit XML, a single-file HTML rep
 The studio drives a real browser and stores your tests, so it is built to be safe to run locally:
 
 - **Loopback by default.** It binds `127.0.0.1`, so nothing on your network can reach it. Expose it deliberately with `HOST=0.0.0.0`, which then requires sign-in or a `STUDIO_TOKEN`.
-- **Accounts and roles when shared.** With `AUTH_MODE=local` or `proxy`, every API call, WebSocket message and screenshot is checked against the caller's workspace role; outsiders cannot even learn that a test exists. Passwords are scrypt-hashed, session cookies are `HttpOnly` and `SameSite=Strict`, and sign-ins are rate limited and audited (docs/TEAM.md).
+- **Accounts and roles when shared.** With `AUTH_MODE=local`, `sso` or `proxy`, every API call, WebSocket message and screenshot is checked against the caller's workspace role; outsiders cannot even learn that a test exists. Passwords are scrypt-hashed, session cookies are `HttpOnly` and `SameSite=Strict`, and sign-ins are rate limited and audited (docs/TEAM.md).
 - **Same-origin only.** The API and WebSocket reject requests from other websites (Origin/Host checks), so a page you happen to be visiting can't drive your studio or watch your recordings. The one exception is the healwright Chrome extension, allowed by its exact id (`EXTENSION_ORIGINS`), which still needs the same token or account as any other client.
 - **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
@@ -246,7 +247,7 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **AI heals can't be steered by the page.** Page text sent to Claude is escaped and labelled untrusted. Heals are checked without trusting the model: a typing step can only land on a text field, a check step on a checkbox, a select step on a list; and heals from pages with instruction-like text, hidden targets, changed element kinds or a different site are flagged and never saved automatically.
 - **Secrets stay local.** Password-class values never enter the saved test, the generated code, logs, or the live update stream — they live only in memory and are read from `TEST_*` env vars at replay.
 
-Screenshots and uploads under `data/artifacts` and `data/uploads` are not encrypted; protect that folder with normal file permissions. For a shared deployment, put the studio behind TLS and turn on sign-in (`AUTH_MODE=local` or `proxy`).
+Screenshots and uploads under `data/artifacts` and `data/uploads` are not encrypted; protect that folder with normal file permissions. For a shared deployment, put the studio behind TLS and turn on sign-in (`AUTH_MODE=local`, `sso` or `proxy`).
 
 The encryption key, rate-limit key and store are all pluggable (`KeyProvider` in `src/store/crypto.ts`, `rateLimitKey`/`BucketStore` in `src/server/rateLimit.ts`, the `Store` port), so a hosted multi-tenant deployment can use per-tenant keys from a KMS, per-tenant limits, and a shared limiter store without changing the studio.
 

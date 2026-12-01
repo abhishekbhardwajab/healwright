@@ -15,6 +15,12 @@
       <label class="inline"><input type="radio" name="auth" value="none" data-testid="auth-none"> None (local studio without a token)</label>
       <label class="inline"><input type="radio" name="auth" value="token" data-testid="auth-token"> API token</label>
       <label id="tokenRow">Token <input id="token" type="password" autocomplete="off" data-testid="token" placeholder="hwt_… (Access tokens in the studio) or STUDIO_TOKEN"></label>
+      <label class="inline"><input type="radio" name="auth" value="sso" data-testid="auth-sso"> Single sign-on (Google, Microsoft, …)</label>
+      <div id="ssoRow" class="sso">
+        <p id="ssoStatus" class="muted" data-testid="sso-status"></p>
+        <div id="ssoProviders" class="row" data-testid="sso-providers"></div>
+        <button type="button" id="ssoSignOut" data-testid="sso-signout" hidden>Sign out</button>
+      </div>
     </fieldset>
     <div class="row">
       <button type="button" id="test" data-testid="test-connection">Test connection</button>

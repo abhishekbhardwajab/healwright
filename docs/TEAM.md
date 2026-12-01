@@ -13,11 +13,13 @@ Set `AUTH_MODE` before `npm start`.
 |---|---|---|
 | `none` (default) | Everyone who reaches the studio is the built-in *Local user*, an administrator. `STUDIO_TOKEN`, if set, still gates access. | One person on their own machine. Nothing to set up. |
 | `local` | Email and password accounts stored in the studio's (encrypted) database. Browser sessions use an `HttpOnly`, `SameSite=Strict` cookie; CI uses personal API tokens. | A team running one shared studio. |
+| `sso` | Single sign-on with Google, Microsoft Entra ID or any OpenID Connect provider, built in. Same session cookie and API tokens as local accounts. | Teams with a Google Workspace or Microsoft 365 organisation, or an IdP such as Okta. See **[SSO.md](SSO.md)**. |
 | `proxy` | An authenticating reverse proxy (oauth2-proxy, Cloudflare Access, an AWS ALB with OIDC, ...) signs people in with your company SSO and passes their email in a header. | Teams with an identity provider (Google, Okta, Entra ID, Cognito, ...). |
 
-Sign-in is pluggable: `startServer({ auth })` takes `'none' | 'local' | 'proxy'`
-or any object implementing `AuthProvider` (`src/team/auth.ts`). A native OIDC
-provider plugs in there later without touching the rest of the studio.
+Sign-in is pluggable: `startServer({ auth })` takes `'none' | 'local' | 'sso' | 'proxy'`
+or any object implementing `AuthProvider` (`src/team/auth.ts`). Single sign-on
+providers are connectors of their own (`src/team/sso`); `AUTH_MODE=local` can
+offer them next to passwords. See [SSO.md](SSO.md).
 
 ### Local accounts
 
@@ -139,7 +141,8 @@ All endpoints are JSON and need a signed-in caller unless noted.
 
 | Method and path | Who | |
 |---|---|---|
-| `GET /api/auth/me` | anyone | Sign-in mode, current user, whether setup is needed, workspaces with your role |
+| `GET /api/auth/me` | anyone | Sign-in mode, current user, whether setup is needed, password and SSO sign-in options, workspaces with your role |
+| `GET /api/auth/sso/:id/start`, `/callback`, `POST /api/auth/sso/token` | anyone | Single sign-on (see [SSO.md](SSO.md)) |
 | `POST /api/auth/setup` | anyone, once | First admin (local mode; from this machine or with `setupToken`) |
 | `POST /api/auth/login`, `/logout` | anyone | Local mode |
 | `POST /api/auth/accept-invite` | anyone with a code | Set a password from an invite link |

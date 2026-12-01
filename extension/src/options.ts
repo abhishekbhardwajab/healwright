@@ -1,21 +1,90 @@
 /** Settings: which healwright server, how to sign in, which workspace to save to. */
-import { ApiError, DEFAULT_SETTINGS, HealwrightClient, normalizeServerUrl, type AuthKind, type Settings } from './client.js';
+import { ApiError, DEFAULT_SETTINGS, HealwrightClient, NoAuth, normalizeServerUrl, type AuthKind, type Settings } from './client.js';
+import { signInWithSso, type SsoSession } from './sso.js';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[name=auth]')];
+const authKind = () => (radios().find((r) => r.checked)?.value ?? 'none') as AuthKind;
+const serverUrl = () => normalizeServerUrl($<HTMLInputElement>('serverUrl').value);
+
+/** The single sign-on session, kept until sign-out or until the server URL changes. */
+let ssoSession: SsoSession | undefined;
 
 function read(): Settings {
-  const auth = (radios().find((r) => r.checked)?.value ?? 'none') as AuthKind;
+  const auth = authKind();
+  const server = serverUrl();
   return {
-    serverUrl: normalizeServerUrl($<HTMLInputElement>('serverUrl').value),
+    serverUrl: server,
     auth,
     token: auth === 'token' ? $<HTMLInputElement>('token').value.trim() || undefined : undefined,
+    sso: auth === 'sso' && ssoSession?.server === server ? ssoSession : undefined,
     workspaceId: $<HTMLSelectElement>('workspace').value || undefined,
   };
 }
 
+async function persist(next = read()) {
+  await chrome.storage.local.set({ settings: next });
+}
+
 function syncTokenRow() {
-  $('tokenRow').hidden = radios().find((r) => r.checked)?.value !== 'token';
+  $('tokenRow').hidden = authKind() !== 'token';
+  $('ssoRow').hidden = authKind() !== 'sso';
+  if (authKind() === 'sso') void loadProviders();
+}
+
+/** Shows who is signed in, or the server's sign-in buttons. */
+async function loadProviders() {
+  const status = $('ssoStatus');
+  const box = $('ssoProviders');
+  const server = serverUrl();
+  const session = ssoSession?.server === server ? ssoSession : undefined;
+  $('ssoSignOut').hidden = !session;
+  if (session) {
+    const until = session.expiresAt ? ` until ${new Date(session.expiresAt).toLocaleDateString()}` : '';
+    status.className = 'ok';
+    status.textContent = `Signed in as ${session.user.name}${session.user.email ? ` (${session.user.email})` : ''} with ${session.label}${until}.`;
+    box.replaceChildren();
+    return;
+  }
+  status.className = 'muted';
+  status.textContent = 'Checking which sign-in options the server offers…';
+  try {
+    const info = await new HealwrightClient(server, new NoAuth()).authInfo();
+    const providers = info.sso ?? [];
+    status.textContent = providers.length ? 'Sign in with:' : 'This server does not offer single sign-on. Use an API token instead.';
+    box.replaceChildren(...providers.map((p) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = p.label;
+      b.dataset.testid = `sso-${p.id}`;
+      b.addEventListener('click', async () => {
+        status.className = 'muted';
+        status.textContent = `Signing in with ${p.label}…`;
+        try {
+          ssoSession = await signInWithSso(server, p);
+          await persist();
+          await loadProviders();
+          await testConnection();
+        } catch (e) {
+          status.className = 'error';
+          status.textContent = (e as Error).message;
+        }
+      });
+      return b;
+    }));
+  } catch (e) {
+    status.className = 'error';
+    status.textContent = e instanceof Error ? e.message : String(e);
+    box.replaceChildren();
+  }
+}
+
+async function signOut() {
+  const s = ssoSession;
+  ssoSession = undefined;
+  if (s) await HealwrightClient.from({ ...DEFAULT_SETTINGS, serverUrl: s.server, auth: 'sso', sso: s }).revokeToken(s.tokenId).catch(() => {});
+  await persist();
+  await loadProviders();
 }
 
 async function testConnection(keepWorkspace?: string) {
@@ -52,13 +121,16 @@ async function init() {
   $<HTMLInputElement>('serverUrl').value = s.serverUrl;
   for (const r of radios()) r.checked = r.value === s.auth;
   $<HTMLInputElement>('token').value = s.token ?? '';
+  ssoSession = s.sso;
   syncTokenRow();
   for (const r of radios()) r.addEventListener('change', syncTokenRow);
+  $('serverUrl').addEventListener('change', () => { if (authKind() === 'sso') void loadProviders(); });
+  $('ssoSignOut').addEventListener('click', () => void signOut());
   $('test').addEventListener('click', () => void testConnection());
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const next = read();
-    await chrome.storage.local.set({ settings: next });
+    await persist(next);
     $<HTMLInputElement>('serverUrl').value = next.serverUrl;
     $('saved').textContent = 'Saved ✓';
     setTimeout(() => { $('saved').textContent = ''; }, 2000);
