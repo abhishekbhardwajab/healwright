@@ -1,0 +1,82 @@
+import type { Alert, AlertTest, DeliveryResult } from './types.js';
+import type { HttpResponse } from './http.js';
+
+/** How many tests one message lists before "and N more". */
+export const MAX_LISTED = 10;
+
+export const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+/** Escapes text for Slack mrkdwn: test names and errors are user content and must not ping @channel or forge links. */
+export const slackEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Escapes Markdown for Teams Adaptive Cards (TextBlock markdown subset). */
+export const mdEscape = (s: string) => s.replace(/([\\`*_{}[\]()#+!|>~-])/g, '\\$1');
+
+export const clip = (s: string | undefined, n: number) => (!s ? '' : s.length > n ? s.slice(0, n - 1) + '…' : s);
+
+export function testLine(t: AlertTest, kind: Alert['kind']): string {
+  const step = t.failedStep ? ` at step ${t.failedStep.index + 1} (${t.failedStep.name})` : '';
+  if (kind === 'test.flaky') {
+    if (t.outcome === 'flaky') return `${t.testName}: passed on attempt ${t.attempts}`;
+    const why = t.flaky ? `, flipped ${t.flaky.flips} time(s) in ${t.flaky.recentRuns} recent runs` : '';
+    return `${t.testName}: failed${step}${why}`;
+  }
+  if (kind === 'test.recovered') return `${t.testName}: passing again`;
+  return `${t.testName}: failed${step}${t.error ? ` · ${clip(t.error, 160)}` : ''}`;
+}
+
+/** Where the run happened, in one line: "CI · github-actions · main @ abc1234". */
+export function contextLine(a: Alert): string {
+  const parts = [a.workspace.name, a.source === 'ci' ? 'CI' : 'Studio'];
+  if (a.ci?.provider) parts.push(a.ci.provider);
+  if (a.ci?.branch) parts.push(a.ci.commit ? `${a.ci.branch} @ ${a.ci.commit.slice(0, 7)}` : a.ci.branch);
+  else if (a.ci?.commit) parts.push(a.ci.commit.slice(0, 7));
+  return parts.join(' · ');
+}
+
+/** Body lines shared by chat providers (plain text, unescaped). */
+export function bodyLines(a: Alert): string[] {
+  if (a.kind === 'ci.summary' && a.totals) {
+    const t = a.totals;
+    return [`${t.total} tests: ${t.passed} passed, ${t.failed} failed, ${t.flaky} flaky${t.healedSteps ? `, ${plural(t.healedSteps, 'step')} self-healed` : ''}`];
+  }
+  if (a.kind === 'heal.review' || a.kind === 'heal.applied') {
+    const lines = a.heals.slice(0, MAX_LISTED).map((h) => {
+      const conf = h.confidence !== undefined ? ` (${Math.round(h.confidence * 100)}% confidence)` : '';
+      return `${h.testName} › ${h.stepName}: ${h.source === 'ai' ? 'AI' : 'fallback'} locator${h.locator ? ` ${clip(h.locator, 80)}` : ''}${conf}`;
+    });
+    if (a.heals.length > MAX_LISTED) lines.push(`and ${a.heals.length - MAX_LISTED} more`);
+    return lines;
+  }
+  const lines = a.tests.slice(0, MAX_LISTED).map((t) => testLine(t, a.kind));
+  if (a.tests.length > MAX_LISTED) lines.push(`and ${a.tests.length - MAX_LISTED} more`);
+  return lines;
+}
+
+/**
+ * Removes secret values from text that may be shown or stored (error replies
+ * can echo a token or URL back). Also drops anything that looks like a URL path
+ * after a host, since webhook paths are credentials.
+ */
+export function redact(text: string, secrets: Record<string, string>): string {
+  let out = text;
+  for (const v of Object.values(secrets)) {
+    if (!v || v.length < 4) continue;
+    out = out.split(v).join('••••');
+    try { const u = new URL(v); if (u.pathname.length > 1) out = out.split(u.pathname).join('/••••'); } catch { /* not a URL */ }
+  }
+  return out.replace(/(https?:\/\/[^/\s"']+)\/[^\s"']*/g, '$1/••••');
+}
+
+/** Maps an HTTP reply to a delivery result. 429 and 5xx are worth retrying. */
+export function resultFrom(res: HttpResponse, host: string, okDetail: string, secrets: Record<string, string>): DeliveryResult {
+  if (res.status >= 200 && res.status < 300) return { ok: true, status: res.status, detail: okDetail };
+  const retryAfter = Number(res.headers['retry-after']);
+  const body = redact(res.text.replace(/\s+/g, ' ').trim(), secrets);
+  return {
+    ok: false, status: res.status,
+    detail: clip(`HTTP ${res.status} from ${host}${body ? `: ${body}` : ''}`, 300),
+    retryable: res.status === 429 || res.status >= 500,
+    retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30_000) : undefined,
+  };
+}

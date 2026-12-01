@@ -127,3 +127,30 @@ export const insightsApi = {
   testRuns: (testId: string) => call<RunRecord[]>('GET', `/api/tests/${testId}/runs`),
   upload: (ws: string, report: unknown) => call<{ runs: number; duplicate: boolean }>('POST', `/api/workspaces/${encodeURIComponent(ws)}/runs`, report),
 };
+
+// --- alerts & integrations -------------------------------------------------------------
+export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary';
+export interface FieldSpec { key: string; label: string; secret?: boolean; required?: boolean; type?: 'text' | 'url' | 'select'; options?: string[]; default?: string; placeholder?: string; help?: string }
+export interface ProviderInfo { kind: string; label: string; description: string; fields: FieldSpec[]; supportedEvents: AlertKind[]; defaultEvents: AlertKind[] }
+export interface Integration {
+  id: string; workspaceId: string; kind: string; name: string; enabled: boolean; events: AlertKind[];
+  filters: { sources?: Array<'ci' | 'studio'>; branches?: string[] }; cooldownMinutes: number;
+  config: Record<string, string | number | boolean>; secretHints: Record<string, string>;
+  createdAt: number; updatedAt: number; lastDelivery?: { at: number; ok: boolean; kind: AlertKind; detail?: string };
+}
+export interface Delivery { id: string; at: number; kind: AlertKind; ok: boolean; attempts: number; status?: number; detail?: string; tests: number; test?: boolean }
+export interface IntegrationInput {
+  kind?: string; name?: string; enabled?: boolean; events?: AlertKind[]; filters?: Integration['filters']; cooldownMinutes?: number;
+  config?: Record<string, string>; secrets?: Record<string, string | null>;
+}
+
+const wsPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/integrations`;
+export const integrationsApi = {
+  providers: () => call<{ events: Array<{ kind: AlertKind; label: string }>; providers: ProviderInfo[] }>('GET', '/api/integrations/providers'),
+  list: (ws: string) => call<Integration[]>('GET', wsPath(ws)),
+  create: (ws: string, body: IntegrationInput) => call<Integration>('POST', wsPath(ws), body),
+  update: (ws: string, id: string, body: IntegrationInput) => call<Integration>('PATCH', `${wsPath(ws)}/${id}`, body),
+  remove: (ws: string, id: string) => call('DELETE', `${wsPath(ws)}/${id}`),
+  test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
+  deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
+};

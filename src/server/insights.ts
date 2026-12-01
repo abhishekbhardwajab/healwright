@@ -5,7 +5,7 @@ import { HttpError, notFound } from '../team/access.js';
 import type { Principal } from '../team/auth.js';
 import { computeInsights } from '../insights/analytics.js';
 import { runsFromReport, UploadError } from '../insights/history.js';
-import type { RunSource } from '../insights/types.js';
+import type { RunBatch, RunRecord, RunSource } from '../insights/types.js';
 
 type Handler = (req: express.Request, res: express.Response) => unknown;
 type Wrap = (fn: Handler) => express.RequestHandler;
@@ -20,6 +20,8 @@ export interface InsightsRouteDeps {
   tenant: string;
   /** Default minutes saved per accepted heal. */
   minutesPerHeal: number;
+  /** Called with newly stored runs (alerts). */
+  onRuns?: (workspaceId: string, runs: RunRecord[], batch?: RunBatch) => void;
 }
 
 /** Default for "time saved": minutes to diagnose and fix one broken locator by hand. Override with HEAL_MINUTES_SAVED. */
@@ -97,6 +99,7 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
       details: { provider: batch.ci.provider, branch: batch.ci.branch ?? null, total: batch.totals.total, failed: batch.totals.failed, flaky: batch.totals.flaky },
     });
     d.broadcastTo(req.params.id, { t: 'runsChanged', workspaceId: req.params.id });
+    d.onRuns?.(req.params.id, runs, batch);
     return { batch, runs: runs.length, duplicate: false };
   }));
 }

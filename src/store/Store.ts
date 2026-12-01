@@ -4,13 +4,14 @@ import { newId, type Execution, type TestCase } from '../model/actions.js';
 import { isSealed, seal, unseal, type KeyProvider } from './crypto.js';
 import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invite, Membership, User, Workspace } from '../team/types.js';
 import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
+import type { AlertState, Delivery, Integration } from '../integrations/types.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore {}
 
 export interface TestStore {
   listTests(projectId?: string): TestCase[];
@@ -90,6 +91,24 @@ export interface RunHistoryStore {
   listBatches(workspaceId: string, limit?: number): RunBatch[];
 }
 
+/**
+ * Alert integrations (Slack, Teams, Jira, webhooks) per workspace, their small
+ * state (cool-downs, Jira issue per test) and a delivery log.
+ */
+export interface IntegrationStore {
+  listIntegrations(workspaceId?: string): Integration[];
+  getIntegration(id: string): Integration | undefined;
+  saveIntegration(i: Integration): Integration;
+  /** Also drops its state and delivery log. */
+  deleteIntegration(id: string): boolean;
+  getAlertState(integrationId: string, key: string): AlertState | undefined;
+  /** undefined removes the entry. */
+  setAlertState(integrationId: string, key: string, v: AlertState | undefined): void;
+  appendDelivery(d: Delivery): void;
+  /** Newest first. */
+  listDeliveries(integrationId: string, limit?: number): Delivery[];
+}
+
 interface Db {
   tests: Record<string, TestCase>;
   executions: Record<string, Execution>;
@@ -104,14 +123,20 @@ interface Db {
   activity: ActivityEvent[];
   runs: Record<string, RunRecord>;
   batches: Record<string, RunBatch>;
+  integrations: Record<string, Integration>;
+  /** key: `${integrationId}|${stateKey}` */
+  alertState: Record<string, AlertState>;
+  deliveries: Delivery[];
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [] });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
 /** Oldest run records are dropped past this many (per store, i.e. per tenant). */
 export const MAX_RUN_RECORDS = 50_000;
+/** Delivery log entries kept per integration. */
+export const MAX_DELIVERIES_PER_INTEGRATION = 50;
 
 export interface JsonFileStoreOptions {
   /** Encrypts db.json at rest when set. null/undefined = plaintext (opt-out). */
@@ -221,6 +246,7 @@ export class JsonFileStore implements Store {
     for (const [k, m] of Object.entries(this.db.memberships)) if (m.workspaceId === id) delete this.db.memberships[k];
     for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) delete this.db.comments[k];
     this.deleteRuns(id);
+    for (const i of this.listIntegrations(id)) this.deleteIntegration(i.id);
     this.flush();
     return had;
   }
@@ -302,5 +328,38 @@ export class JsonFileStore implements Store {
   saveBatch(b: RunBatch) { this.db.batches[b.id] = b; this.flush(); }
   listBatches(workspaceId: string, limit = 50) {
     return Object.values(this.db.batches).filter((b) => b.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
+  }
+
+  // --- integrations ------------------------------------------------------------------
+  listIntegrations(workspaceId?: string) {
+    return Object.values(this.db.integrations).filter((i) => !workspaceId || i.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  getIntegration(id: string) { return this.db.integrations[id]; }
+  saveIntegration(i: Integration) { this.db.integrations[i.id] = i; this.flush(); return i; }
+  deleteIntegration(id: string) {
+    const had = !!this.db.integrations[id];
+    delete this.db.integrations[id];
+    for (const k of Object.keys(this.db.alertState)) if (k.startsWith(id + '|')) delete this.db.alertState[k];
+    this.db.deliveries = this.db.deliveries.filter((d) => d.integrationId !== id);
+    this.flush();
+    return had;
+  }
+  getAlertState(integrationId: string, key: string) { return this.db.alertState[`${integrationId}|${key}`]; }
+  setAlertState(integrationId: string, key: string, v: AlertState | undefined) {
+    const k = `${integrationId}|${key}`;
+    if (v) this.db.alertState[k] = v; else delete this.db.alertState[k];
+    this.flush();
+  }
+  appendDelivery(d: Delivery) {
+    this.db.deliveries.push(d);
+    const mine = this.db.deliveries.filter((x) => x.integrationId === d.integrationId);
+    if (mine.length > MAX_DELIVERIES_PER_INTEGRATION) {
+      const drop = new Set(mine.slice(0, mine.length - MAX_DELIVERIES_PER_INTEGRATION));
+      this.db.deliveries = this.db.deliveries.filter((x) => !drop.has(x));
+    }
+    this.flush();
+  }
+  listDeliveries(integrationId: string, limit = MAX_DELIVERIES_PER_INTEGRATION) {
+    return this.db.deliveries.filter((d) => d.integrationId === integrationId).reverse().slice(0, limit);
   }
 }

@@ -175,6 +175,9 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `DATA_KEY_PREVIOUS` | unset | Comma-separated old keys, so data written before a key change can still be read |
 | `HEAL_MINUTES_SAVED` | `15` | Dashboard: minutes of manual work one accepted locator fix saves |
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
+| `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
+| `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |
+| `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |
 | `EXTENSION_ORIGINS` | bundled extension | Browser-extension origins allowed to call the API (`chrome-extension://<id>`, comma-separated). Replaces the default; empty turns extension access off. See docs/EXTENSION.md. |
 
 ### Docker
@@ -208,6 +211,18 @@ or upload a `results.json`. Try it with `npm run demo:dashboard`. See
 **[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
 
 ![Dashboard](docs/screenshots/dashboard.png)
+
+## Alerts: Slack, Teams and Jira
+
+**🔔 Alerts** sends a workspace's test health to where the team already works:
+real failures and flaky tests to **Slack** or **Microsoft Teams**, AI fixes that
+are waiting for review, a summary of each CI run, and a **Jira** issue for each
+test that really fails (flaky ones are told apart from the run history, and an
+open issue gets comments instead of duplicates). A **signed webhook** covers
+anything else. Owners set it up per workspace; webhook URLs and tokens are
+encrypted and never shown again. See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**.
+
+![Alerts](docs/screenshots/alerts.png)
 
 ## Record in your own Chrome
 
@@ -262,7 +277,7 @@ npm run dev       # hot reload: API on :3000, UI on :5173
 ## Tests
 
 ```bash
-npm test          # 116 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 140 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -273,6 +288,8 @@ npm test          # 116 tests: 20 recording/replay scenarios, generated specs ru
                   # 13 dashboard tests (flakiness scoring, results.json ingestion, roles, CLI upload, UI),
                   # 10 Chrome extension tests (the real extension recording in Chromium and the server replaying it,
                   # origin allow-list, roles, upload sanitizing, the recording state machine),
+                  # 10 alert tests (SSRF guard, escaping, roles, sealed secrets, Slack/Teams/Jira/webhook
+                  # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck
@@ -304,6 +321,8 @@ src/cli/main.ts               `healwright` command: run (CI), export and upload
 src/insights/                 run history model, results.json ingestion, dashboard analytics
 src/server/insights.ts        dashboard and run-history endpoints
 src/server/recordings.ts      endpoints the Chrome extension saves recordings to
+src/integrations/             alerts: rules (AlertService), providers (Slack, Teams, Jira, webhook), SSRF-safe HTTP, sealed secrets
+src/server/integrations.ts    workspace integration endpoints
 extension/                    Chrome extension (MV3): bridge, service worker, popup, settings
 scripts/build-extension.ts    builds dist/extension (bundles the shared recorder code)
 web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)

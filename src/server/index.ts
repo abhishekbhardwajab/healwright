@@ -30,6 +30,11 @@ import { mountTeamRoutes } from './team.js';
 import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js';
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
+import { mountIntegrationRoutes } from './integrations.js';
+import { AlertService } from '../integrations/alerts.js';
+import { createHttpClient } from '../integrations/http.js';
+import { BUILTIN_PROVIDERS } from '../integrations/providers/index.js';
+import type { IntegrationProvider } from '../integrations/types.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
@@ -92,6 +97,21 @@ export interface ServerConfig {
   ai?: AiModel | null;
   /** Dashboard: minutes saved per accepted heal. Default HEAL_MINUTES_SAVED, else 15. */
   minutesPerHeal?: number;
+  /** Alerts to Slack, Teams, Jira and webhooks. false turns the feature off. See docs/INTEGRATIONS.md. */
+  integrations?: IntegrationsConfig | false;
+}
+
+export interface IntegrationsConfig {
+  /** Extra providers next to the built-in ones (same kind replaces a built-in). */
+  providers?: IntegrationProvider[];
+  /** Hosts ("host" or "host:port") integrations may reach even on a private network, e.g. a self-hosted Jira. */
+  allowedHosts?: string[];
+  /** The studio's public address, for "Open dashboard" links in alerts. */
+  publicUrl?: string;
+  /** Waits between delivery attempts. Default [2000, 10000]. */
+  retryDelaysMs?: number[];
+  /** Outbound request timeout. Default 10 s. */
+  timeoutMs?: number;
 }
 
 export async function startServer(cfg: ServerConfig) {
@@ -119,6 +139,14 @@ export async function startServer(cfg: ServerConfig) {
   const runs = new Map<string, ReplayEngine>();
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
+  // Integration secrets are always sealed, even when db.json itself is not encrypted.
+  const secretKeys = keys ?? new LocalKeyProvider(cfg.dataDir);
+  const ic = cfg.integrations === false ? undefined : cfg.integrations ?? {};
+  const outbound = ic ? createHttpClient({ allowedHosts: ic.allowedHosts, timeoutMs: ic.timeoutMs }) : undefined;
+  const alerts = ic && outbound ? new AlertService({
+    store, tenant: cfg.tenant ?? 'default', keys: secretKeys, http: outbound, publicUrl: ic.publicUrl, retryDelaysMs: ic.retryDelaysMs,
+    providers: [...BUILTIN_PROVIDERS.filter((b) => !ic.providers?.some((p) => p.kind === b.kind)), ...(ic.providers ?? [])],
+  }) : undefined;
   const edits = new Map<string, EditProposal>();
 
   const app = express();
@@ -280,7 +308,9 @@ export async function startServer(cfg: ServerConfig) {
   mountInsightsRoutes(app, {
     store, access, wrap, who, broadcastTo, tenant: cfg.tenant ?? 'default',
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
+    onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
+  if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
 
   // --- recording sessions -------------------------------------------------------
   app.post('/api/sessions', wrap(async (req) => {
@@ -504,7 +534,7 @@ export async function startServer(cfg: ServerConfig) {
       // A test moved to another workspace mid-run reports there.
       const wsNow = cur?.projectId ?? t.projectId;
       const record = runFromExecution(e, { ...t, ...(cur ? { name: cur.name } : {}), projectId: wsNow }, { autoApplied });
-      if (record) { store.saveRun(record); broadcastTo(wsNow, { t: 'runsChanged', workspaceId: wsNow }); }
+      if (record) { store.saveRun(record); broadcastTo(wsNow, { t: 'runsChanged', workspaceId: wsNow }); alerts?.onRuns(wsNow, [record]); }
       broadcastTo(wsNow, { t: 'execution', execution: e });
       access.log(p, { workspaceId: wsNow, action: 'run.finished', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, status: e.status } });
       if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode);
@@ -614,8 +644,11 @@ export async function startServer(cfg: ServerConfig) {
     sessions,
     access,
     authMode: auth.mode,
+    alerts,
     async close() {
       for (const s of sessions.values()) await s.stop();
+      // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
+      if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);
       for (const r of runs.values()) r.stop();
       store.flushNow();
       for (const c of clients.keys()) c.terminate();
@@ -661,7 +694,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const rateLimit = process.env.RATE_LIMIT === 'off' ? false as const : undefined;
   // EXTENSION_ORIGINS replaces the default list: "chrome-extension://<id>,…", or "" to turn extension access off.
   const extensionOrigins = process.env.EXTENSION_ORIGINS !== undefined ? process.env.EXTENSION_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean) : undefined;
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN }).then((s) => {
+  // Alerts: INTEGRATION_ALLOWED_HOSTS lets integrations reach private hosts (a self-hosted Jira); ALERTS=off turns them off.
+  const integrations = process.env.ALERTS === 'off' ? false as const : {
+    allowedHosts: process.env.INTEGRATION_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
+    publicUrl: process.env.PUBLIC_URL,
+  };
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
