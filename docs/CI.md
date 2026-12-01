@@ -60,6 +60,8 @@ test needs is not set.
 - `results.json`: the full result model (tenant, CI commit/branch/run link, every attempt). It is the format a hosted studio can ingest to build flaky-test and AI-fix history.
 - `artifacts/`: screenshots.
 
+![HTML report of a CI run with one failing test](screenshots/demo/ci-report.png)
+
 On GitHub Actions the command also adds error/warning annotations, a job
 summary, and step outputs (`total`, `passed`, `failed`, `flaky`, `healed-steps`,
 `report-dir`). Commit, branch, pull request and run link are picked up from

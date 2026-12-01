@@ -14,6 +14,8 @@ them; **editors** can see which exist and their delivery log; viewers and
 people outside the workspace cannot see them at all. Open **🔔 Alerts** in the
 studio header, or use the API below.
 
+![Alerts for a workspace: Slack with its delivery log, Jira and Teams](screenshots/demo/alerts.png)
+
 ## What gets sent
 
 Each integration picks its events:
