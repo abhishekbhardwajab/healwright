@@ -253,6 +253,54 @@ CREATE INDEX ON run_records (tenant_id, project_id, test_id, started_at DESC);
 CREATE INDEX ON run_batches (tenant_id, project_id, started_at DESC);
 CREATE INDEX ON heal_records (tenant_id, project_id, decided_at DESC);
 
+-- Alert integrations (Slack, Teams, Jira, webhooks) per workspace.
+CREATE TABLE integrations (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  kind           text NOT NULL,                     -- provider id: slack | teams | jira | webhook | ...
+  name           text NOT NULL,
+  enabled        boolean NOT NULL DEFAULT true,
+  events         text[] NOT NULL,
+  filters        jsonb NOT NULL DEFAULT '{}',       -- {sources, branches}
+  cooldown_min   integer NOT NULL DEFAULT 60,
+  config         jsonb NOT NULL DEFAULT '{}',       -- non-secret settings only
+  secrets        jsonb,                             -- sealed {healwright:'enc-v1',...}; per-tenant KMS key
+  secret_hints   jsonb NOT NULL DEFAULT '{}',
+  last_delivery  jsonb,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE integration_state (                  -- cool-downs, failing markers, Jira issue per test
+  integration_id text NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  key            text NOT NULL,
+  at             timestamptz NOT NULL,
+  issue_key      text,
+  PRIMARY KEY (integration_id, key)
+);
+
+CREATE TABLE integration_deliveries (
+  id             text PRIMARY KEY,
+  integration_id text NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  at             timestamptz NOT NULL,
+  kind           text NOT NULL,
+  ok             boolean NOT NULL,
+  attempts       integer NOT NULL,
+  status         integer,
+  detail         text,                              -- secret-free summary
+  tests          integer NOT NULL DEFAULT 0,
+  is_test        boolean NOT NULL DEFAULT false
+);
+
+CREATE INDEX ON integrations (tenant_id, project_id);
+CREATE INDEX ON integration_deliveries (tenant_id, integration_id, at DESC);
+
 CREATE INDEX ON test_cases (tenant_id, project_id);
 CREATE INDEX ON comments (tenant_id, test_id, created_at);
 CREATE INDEX ON activity_events (tenant_id, project_id, at DESC);

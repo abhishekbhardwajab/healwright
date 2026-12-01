@@ -1,0 +1,206 @@
+import type { CiMetadata } from '../ci/types.js';
+import type { RunBatch, RunOutcome, RunSource } from '../insights/types.js';
+import type { HttpClient } from './http.js';
+import type { Sealed } from '../store/crypto.js';
+
+/**
+ * Alerts and integrations.
+ *
+ * A workspace owner connects targets (Slack, Microsoft Teams, Jira, a signed
+ * webhook, or any provider registered later). When runs land in history, the
+ * AlertService turns them into alerts, checks each integration's events,
+ * filters and cool-down, and hands the alert to the integration's provider.
+ *
+ * Everything is per workspace, inside one tenant's store. Secrets (webhook
+ * URLs, API tokens) are sealed separately with the tenant's data key and are
+ * never returned by the API, written to logs or put in error messages.
+ */
+
+/** What an integration can be told about. */
+export type AlertKind =
+  /** A test failed and is not known to be flaky (a real failure). */
+  | 'test.failed'
+  /** A test passed only on retry, or failed but has been flip-flopping. */
+  | 'test.flaky'
+  /** A test that was alerted as failing passes again. */
+  | 'test.recovered'
+  /** AI or fallback fixes are waiting for someone to review them. */
+  | 'heal.review'
+  /** Fixes were applied without review (studio auto mode, CI --update-tests). */
+  | 'heal.applied'
+  /** One message per uploaded CI run, with totals. */
+  | 'ci.summary';
+
+export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary'];
+export const isAlertKind = (k: unknown): k is AlertKind => ALERT_KINDS.includes(k as AlertKind);
+
+export const ALERT_LABELS: Record<AlertKind, string> = {
+  'test.failed': 'Test failures',
+  'test.flaky': 'Flaky tests',
+  'test.recovered': 'Tests passing again',
+  'heal.review': 'AI fixes to review',
+  'heal.applied': 'AI fixes applied automatically',
+  'ci.summary': 'CI run summary',
+};
+
+export interface AlertTest {
+  testId: string;
+  testName: string;
+  outcome: RunOutcome;
+  runId: string;
+  source: RunSource;
+  attempts: number;
+  durationMs: number;
+  error?: string;
+  failedStep?: { index: number; name: string };
+  /** For flaky alerts: why the test counts as flaky. */
+  flaky?: { score: number; retryPasses: number; flips: number; recentRuns: number };
+}
+
+export interface AlertHeal {
+  testId: string;
+  testName: string;
+  runId: string;
+  stepName: string;
+  source: 'ai' | 'fallback';
+  status: 'pending' | 'accepted' | 'rejected';
+  confidence?: number;
+  locator?: string;
+  riskFlags?: string[];
+}
+
+export interface Alert {
+  /** Unique per alert; sent as the delivery id. */
+  id: string;
+  kind: AlertKind;
+  tenant: string;
+  workspace: { id: string; name: string };
+  at: number;
+  /** One line, plain text. */
+  title: string;
+  source: RunSource;
+  ci?: CiMetadata;
+  tests: AlertTest[];
+  heals: AlertHeal[];
+  /** ci.summary only. */
+  totals?: RunBatch['totals'];
+  links: { dashboard?: string; run?: string };
+  /** Sent from "Send test message"; providers that create things (Jira) must not. */
+  test?: boolean;
+}
+
+/** Per-integration conditions on top of its event list. */
+export interface IntegrationFilters {
+  /** Run sources to alert on. Default: CI only (studio runs are usually someone working on a test). */
+  sources?: RunSource[];
+  /** CI branches to alert on; `*` matches anything. Empty = every branch. Studio runs have no branch and always match. */
+  branches?: string[];
+}
+
+export type ConfigValue = string | number | boolean;
+
+export interface Integration {
+  id: string;
+  workspaceId: string;
+  /** Provider id: "slack", "teams", "jira", "webhook", ... */
+  kind: string;
+  name: string;
+  enabled: boolean;
+  events: AlertKind[];
+  filters: IntegrationFilters;
+  /** The same test is not alerted again for the same event within this many minutes. 0 = always. */
+  cooldownMinutes: number;
+  /** Non-secret settings (Jira URL, project key, ...). */
+  config: Record<string, ConfigValue>;
+  /** Secret settings, sealed with the tenant's data key. Never leaves the server. */
+  secrets?: Sealed;
+  /** What the UI shows for each secret that is set, e.g. "hooks.slack.com/…3kXz". */
+  secretHints: Record<string, string>;
+  createdAt: number;
+  createdBy: string;
+  updatedAt: number;
+  updatedBy: string;
+  lastDelivery?: { at: number; ok: boolean; kind: AlertKind; detail?: string };
+}
+
+/** What the API returns: the record without its sealed secrets. */
+export type PublicIntegration = Omit<Integration, 'secrets'>;
+
+export interface Delivery {
+  id: string;
+  integrationId: string;
+  workspaceId: string;
+  at: number;
+  kind: AlertKind;
+  ok: boolean;
+  attempts: number;
+  /** HTTP status of the last attempt, when there was one. */
+  status?: number;
+  /** Short, secret-free outcome ("PROJ-12 created", "HTTP 404 from hooks.slack.com"). */
+  detail?: string;
+  tests: number;
+  test?: boolean;
+}
+
+/** Small per-integration memory: cool-downs, which tests are failing, Jira issue per test. */
+export interface AlertState {
+  at: number;
+  issueKey?: string;
+}
+
+// --- providers --------------------------------------------------------------------------
+
+export interface FieldSpec {
+  key: string;
+  label: string;
+  /** Stored sealed, never returned. */
+  secret?: boolean;
+  required?: boolean;
+  type?: 'text' | 'url' | 'select';
+  options?: string[];
+  default?: string;
+  placeholder?: string;
+  help?: string;
+}
+
+export interface DeliveryResult {
+  ok: boolean;
+  status?: number;
+  detail?: string;
+  /** Retry later (network error, 429, 5xx). */
+  retryable?: boolean;
+  retryAfterMs?: number;
+}
+
+export interface ProviderTarget {
+  integration: PublicIntegration;
+  config: Record<string, ConfigValue>;
+  secrets: Record<string, string>;
+}
+
+export interface ProviderContext {
+  http: HttpClient;
+  /** This integration's state, e.g. the Jira issue filed for a test. */
+  state: {
+    get(key: string): AlertState | undefined;
+    set(key: string, v: AlertState | undefined): void;
+  };
+}
+
+/**
+ * A place alerts can go. Register more with `startServer({ integrations: { providers } })`.
+ * A provider is stateless; anything it needs to remember goes through ctx.state.
+ */
+export interface IntegrationProvider {
+  kind: string;
+  label: string;
+  description: string;
+  fields: FieldSpec[];
+  supportedEvents: AlertKind[];
+  defaultEvents: AlertKind[];
+  /** Throws IntegrationError with a message for the person setting it up. Secrets are already merged (old + new). */
+  validate(config: Record<string, ConfigValue>, secrets: Record<string, string>, http: HttpClient): void;
+  send(alert: Alert, target: ProviderTarget, ctx: ProviderContext): Promise<DeliveryResult>;
+}
+
+export class IntegrationError extends Error {}

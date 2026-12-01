@@ -332,6 +332,8 @@ const VERBS: Record<string, string> = {
   'comment.reopened': 'reopened a comment', 'comment.deleted': 'deleted a comment',
   'member.added': 'added', 'member.removed': 'removed', 'member.left': 'left the workspace', 'member.role_changed': 'changed the role of',
   'workspace.created': 'created the workspace', 'workspace.renamed': 'renamed the workspace',
+  'integration.created': 'added the alert integration', 'integration.updated': 'changed the alert integration',
+  'integration.deleted': 'removed the alert integration', 'integration.tested': 'sent a test alert to',
 };
 
 export function describeActivity(e: ActivityEvent): string {

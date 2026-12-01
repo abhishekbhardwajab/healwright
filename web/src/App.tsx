@@ -4,6 +4,7 @@ import { api, connectWs, teamApi, type ActivityEvent, type Comment, type EditPro
 import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
+import { IntegrationsModal } from './integrations';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
@@ -45,7 +46,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [commentStep, setCommentStep] = useState<string | null>(null);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [activityScope, setActivityScope] = useState<'test' | 'workspace'>('workspace');
-  const [dialog, setDialog] = useState<'team' | 'people' | 'tokens' | 'share' | null>(null);
+  const [dialog, setDialog] = useState<'team' | 'people' | 'tokens' | 'share' | 'alerts' | null>(null);
   const teamRef = useRef({ workspaceId: current?.id, draftId: undefined as string | undefined, scope: activityScope });
 
   const [tests, setTests] = useState<TestCase[]>([]);
@@ -284,6 +285,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <div className="flex-1" />
         {error && <span className="text-xs text-red-700 max-w-md truncate" title={error}>⚠ {error}</span>}
         {current && <Btn data-testid="dashboard-btn" variant={view === 'dashboard' ? 'primary' : 'ghost'} onClick={() => setView(view === 'dashboard' ? 'studio' : 'dashboard')} title="Pass rates, flaky tests and self-heal history">📊 Dashboard</Btn>}
+        {current && canEdit && <Btn data-testid="alerts-btn" onClick={() => setDialog('alerts')} title="Send failures, flaky tests and AI fixes to Slack, Teams or Jira">🔔 Alerts</Btn>}
         {me.mode !== 'none' && current && <Btn data-testid="members-btn" onClick={() => setDialog('team')} title="Workspace members">👥 Members</Btn>}
         <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
       </header>
@@ -375,6 +377,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
       </div>
 
       {dialog === 'team' && current && <TeamModal workspace={current} me={me} onClose={() => setDialog(null)} onChanged={() => void refreshMe()} />}
+      {dialog === 'alerts' && current && <IntegrationsModal workspace={current} onClose={() => setDialog(null)} />}
       {dialog === 'people' && <PeopleModal me={me} onClose={() => setDialog(null)} />}
       {dialog === 'tokens' && <TokensModal onClose={() => setDialog(null)} />}
       {dialog === 'share' && draft.id && current && <ShareModal testName={draft.name} workspaces={me.workspaces} currentId={current.id} onShare={shareTest} onClose={() => setDialog(null)} />}
