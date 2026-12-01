@@ -206,6 +206,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 | P2 ✅ | AI stage for healing with explanation and one-click "accept healed locator"; prompt-driven test editing with a reviewable diff (section 8) | Reliability, faster maintenance |
 | P2 | Attribute-similarity scoring before the AI stage (cheaper, deterministic) | Reliability |
 | P3 ✅ | Headless CI runner (`healwright run`) with JUnit/HTML/JSON reports, exit codes, retries and flaky detection; GitHub Action; Jenkins and GitLab examples (docs/CI.md) | Run recorded tests on every change |
+| P3 ✅ | Single sign-on: Google, Microsoft Entra ID and any OIDC provider, for the studio and the Chrome extension; pluggable connectors, tenant-scoped (docs/SSO.md) | Teams sign in with the accounts they have |
 | P3 ✅ | Chrome extension recorder: record in your own Chrome, save to a workspace; shares the recorder, merge rules and codegen (docs/EXTENSION.md) | Record where users already are |
 | P3 | Scheduling, suites, CI trigger API (server-side runs posting results back), Slack/Jira hooks | Operational features |
 
@@ -215,7 +216,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 - **One server process.** Executions run in-process with a concurrency cap (two by default). There are no separate Docker workers yet. The Dockerfile packages the whole app as one container, and it **has not been built in this environment** (no Docker daemon was available).
 - **Persistence is a JSON file.** The PostgreSQL schema is designed but not implemented.
 - **Secrets survive only as long as the server.** After a restart, replays need `TEST_*` environment variables. This trade-off is intentional.
-- **Sign-in is local accounts or an SSO proxy.** There is no native OIDC provider yet, and invite links are shown to the admin rather than emailed (docs/TEAM.md).
+- **Sign-in is local accounts, built-in OIDC single sign-on (Google, Microsoft, generic) or an SSO proxy.** SAML is not built yet (the connector interface allows it), and invite links are shown to the admin rather than emailed (docs/TEAM.md, docs/SSO.md).
 - **Accessible names are approximated in the browser.** They are computed with a pragmatic subset of the accname spec. Playwright verification at record time catches mismatches whenever the page has not changed yet. If the step navigates away first, the browser-side ranking is kept without that check.
 - **`nth()` locators stay possible.** When nothing unique exists, the last resort is index-based (`nth`) or structural CSS/XPath, and these are flagged in the step editor with their scores.
 - **Closed shadow roots and cross-origin iframes behave differently:** closed shadow roots cannot be reached, while cross-origin iframes work because the recorder is injected into every frame.

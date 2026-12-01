@@ -26,7 +26,8 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 export type Role = 'owner' | 'editor' | 'viewer';
 export interface PublicUser { id: string; name: string; email?: string; admin: boolean; disabled: boolean }
 export interface Workspace { id: string; name: string; createdAt: number; createdBy: string; role: Role }
-export interface Me { mode: 'none' | 'local' | 'proxy'; user: PublicUser | null; needsSetup: boolean; workspaces: Workspace[] }
+export interface SsoProvider { id: string; label: string; kind: string }
+export interface Me { mode: 'none' | 'local' | 'sso' | 'proxy'; user: PublicUser | null; needsSetup: boolean; passwords?: boolean; sso?: SsoProvider[]; workspaces: Workspace[] }
 export interface Member { workspaceId: string; userId: string; role: Role; addedAt: number; user: PublicUser }
 export interface Comment { id: string; workspaceId: string; testId: string; stepId?: string; authorId: string; body: string; createdAt: number; editedAt?: number; resolved?: boolean; resolvedBy?: string; author: PublicUser }
 export interface ActivityEvent { id: string; workspaceId: string | null; actorId: string; action: string; targetType?: string; targetId?: string; testId?: string; at: number; details?: Record<string, string | number | boolean | null>; actor: { id: string; name: string } }

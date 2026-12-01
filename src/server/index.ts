@@ -21,7 +21,10 @@ import { proposeEdit, applyHealProposal, type EditProposal } from '../ai/edit.js
 import { snapshotFrame } from '../ai/heal.js';
 import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import { Access, HttpError, notFound } from '../team/access.js';
-import { LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
+import { AUTH_MODES, LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, SsoAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
+import { SsoService, type SsoServiceOptions } from '../team/sso/service.js';
+import { ssoFromEnv } from '../team/sso/config.js';
+import { mountSsoRoutes } from './sso.js';
 import type { Role } from '../team/types.js';
 import { mountTeamRoutes } from './team.js';
 import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js';
@@ -45,11 +48,19 @@ export interface ServerConfig {
   token?: string;
   /**
    * Sign-in. "none" (default): single local user, no accounts, STUDIO_TOKEN gates access.
-   * "local": email + password accounts in the store. "proxy": identity from an
-   * authenticating reverse proxy (see proxyAuth). Or pass any AuthProvider (e.g. OIDC).
+   * "local": email + password accounts in the store (plus SSO buttons when `sso` is set).
+   * "sso": single sign-on only (Google, Microsoft, any OIDC issuer; see `sso`).
+   * "proxy": identity from an authenticating reverse proxy (see proxyAuth).
+   * Or pass any AuthProvider.
    */
   auth?: AuthMode | AuthProvider;
   proxyAuth?: ProxyAuthOptions;
+  /**
+   * Single sign-on connectors and who may sign in (src/team/sso). Used with
+   * auth "sso" or "local". Pass options, or a ready SsoService (a hosted
+   * deployment builds one per tenant, next to that tenant's Store).
+   */
+  sso?: SsoServiceOptions | SsoService;
   /** Lets the first admin account be created from another machine (local auth). */
   setupToken?: string;
   /**
@@ -112,8 +123,12 @@ export async function startServer(cfg: ServerConfig) {
   const store = new JsonFileStore(cfg.dataDir, { keys, scope: cfg.tenant });
   const auth: AuthProvider = typeof cfg.auth === 'object' ? cfg.auth
     : cfg.auth === 'local' ? new LocalAuthProvider(store)
+    : cfg.auth === 'sso' ? new SsoAuthProvider(store)
     : cfg.auth === 'proxy' ? new ProxyAuthProvider(store, cfg.proxyAuth)
     : new NoAuthProvider(store, cfg.token);
+  const sso = cfg.sso instanceof SsoService ? cfg.sso : cfg.sso ? new SsoService(store, cfg.sso) : undefined;
+  const ssoOn = !!sso?.enabled && (auth.mode === 'local' || auth.mode === 'sso');
+  if (auth.mode === 'sso' && !sso?.enabled) throw new Error('auth "sso" needs at least one SSO connector (sso.connectors)');
   const access = new Access(store);
   access.bootstrap(auth.mode === 'none' ? NoAuthProvider.ensureLocalUser(store).id : 'system');
   const limiter = cfg.rateLimit === false ? undefined : new RateLimiter(cfg.rateLimit);
@@ -217,11 +232,12 @@ export async function startServer(cfg: ServerConfig) {
   // --- authentication -----------------------------------------------------------------
   // Every /api route needs a signed-in caller except the sign-in endpoints themselves.
   const PUBLIC_API = new Set(['/api/auth/me', '/api/auth/login', '/api/auth/setup', '/api/auth/accept-invite', '/api/auth/logout']);
+  const isPublic = (p: string) => PUBLIC_API.has(p) || (ssoOn && (p === '/api/auth/sso/token' || /^\/api\/auth\/sso\/[^/]+\/(start|callback)$/.test(p)));
   type Authed = express.Request & { principal?: Principal };
   app.use('/api', (req, res, next) => {
     const p = auth.authenticate(req);
     if (p) (req as Authed).principal = p;
-    if (p || PUBLIC_API.has(req.originalUrl.split('?')[0])) return next();
+    if (p || isPublic(req.originalUrl.split('?')[0])) return next();
     res.status(401).json({ error: 'unauthorized', authMode: auth.mode });
   });
   const who = (req: express.Request): Principal => {
@@ -286,7 +302,8 @@ export async function startServer(cfg: ServerConfig) {
   const pushTest = (t: TestCase) => broadcastTo(t.projectId, { t: 'testUpdated', test: t });
 
   mountRecordingRoutes(app, { store, access, wrap, who, broadcastTo });
-  mountTeamRoutes(app, { store, access, auth, wrap, who, broadcastTo, setupToken: cfg.setupToken });
+  mountTeamRoutes(app, { store, access, auth, wrap, who, broadcastTo, setupToken: cfg.setupToken, ssoProviders: ssoOn ? sso!.list() : [] });
+  if (ssoOn) mountSsoRoutes(app, { sso: sso!, auth, access, extensionOrigins });
   const envMinutes = Number(process.env.HEAL_MINUTES_SAVED);
   mountInsightsRoutes(app, {
     store, access, wrap, who, broadcastTo, tenant: cfg.tenant ?? 'default',
@@ -648,7 +665,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const host = process.env.HOST ?? '127.0.0.1';
   const isLoopback = host === '127.0.0.1' || host === '::1' || host === 'localhost';
   const authMode = (process.env.AUTH_MODE ?? 'none') as AuthMode;
-  if (!['none', 'local', 'proxy'].includes(authMode)) { console.error(`AUTH_MODE must be none, local or proxy (got "${authMode}")`); process.exit(1); }
+  if (!AUTH_MODES.includes(authMode)) { console.error(`AUTH_MODE must be ${AUTH_MODES.join(', ')} (got "${authMode}")`); process.exit(1); }
+  let sso: SsoServiceOptions;
+  try { sso = ssoFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
+  if (sso.connectors.length && authMode !== 'local' && authMode !== 'sso') console.warn(`SSO_* settings are ignored with AUTH_MODE=${authMode}; use AUTH_MODE=sso (or local, for passwords and SSO).`);
+  if (authMode === 'sso' && !sso.connectors.length) {
+    console.error('AUTH_MODE=sso needs at least one provider: SSO_GOOGLE_CLIENT_ID, SSO_MICROSOFT_CLIENT_ID or SSO_OIDC_CLIENT_ID (see docs/SSO.md).');
+    process.exit(1);
+  }
+  if (sso.connectors.length && !isLoopback && !sso.publicUrl) console.warn('Set PUBLIC_URL (e.g. https://healwright.example.com) so SSO redirect URLs match what you registered with the provider.');
   const token = authMode === 'none' ? process.env.STUDIO_TOKEN : undefined;
   if (authMode !== 'none' && process.env.STUDIO_TOKEN) console.warn(`STUDIO_TOKEN is ignored with AUTH_MODE=${authMode}; use personal API tokens for CI.`);
   const proxyAuth: ProxyAuthOptions = {
@@ -674,12 +699,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.INTEGRATION_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     publicUrl: process.env.PUBLIC_URL,
   };
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, setupToken: process.env.SETUP_TOKEN, integrations }).then((s) => {
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
     if (!isLoopback && authMode === 'none') console.log('Exposed on the network: the token above is required.');
     if (authMode === 'local' && !s.store.listUsers().some((u) => s.store.getCredential(u.id))) console.log('Sign-in is on. Open the studio to create the first admin account.');
+    if (authMode === 'sso' || (authMode === 'local' && sso.connectors.length)) {
+      console.log(`Single sign-on: ${sso.connectors.map((c) => c.label).join(', ')}. Redirect URL(s) to register: ${sso.connectors.map((c) => `${sso.publicUrl ?? `http://${shown}:${s.port}`}/api/auth/sso/${c.id}/callback`).join(' ')}`);
+      if (authMode === 'sso' && !sso.policy?.admins?.length && !s.store.listUsers().some((u) => u.admin && u.id !== 'local')) console.warn('No administrator yet: set AUTH_ADMINS=<your email> so the first sign-in can become admin.');
+    }
     console.log(`Demo site: http://${shown}:${s.port}/fixtures/index.html`);
   });
   const shutdown = async () => { await closeBrowser(); process.exit(0); };

@@ -93,6 +93,8 @@ export class RateLimiter {
 
 /** Routes that start a browser, call the model, or check a password. */
 export function isExpensive(method: string, p: string): boolean {
+  if (/^\/api\/auth\/sso\/[^/]+\/(start|callback)$/.test(p)) return true; // each one calls out to an identity provider
   if (method !== 'POST') return false;
+  if (p === '/api/auth/sso/token') return true;
   return p === '/api/sessions' || p === '/api/auth/login' || p === '/api/auth/setup' || p === '/api/auth/accept-invite' || /^\/api\/tests\/[^/]+\/run$/.test(p) || /^\/api\/tests\/[^/]+\/ai\/edit$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p) || /^\/api\/workspaces\/[^/]+\/integrations\/[^/]+\/test$/.test(p);
 }
