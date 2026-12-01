@@ -1,0 +1,207 @@
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { aiFromEnv } from '../ai/claude.js';
+import { autoHealPolicyFromEnv } from '../ai/guard.js';
+import type { AiModel } from '../ai/types.js';
+import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
+import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+export const EXIT = { OK: 0, TESTS_FAILED: 1, CONFIG_ERROR: 2 } as const;
+
+const HELP = `healwright: run recorded tests headlessly (CI) and export them
+
+Usage:
+  healwright run [test files or folders...] [options]
+  healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
+
+Where tests come from (pick one):
+  <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
+  --data-dir <dir>         A studio data folder (read-only; encrypted stores need DATA_KEY)
+  --server <url>           A running studio (token from --token or STUDIO_TOKEN)
+
+Selecting tests:
+  --tenant <id>            Tenant / data scope (default: HEALWRIGHT_TENANT or "default")
+  --project <id>           Only tests in this project
+  --grep <regex>           Only tests whose name or id matches
+  --grep-invert <regex>    Skip tests whose name or id matches
+  --list                   Print the selected tests and exit
+
+Running:
+  --base-url <url>         Run against another environment: replaces the origin tests were recorded on
+                           (default: HEALWRIGHT_BASE_URL)
+  --workers <n>            Tests in parallel (default 1)
+  --retries <n>            Re-run a failed test up to n times; passing on a re-run is reported as flaky (default 0)
+  --test-timeout <sec>     Wall-clock limit per test attempt (default 300)
+  --step-timeout <sec>     Wait limit per step (default 10)
+  --screenshots <mode>     on-failure (default) | every-step | off
+  --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
+  --ai-healing <mode>      off (default) | suggest | auto. Needs ANTHROPIC_API_KEY.
+                           suggest: heal the run and report the fix. auto: also write fixes that pass the
+                           safety gate back to the test files (with --update-tests).
+  --update-tests           Allow --ai-healing auto to rewrite single-test JSON files
+  --fail-on-flaky          Exit 1 when a test only passed on a re-run
+
+Output:
+  --report-dir <dir>       junit.xml, index.html, results.json and screenshots (default: healwright-report)
+  --allow-no-tests         Exit 0 when no tests match (default: exit 2)
+
+Exit codes: 0 all passed, 1 tests failed, 2 configuration or usage error.
+`;
+
+export interface Io {
+  out: (s: string) => void;
+  err: (s: string) => void;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  /** Injected in tests; the CLI otherwise builds Claude from the environment. */
+  ai?: AiModel | null;
+}
+
+const defaultIo = (): Io => ({ out: (s) => console.log(s), err: (s) => console.error(s), cwd: process.cwd(), env: process.env });
+
+function int(v: string | undefined, name: string, min: number, fallback: number): number {
+  if (v === undefined) return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min) throw new ConfigError(`--${name} must be a number >= ${min}`);
+  return n;
+}
+
+function source(values: Record<string, unknown>, positionals: string[], io: Io, tenant: string): TestSource {
+  const picked = [positionals.length > 0, !!values['data-dir'], !!values.server].filter(Boolean).length;
+  if (picked === 0) throw new ConfigError('Say where the tests are: test files/folders, --data-dir or --server');
+  if (picked > 1) throw new ConfigError('Use only one of: test paths, --data-dir, --server');
+  if (values['data-dir']) return new StoreSource(path.resolve(io.cwd, String(values['data-dir'])), tenant);
+  if (values.server) return new ServerSource(String(values.server), (values.token as string | undefined) ?? io.env.STUDIO_TOKEN);
+  return new FileSource(positionals, io.cwd);
+}
+
+export async function main(argv: string[], io: Io = defaultIo()): Promise<number> {
+  const [cmd, ...rest] = argv;
+  if (!cmd || cmd === '--help' || cmd === '-h' || cmd === 'help') { io.out(HELP); return cmd ? EXIT.OK : EXIT.CONFIG_ERROR; }
+  if (cmd === '--version' || cmd === '-v') {
+    io.out(JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version);
+    return EXIT.OK;
+  }
+  try {
+    if (cmd === 'run') return await run(rest, io);
+    if (cmd === 'export') return await exportCmd(rest, io);
+    throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
+  } catch (e) {
+    if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
+      io.err(`healwright: ${(e as Error).message}`);
+      return EXIT.CONFIG_ERROR;
+    }
+    throw e;
+  }
+}
+
+const common = {
+  'data-dir': { type: 'string' },
+  server: { type: 'string' },
+  token: { type: 'string' },
+  tenant: { type: 'string' },
+  project: { type: 'string' },
+  grep: { type: 'string' },
+  'grep-invert': { type: 'string' },
+} as const;
+
+async function run(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true, strict: true,
+    options: {
+      ...common,
+      list: { type: 'boolean' },
+      'base-url': { type: 'string' },
+      workers: { type: 'string' },
+      retries: { type: 'string' },
+      'test-timeout': { type: 'string' },
+      'step-timeout': { type: 'string' },
+      screenshots: { type: 'string' },
+      var: { type: 'string', multiple: true },
+      'ai-healing': { type: 'string' },
+      'update-tests': { type: 'boolean' },
+      'fail-on-flaky': { type: 'boolean' },
+      'report-dir': { type: 'string' },
+      'allow-no-tests': { type: 'boolean' },
+    },
+  });
+  const env = io.env;
+  const tenant = values.tenant ?? env.HEALWRIGHT_TENANT ?? 'default';
+  const aiHealing = (values['ai-healing'] ?? 'off') as 'off' | 'suggest' | 'auto';
+  if (!['off', 'suggest', 'auto'].includes(aiHealing)) throw new ConfigError('--ai-healing must be off, suggest or auto');
+  const screenshots = (values.screenshots ?? 'on-failure') as 'on-failure' | 'every-step' | 'off';
+  if (!['on-failure', 'every-step', 'off'].includes(screenshots)) throw new ConfigError('--screenshots must be on-failure, every-step or off');
+  const variables: Record<string, string> = {};
+  for (const kv of values.var ?? []) {
+    const i = kv.indexOf('=');
+    if (i < 1) throw new ConfigError(`--var expects name=value, got "${kv}"`);
+    variables[kv.slice(0, i)] = kv.slice(i + 1);
+  }
+  const baseUrl = values['base-url'] ?? env.HEALWRIGHT_BASE_URL ?? undefined;
+  if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
+  const workers = int(values.workers, 'workers', 1, 1);
+  const retries = int(values.retries, 'retries', 0, 0);
+  const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
+  const stepTimeoutMs = int(values['step-timeout'], 'step-timeout', 1, 10) * 1000;
+
+  const src = source(values, positionals, io, tenant);
+  const all = await src.load();
+  const tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+
+  if (values.list) {
+    for (const t of tests) io.out(`${t.test.projectId}\t${t.test.id}\t${t.test.name}\t${t.source}`);
+    io.out(`${tests.length} test(s)`);
+    return EXIT.OK;
+  }
+  if (!tests.length) {
+    io.err(`healwright: no tests found in ${src.describe()}${all.length ? ' matching the filters' : ''}`);
+    return values['allow-no-tests'] ? EXIT.OK : EXIT.CONFIG_ERROR;
+  }
+
+  let ai: AiModel | undefined;
+  if (aiHealing !== 'off') {
+    ai = io.ai === undefined ? aiFromEnv() : io.ai ?? undefined;
+    if (!ai) io.err('healwright: --ai-healing needs ANTHROPIC_API_KEY (or AI_ENABLED=true with other credentials); continuing without AI healing');
+  }
+  if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
+  const { missing } = vaultFor(tests.map((t) => t.test), env);
+  if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
+
+  const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
+  const artifactsDir = path.join(reportDir, 'artifacts');
+  const ci = detectCi(env);
+  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
+
+  const report = await runSuite(tests, {
+    artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
+    aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
+    failOnFlaky: !!values['fail-on-flaky'], ci, env,
+    onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
+  });
+  const files = writeReports(report, reportDir, artifactsDir);
+  publishToGitHub(report, files, env, io.out);
+  const T = report.totals;
+  io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
+  io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
+  return exitCodeFor(report);
+}
+
+async function exportCmd(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' } } });
+  if (!values.out) throw new ConfigError('export needs --out <folder>');
+  const tenant = values.tenant ?? io.env.HEALWRIGHT_TENANT ?? 'default';
+  const src = source(values, positionals, io, tenant);
+  const tests = filterTests(await src.load(), { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  if (!tests.length) { io.err(`healwright: no tests found in ${src.describe()}`); return EXIT.CONFIG_ERROR; }
+  const files = exportTests(tests, path.resolve(io.cwd, values.out));
+  for (const f of files) io.out(path.relative(io.cwd, f) || f);
+  const uploads = tests.filter((t) => t.test.actions.some((a) => a.type === 'setInputFiles'));
+  if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
+  io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
+  return EXIT.OK;
+}

@@ -1,0 +1,96 @@
+# CI for healwright itself: type check, UI build, the full test suite, and an
+# end-to-end check of the GitHub Action that teams use in their own repos.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Type check, build and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: npm run typecheck
+      - run: npm run build
+      # xvfb gives the live-browser tests a display; without it they skip.
+      # AI tests use a fake model; the live Claude test skips without ANTHROPIC_API_KEY.
+      - run: xvfb-run -a npm test
+        env:
+          CI: 'true'
+      - name: Upload test output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: |
+            test-results/
+            .tmp/**/*.png
+          if-no-files-found: ignore
+
+  action:
+    name: GitHub Action end to end
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The studio serves the demo site that the example tests were recorded on.
+      - name: Start the demo site
+        run: |
+          npm ci --no-audit --no-fund
+          DATA_DIR="$RUNNER_TEMP/studio" PORT=4310 nohup npx tsx src/server/index.ts > "$RUNNER_TEMP/studio.log" 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:4310/fixtures/index.html > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/studio.log"; exit 1
+
+      - name: Run the example tests with the action
+        id: hw
+        uses: ./
+        with:
+          tests: examples/healwright-tests
+          # Recorded on localhost:3000; the base URL points them at this run's port.
+          base-url: http://localhost:4310
+          workers: 2
+          artifact-name: healwright-example-report
+        env:
+          # The demo login page's fixed password (not a real secret).
+          TEST_PASSWORD: s3cret!
+
+      - name: Check the action's outputs
+        env:
+          TOTAL: ${{ steps.hw.outputs.total }}
+          PASSED: ${{ steps.hw.outputs.passed }}
+          FAILED: ${{ steps.hw.outputs.failed }}
+          REPORT: ${{ steps.hw.outputs.report-dir }}
+        run: |
+          echo "total=$TOTAL passed=$PASSED failed=$FAILED report=$REPORT"
+          test "$TOTAL" = "2" && test "$PASSED" = "2" && test "$FAILED" = "0"
+          test -s "$REPORT/junit.xml" && test -s "$REPORT/index.html" && test -s "$REPORT/results.json"
+
+      - name: A failing test exits 1
+        run: |
+          set +e
+          node bin/healwright.mjs run examples/healwright-tests --base-url http://localhost:4310 --grep "Sign in" --report-dir "$RUNNER_TEMP/fail-report"
+          code=$?
+          echo "exit code: $code (TEST_PASSWORD is not set, so the sign-in test must fail)"
+          test "$code" = "1"

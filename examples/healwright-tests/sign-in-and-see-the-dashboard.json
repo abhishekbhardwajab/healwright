@@ -1,0 +1,394 @@
+{
+  "id": "example-login",
+  "name": "Sign in and see the dashboard",
+  "projectId": "demo",
+  "createdAt": 0,
+  "updatedAt": 0,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "variables": {},
+  "actions": [
+    {
+      "id": "step-mx3hlepg-2-efd4",
+      "type": "navigate",
+      "url": "http://localhost:3000/fixtures/login.html",
+      "timestamp": 1796056378036,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/login.html"
+      }
+    },
+    {
+      "id": "step-mx3hlesy-4-pr5s",
+      "timestamp": 1796056378179,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/login.html",
+        "title": "Sign in"
+      },
+      "type": "fill",
+      "target": {
+        "tagName": "INPUT",
+        "role": "textbox",
+        "accessibleName": "Username",
+        "inputType": "text",
+        "attributes": {
+          "id": "u",
+          "name": "username"
+        },
+        "selectors": [
+          {
+            "strategy": "role",
+            "value": "textbox",
+            "options": {
+              "name": "Username"
+            },
+            "score": 90,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "label",
+            "value": "Username",
+            "score": 86,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#u",
+            "score": 68,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "input[name=\"username\"]",
+            "score": 62,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#login > input:nth-of-type(1)",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/form[1]/input[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 260,
+          "y": 108.4375,
+          "width": 197,
+          "height": 32
+        }
+      },
+      "value": "test-user"
+    },
+    {
+      "id": "step-mx3hleur-e-uv4a",
+      "timestamp": 1796056378242,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/login.html",
+        "title": "Sign in"
+      },
+      "type": "fill",
+      "target": {
+        "tagName": "INPUT",
+        "accessibleName": "Password",
+        "inputType": "password",
+        "attributes": {
+          "id": "p",
+          "name": "password",
+          "type": "password"
+        },
+        "selectors": [
+          {
+            "strategy": "label",
+            "value": "Password",
+            "score": 86,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#p",
+            "score": 68,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "input[name=\"password\"]",
+            "score": 62,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#login > input:nth-of-type(2)",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/form[1]/input[2]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 260,
+          "y": 172.4375,
+          "width": 197,
+          "height": 32
+        }
+      },
+      "value": "",
+      "secretVariable": "TEST_PASSWORD"
+    },
+    {
+      "id": "step-mx3hlewd-l-dkha",
+      "timestamp": 1796056378280,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/login.html",
+        "title": "Sign in"
+      },
+      "type": "click",
+      "target": {
+        "tagName": "BUTTON",
+        "role": "button",
+        "accessibleName": "Login",
+        "text": "Login",
+        "attributes": {
+          "type": "submit"
+        },
+        "selectors": [
+          {
+            "strategy": "role",
+            "value": "button",
+            "options": {
+              "name": "Login"
+            },
+            "score": 90,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "text",
+            "value": "Login",
+            "options": {
+              "exact": true
+            },
+            "score": 70,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#login > button",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/form[1]/button[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 260,
+          "y": 240.4375,
+          "width": 60.625,
+          "height": 31
+        }
+      },
+      "signals": {
+        "navigation": {
+          "url": "http://localhost:3000/fixtures/dashboard.html"
+        }
+      }
+    },
+    {
+      "id": "assert-1796056378971",
+      "type": "assert",
+      "assertion": {
+        "kind": "visible"
+      },
+      "target": {
+        "tagName": "H1",
+        "role": "heading",
+        "accessibleName": "Dashboard",
+        "text": "Dashboard",
+        "attributes": {},
+        "selectors": [
+          {
+            "strategy": "role",
+            "value": "heading",
+            "options": {
+              "name": "Dashboard"
+            },
+            "score": 50,
+            "matchCount": 1,
+            "notes": [
+              "content-derived: demoted for assertions"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "text",
+            "value": "Dashboard",
+            "options": {
+              "exact": true
+            },
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "content-derived: demoted for assertions"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "body > h1",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/h1[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 260,
+          "y": 65.4375,
+          "width": 760,
+          "height": 39
+        }
+      },
+      "timestamp": 1796056378971,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/dashboard.html"
+      }
+    },
+    {
+      "id": "assert-1796056379020",
+      "type": "assert",
+      "assertion": {
+        "kind": "hasText",
+        "expected": "Welcome, test-user"
+      },
+      "target": {
+        "tagName": "P",
+        "text": "Welcome, test-user",
+        "attributes": {
+          "id": "hello"
+        },
+        "selectors": [
+          {
+            "strategy": "css",
+            "value": "#hello",
+            "score": 68,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "text",
+            "value": "Welcome, test-user",
+            "options": {
+              "exact": true
+            },
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "content-derived: demoted for assertions"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "body > p",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/p[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 260,
+          "y": 125.875,
+          "width": 760,
+          "height": 20
+        }
+      },
+      "timestamp": 1796056379020,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/dashboard.html"
+      }
+    }
+  ],
+  "startUrl": "http://localhost:3000/fixtures/login.html"
+}

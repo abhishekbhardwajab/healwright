@@ -1,0 +1,378 @@
+{
+  "id": "example-search",
+  "name": "Search and add to cart",
+  "projectId": "demo",
+  "createdAt": 0,
+  "updatedAt": 0,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "variables": {},
+  "actions": [
+    {
+      "id": "step-mx3hlfqg-n-57ll",
+      "type": "navigate",
+      "url": "http://localhost:3000/fixtures/search.html",
+      "timestamp": 1796056379368,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/search.html"
+      }
+    },
+    {
+      "id": "step-mx3hlftb-p-kq8u",
+      "timestamp": 1796056379476,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/search.html",
+        "title": "Search"
+      },
+      "type": "fill",
+      "target": {
+        "tagName": "INPUT",
+        "role": "searchbox",
+        "accessibleName": "Search products",
+        "inputType": "search",
+        "attributes": {
+          "id": "q",
+          "type": "search",
+          "placeholder": "Search products",
+          "aria-label": "Search products"
+        },
+        "selectors": [
+          {
+            "strategy": "role",
+            "value": "searchbox",
+            "options": {
+              "name": "Search products"
+            },
+            "score": 90,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "label",
+            "value": "Search products",
+            "score": 86,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "placeholder",
+            "value": "Search products",
+            "score": 80,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#q",
+            "score": 68,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "body > input",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/input[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 260,
+          "y": 87.4375,
+          "width": 197,
+          "height": 32
+        }
+      },
+      "value": "shoe"
+    },
+    {
+      "id": "step-mx3hlftt-t-vse8",
+      "timestamp": 1796056379480,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/search.html",
+        "title": "Search"
+      },
+      "type": "press",
+      "key": "Enter",
+      "target": {
+        "tagName": "INPUT",
+        "role": "searchbox",
+        "accessibleName": "Search products",
+        "inputType": "search",
+        "attributes": {
+          "id": "q",
+          "type": "search",
+          "placeholder": "Search products",
+          "aria-label": "Search products"
+        },
+        "selectors": [
+          {
+            "strategy": "role",
+            "value": "searchbox",
+            "options": {
+              "name": "Search products"
+            },
+            "score": 90,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "label",
+            "value": "Search products",
+            "score": 86,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "placeholder",
+            "value": "Search products",
+            "score": 80,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#q",
+            "score": 68,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "body > input",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/input[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 260,
+          "y": 87.4375,
+          "width": 197,
+          "height": 32
+        }
+      }
+    },
+    {
+      "id": "step-mx3hlggh-u-i0l0",
+      "timestamp": 1796056380297,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/search.html",
+        "title": "Search"
+      },
+      "type": "click",
+      "target": {
+        "tagName": "BUTTON",
+        "role": "button",
+        "accessibleName": "Add to cart",
+        "text": "Add to cart",
+        "attributes": {},
+        "selectors": [
+          {
+            "strategy": "role",
+            "value": "button",
+            "options": {
+              "name": "Add to cart"
+            },
+            "score": 71,
+            "matchCount": 1,
+            "parent": {
+              "strategy": "role",
+              "value": "listitem",
+              "options": {
+                "hasText": "Blue shoe"
+              },
+              "score": 75,
+              "matchCount": 1
+            },
+            "notes": [
+              "scoped to unique container"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "text",
+            "value": "Add to cart",
+            "options": {
+              "exact": true
+            },
+            "score": 66,
+            "matchCount": 1,
+            "parent": {
+              "strategy": "role",
+              "value": "listitem",
+              "options": {
+                "hasText": "Blue shoe"
+              },
+              "score": 75,
+              "matchCount": 1
+            },
+            "notes": [
+              "scoped to unique container"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "role",
+            "value": "button",
+            "options": {
+              "name": "Add to cart",
+              "nth": 1
+            },
+            "score": 40,
+            "matchCount": 2,
+            "notes": [
+              "ambiguous (2 matches), index 1"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "#results > li:nth-of-type(2) > button",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "text",
+            "value": "Add to cart",
+            "options": {
+              "exact": true,
+              "nth": 1
+            },
+            "score": 20,
+            "matchCount": 2,
+            "notes": [
+              "ambiguous (2 matches), index 1"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/ul[1]/li[2]/button[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 311,
+          "y": 380.3125,
+          "width": 92.46875,
+          "height": 31
+        }
+      }
+    },
+    {
+      "id": "assert-1796056380639",
+      "type": "assert",
+      "assertion": {
+        "kind": "hasText",
+        "expected": "1"
+      },
+      "target": {
+        "tagName": "SPAN",
+        "text": "1",
+        "attributes": {
+          "data-testid": "cart-count"
+        },
+        "selectors": [
+          {
+            "strategy": "testid",
+            "value": "cart-count",
+            "score": 100,
+            "matchCount": 1,
+            "verified": true
+          },
+          {
+            "strategy": "text",
+            "value": "1",
+            "options": {
+              "exact": true
+            },
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "content-derived: demoted for assertions"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "css",
+            "value": "body > p:nth-of-type(2) > span",
+            "score": 30,
+            "matchCount": 1,
+            "notes": [
+              "structural path (brittle)"
+            ],
+            "verified": true
+          },
+          {
+            "strategy": "xpath",
+            "value": "/html[1]/body[1]/p[2]/span[1]",
+            "score": 10,
+            "matchCount": 1,
+            "notes": [
+              "absolute xpath (last resort)"
+            ],
+            "verified": true
+          }
+        ],
+        "inShadowDom": false,
+        "boundingBox": {
+          "x": 301.296875,
+          "y": 442.3125,
+          "width": 6.515625,
+          "height": 20
+        }
+      },
+      "timestamp": 1796056380639,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "http://localhost:3000/fixtures/search.html"
+      }
+    }
+  ],
+  "startUrl": "http://localhost:3000/fixtures/search.html"
+}

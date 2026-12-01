@@ -1,0 +1,66 @@
+// Example declarative pipeline for YOUR application's repository.
+// Runs the healwright tests committed in healwright-tests/ on every build.
+//
+// Needs: Docker on the agent (Docker Pipeline plugin), the JUnit plugin, and
+// optionally the HTML Publisher plugin for the HTML report.
+// Credentials: add a "Secret text" credential per test secret (here
+// healwright-test-password for TEST_PASSWORD), and a Git credential if the
+// healwright repository is private.
+//
+// Exit codes: 0 all passed, 1 tests failed (build marked UNSTABLE by the junit
+// step), 2 configuration error (build FAILS).
+pipeline {
+  agent {
+    docker {
+      // Same Playwright version healwright uses: Chromium and its libraries are preinstalled.
+      image 'mcr.microsoft.com/playwright:v1.63.0-noble'
+      args '--ipc=host'
+    }
+  }
+  options { timeout(time: 30, unit: 'MINUTES') }
+  environment {
+    HEALWRIGHT_BASE_URL = 'http://localhost:3000'
+    HOME = "${env.WORKSPACE}"   // npm cache inside the workspace (the container user has no home)
+  }
+  stages {
+    stage('Get healwright') {
+      steps {
+        dir('.healwright') {
+          git url: 'https://github.com/abhishekbhardwajab/healwright.git', branch: 'main' //, credentialsId: 'github-healwright'
+          sh 'npm ci --omit=dev --no-audit --no-fund'
+        }
+      }
+    }
+    stage('Start the app') {
+      steps {
+        // Replace with your app's build and start commands, or remove this stage
+        // and set HEALWRIGHT_BASE_URL to a deployed test environment.
+        sh '''
+          npm ci && npm run build
+          nohup npm start > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsS "$HEALWRIGHT_BASE_URL" > /dev/null && exit 0; sleep 1; done
+          cat app.log; exit 1
+        '''
+      }
+    }
+    stage('healwright tests') {
+      steps {
+        withCredentials([string(credentialsId: 'healwright-test-password', variable: 'TEST_PASSWORD')]) {
+          script {
+            def code = sh(returnStatus: true, script: 'node .healwright/bin/healwright.mjs run healwright-tests --workers 2 --retries 1 --report-dir healwright-report')
+            if (code == 2) { error('healwright could not run: configuration error (see the log)') }
+            // code 1 = test failures: the junit step below marks the build UNSTABLE.
+          }
+        }
+      }
+    }
+  }
+  post {
+    always {
+      junit testResults: 'healwright-report/junit.xml', allowEmptyResults: true
+      archiveArtifacts artifacts: 'healwright-report/**', allowEmptyArchive: true
+      // Requires the HTML Publisher plugin.
+      publishHTML(target: [reportDir: 'healwright-report', reportFiles: 'index.html', reportName: 'healwright report', keepAll: true, alwaysLinkToLastBuild: true, allowMissing: true])
+    }
+  }
+}

@@ -1,0 +1,75 @@
+import type { Execution, HealProposal, TestCase } from '../model/actions.js';
+
+/**
+ * Result model for a headless (CI) run of saved tests.
+ *
+ * Every report format (JUnit, HTML, JSON, console, CI summary) is rendered from
+ * this one object, and results.json is written verbatim so a hosted studio can
+ * later ingest CI runs into its history (flaky-test and AI-fix dashboards).
+ * It carries the tenant and project, so nothing here assumes a single user.
+ */
+
+export type TestOutcome = 'passed' | 'failed' | 'flaky' | 'skipped';
+
+export interface CiMetadata {
+  /** github-actions | jenkins | gitlab | ci (unknown provider) | local */
+  provider: string;
+  commit?: string;
+  branch?: string;
+  /** Pull/merge request number, when the run is for one. */
+  pullRequest?: string;
+  runId?: string;
+  runUrl?: string;
+  repository?: string;
+}
+
+export interface TestRunResult {
+  testId: string;
+  name: string;
+  projectId: string;
+  /** Where the test came from: a file path, "store:<dir>" or "server:<url>". */
+  source: string;
+  outcome: TestOutcome;
+  durationMs: number;
+  /** Human description of each step ("Click button \"Login\""), for reports. */
+  stepNames: string[];
+  /** One execution per attempt; the last is the one that decided the outcome. */
+  attempts: Execution[];
+  /** Short failure reason for the deciding attempt. */
+  error?: string;
+  /** Step index (0-based) of the first failing step in the deciding attempt. */
+  failedStep?: number;
+  /** Steps that only passed because a fallback or AI locator was used. */
+  healedSteps: number;
+  /** Locator fixes found during the run, for review (and optional write-back). */
+  healProposals: HealProposal[];
+  /** Set when --update-tests wrote fixes back to the test file. */
+  updatedFile?: string;
+}
+
+export interface RunReport {
+  tool: 'healwright';
+  version: 1;
+  /** Tenant the tests belong to. Local installs use "default". */
+  tenant: string;
+  startedAt: number;
+  finishedAt: number;
+  ci: CiMetadata;
+  options: {
+    baseUrl?: string;
+    workers: number;
+    retries: number;
+    aiHealing: 'off' | 'suggest' | 'auto';
+    failOnFlaky: boolean;
+  };
+  totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
+  tests: TestRunResult[];
+}
+
+export interface LoadedTest {
+  test: TestCase;
+  /** Human/path description of where it was loaded from. */
+  source: string;
+  /** Set for single-test JSON files, so healed locators can be written back. */
+  file?: string;
+}
