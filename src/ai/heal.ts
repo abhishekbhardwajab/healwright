@@ -2,6 +2,7 @@ import type { Frame, Locator, Page } from 'playwright';
 import type { ElementTarget, SelectorCandidate } from '../model/actions.js';
 import { buildLocator, selectorLabel } from '../selectors/locator.js';
 import type { AiModel, HealResponse, SnapshotElement } from './types.js';
+import { incompatibility, riskFlags } from './guard.js';
 
 export const MIN_HEAL_CONFIDENCE = Number(process.env.AI_HEAL_MIN_CONFIDENCE ?? 0.7);
 const MAX_ELEMENTS = 250;
@@ -13,6 +14,8 @@ export interface AiHealOutcome {
   chosen: SelectorCandidate;
   response: HealResponse;
   element: SnapshotElement;
+  /** Reasons a person should review this heal before it is saved (see guard.ts). */
+  riskFlags: string[];
 }
 
 export class HealRejected extends Error {
@@ -34,6 +37,7 @@ export class AiHealer {
     const elements = await snapshotFrame(frame, token);
     if (!elements.length) throw new HealRejected('AI healing: the page has no candidate elements');
 
+    const pageTitle = await page.title().catch(() => '');
     const response = await this.ai.heal({
       step: ctx.step,
       actionType: ctx.actionType,
@@ -42,7 +46,7 @@ export class AiHealer {
         attributes: t.attributes, selectors: t.selectors.map(selectorLabel), url: ctx.recordedUrl,
       },
       failure: ctx.failure,
-      page: { url: page.url(), title: await page.title().catch(() => '') },
+      page: { url: page.url(), title: pageTitle },
       elements,
     });
 
@@ -51,6 +55,14 @@ export class AiHealer {
     if (response.confidence < this.minConfidence) {
       throw new HealRejected(`AI healing rejected (confidence ${response.confidence.toFixed(2)} < ${this.minConfidence}): ${response.reasoning}`, response);
     }
+
+    // Deterministic checks that do not trust the model (prompt-injection defence).
+    const bad = incompatibility(ctx.actionType, element);
+    if (bad) throw new HealRejected(`AI healing rejected: ${bad}`, response);
+    const flags = riskFlags({
+      actionType: ctx.actionType, recorded: { tagName: t.tagName, role: t.role, inputType: t.inputType },
+      recordedUrl: ctx.recordedUrl, pageUrl: page.url(), pageTitle, elements, picked: element, reasoning: response.reasoning,
+    });
 
     const marker = frame.locator(`[data-rp-ai="${token}-${element.index}"]`);
     const raw = (await marker.evaluate((el) => (window as any).__rp?.rankSelectors(el) ?? []).catch(() => [])) as SelectorCandidate[];
@@ -65,7 +77,7 @@ export class AiHealer {
     const chosen = selectors.find((s) => s.verified);
     if (!chosen) throw new HealRejected('AI healing picked an element but no stable locator could be built for it', response);
     // Act through the marker-free locator so the healed path is exactly what gets saved.
-    return { locator: buildLocator(frameLocatorRoot(page, t, frame), chosen), selectors, chosen, response, element };
+    return { locator: buildLocator(frameLocatorRoot(page, t, frame), chosen), selectors, chosen, response, element, riskFlags: flags };
   }
 }
 

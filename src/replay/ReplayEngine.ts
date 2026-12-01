@@ -259,11 +259,16 @@ export class ReplayEngine extends EventEmitter {
       step.healed = true;
       step.ai = { model: this.deps.ai!.name, confidence: out.response.confidence, reasoning: out.response.reasoning };
       step.logs?.push(`AI healed (${Math.round(out.response.confidence * 100)}%): ${selectorLabel(out.chosen)} - ${out.response.reasoning}`);
+      if (out.riskFlags.length) {
+        step.logs?.push(`AI heal flagged for review: ${out.riskFlags.join('; ')}`);
+        this.log('warn', `Step ${step.index + 1}: AI heal flagged for review (${out.riskFlags.join('; ')})`);
+      }
       this.propose({
         actionId: a.id, stepIndex: step.index, field, source: 'ai',
         // new verified locators first, the old ones kept as last-resort fallbacks
         selectors: [...out.selectors, ...t.selectors.map((s) => ({ ...s, notes: [...(s.notes ?? []), 'failed during replay'] }))].slice(0, 10),
         previousPrimary: t.selectors[0], reasoning: out.response.reasoning, confidence: out.response.confidence, model: this.deps.ai!.name,
+        ...(out.riskFlags.length ? { riskFlags: out.riskFlags } : {}),
       });
       return out.locator;
     } catch (e) {
