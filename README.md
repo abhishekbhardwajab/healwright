@@ -174,6 +174,7 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `DATA_KEY_PREVIOUS` | unset | Comma-separated old keys, so data written before a key change can still be read |
 | `HEAL_MINUTES_SAVED` | `15` | Dashboard: minutes of manual work one accepted locator fix saves |
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
+| `EXTENSION_ORIGINS` | bundled extension | Browser-extension origins allowed to call the API (`chrome-extension://<id>`, comma-separated). Replaces the default; empty turns extension access off. See docs/EXTENSION.md. |
 
 ### Docker
 
@@ -207,6 +208,19 @@ or upload a `results.json`. Try it with `npm run demo:dashboard`. See
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
+## Record in your own Chrome
+
+The **healwright recorder** extension records in your everyday Chrome, on any
+site and with your sign-ins, and saves the recording to a workspace as a normal
+test. It shares the studio's recorder, so the steps, selectors and generated code
+are the same. Passwords are never recorded or sent.
+
+```bash
+npm run build:extension   # then chrome://extensions → Developer mode → Load unpacked → dist/extension
+```
+
+See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and the server side.
+
 ## Run your tests in CI
 
 Export your tests, commit them with your app, and run them on every change:
@@ -224,7 +238,7 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 
 - **Loopback by default.** It binds `127.0.0.1`, so nothing on your network can reach it. Expose it deliberately with `HOST=0.0.0.0`, which then requires sign-in or a `STUDIO_TOKEN`.
 - **Accounts and roles when shared.** With `AUTH_MODE=local` or `proxy`, every API call, WebSocket message and screenshot is checked against the caller's workspace role; outsiders cannot even learn that a test exists. Passwords are scrypt-hashed, session cookies are `HttpOnly` and `SameSite=Strict`, and sign-ins are rate limited and audited (docs/TEAM.md).
-- **Same-origin only.** The API and WebSocket reject requests from other websites (Origin/Host checks), so a page you happen to be visiting can't drive your studio or watch your recordings.
+- **Same-origin only.** The API and WebSocket reject requests from other websites (Origin/Host checks), so a page you happen to be visiting can't drive your studio or watch your recordings. The one exception is the healwright Chrome extension, allowed by its exact id (`EXTENSION_ORIGINS`), which still needs the same token or account as any other client.
 - **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
 - **Encrypted at rest.** `data/db.json` is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. An existing plain-text `db.json` is encrypted on the next start.
@@ -247,7 +261,7 @@ npm run dev       # hot reload: API on :3000, UI on :5173
 ## Tests
 
 ```bash
-npm test          # 106 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 116 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -256,6 +270,8 @@ npm test          # 106 tests: 20 recording/replay scenarios, generated specs ru
                   # 13 team tests (sign-in modes, roles on API/WebSocket/screenshots, sharing, comments,
                   # activity, API tokens) and a team UI end-to-end,
                   # 13 dashboard tests (flakiness scoring, results.json ingestion, roles, CLI upload, UI),
+                  # 10 Chrome extension tests (the real extension recording in Chromium and the server replaying it,
+                  # origin allow-list, roles, upload sanitizing, the recording state machine),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck
@@ -268,7 +284,8 @@ Every scenario records with real browser input, asserts the exact recorded step 
 ```
 src/model/actions.ts          normalized action model (engine-neutral)
 src/recorder/injected.js      in-page recorder: events, roles/names, selector candidates
-src/recorder/RecorderSession  context, binding, merge rules, signals, screencast, input
+src/recorder/RecorderSession  context, binding, signals, screencast, input
+src/recorder/normalize.ts     raw event -> step and merge rules (shared with the Chrome extension)
 src/selectors/locator.ts      SelectorCandidate -> Locator and -> source code
 src/codegen/playwright.ts     model -> @playwright/test spec
 src/replay/ReplayEngine.ts    model -> execution with fallback locators and step results
@@ -285,6 +302,9 @@ src/team/                     team model, pluggable sign-in providers, role chec
 src/cli/main.ts               `healwright` command: run (CI), export and upload
 src/insights/                 run history model, results.json ingestion, dashboard analytics
 src/server/insights.ts        dashboard and run-history endpoints
+src/server/recordings.ts      endpoints the Chrome extension saves recordings to
+extension/                    Chrome extension (MV3): bridge, service worker, popup, settings
+scripts/build-extension.ts    builds dist/extension (bundles the shared recorder code)
 web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
 scripts/demo-dashboard.ts     studio with made-up history, for demos
 src/ci/                       headless runner: test sources, base URL, retries/flaky, JUnit/HTML/JSON reports

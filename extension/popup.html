@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>healwright recorder</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="popup">
+  <header>
+    <img src="icons/icon32.png" alt="" width="20" height="20">
+    <strong>healwright</strong>
+    <span id="conn" class="muted" data-testid="conn">…</span>
+    <a href="#" id="options" title="Settings">⚙</a>
+  </header>
+  <div id="error" class="error" hidden data-testid="error"></div>
+
+  <section id="controls"></section>
+
+  <section id="save" hidden>
+    <label>Test name <input id="name" data-testid="name" maxlength="200"></label>
+    <label>Workspace <select id="workspace" data-testid="workspace"></select></label>
+    <div class="row">
+      <button id="saveBtn" class="primary" data-testid="save">Save to healwright</button>
+      <button id="codeBtn" data-testid="copy-code">Copy Playwright code</button>
+    </div>
+    <div id="saved" class="ok" hidden data-testid="saved"></div>
+  </section>
+
+  <div id="secrets" class="note" hidden data-testid="secrets"></div>
+  <ol id="steps" data-testid="steps"></ol>
+  <p id="empty" class="muted">Press Record, then use the page as usual. Clicks, typing, selects, keys, scrolls, drags, tabs and back/forward are recorded.</p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

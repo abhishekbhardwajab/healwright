@@ -31,8 +31,11 @@ export function App() {
 
 function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }) {
   // --- team: workspace, role, comments, activity ---
-  const dashParam = new URLSearchParams(location.search).get('dashboard');
-  const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || localStorage.getItem('workspace') || 'default');
+  const params = new URLSearchParams(location.search);
+  const dashParam = params.get('dashboard');
+  // Deep link from the Chrome extension: ?workspace=<id>&test=<id> opens a saved recording.
+  const linkedTest = useRef(params.get('test'));
+  const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
   const [view, setView] = useState<'studio' | 'dashboard'>(dashParam !== null ? 'dashboard' : 'studio');
   const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
@@ -126,6 +129,13 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
+  useEffect(() => {
+    const id = linkedTest.current;
+    if (!id) return;
+    linkedTest.current = null;
+    history.replaceState(null, '', location.pathname);
+    api.test(id).then((t) => setDraft({ ...t })).catch((e) => setError(e.message));
+  }, []);
 
   // live code generation from the action model
   useEffect(() => {
