@@ -121,7 +121,7 @@ flowchart LR
 Key decisions:
 
 1. **Our own event model, not Playwright codegen.** The injected recorder emits raw, structured events. `RecorderSession` turns them into the engine-neutral `Action` model (`src/model/actions.ts`). Code generation and replay are separate consumers of that model, so neither depends on the other, and either can be replaced (for example by a Selenium generator).
-2. **A remote browser with forwarded input, not a browser extension.** It works from any browser, and the input arrives as *trusted* CDP events, so the recorder can ignore every synthetic event (`isTrusted === false`). That includes events from the recording machinery itself.
+2. **A remote browser with forwarded input as the main recorder, plus a browser extension.** The studio's remote browser works from any browser, and the input arrives as *trusted* CDP events, so the recorder can ignore every synthetic event (`isTrusted === false`), including events from the recording machinery itself. The Chrome extension (docs/EXTENSION.md) is a second front end for people who want to record in their own browser: it loads the same `injected.js` and turns events into steps with the same `normalize.ts`, then saves through a workspace-checked endpoint.
 3. **The replay engine executes the model, not the generated code.** That is what makes per-step status, fallback locators, single-step replay and replay-from-step possible. The generated spec is still checked separately with the real Playwright Test runner, so both paths are known to work.
 4. **Selectors are generated in the page, then checked by Playwright.** The browser side has the DOM context to build semantic candidates. Playwright then re-checks each candidate with its own engines before the page changes. A primary that Playwright does not resolve uniquely is demoted. This step caught real gaps between our accessible-name logic and Playwright's while the PoC was being built (for example, listitems have no name from content).
 5. **Ports and adapters for persistence.** The PoC uses a JSON file store, and `docs/schema.sql` is the PostgreSQL target. Both sit behind `Store`.
@@ -206,6 +206,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 | P2 ✅ | AI stage for healing with explanation and one-click "accept healed locator"; prompt-driven test editing with a reviewable diff (section 8) | Reliability, faster maintenance |
 | P2 | Attribute-similarity scoring before the AI stage (cheaper, deterministic) | Reliability |
 | P3 ✅ | Headless CI runner (`healwright run`) with JUnit/HTML/JSON reports, exit codes, retries and flaky detection; GitHub Action; Jenkins and GitLab examples (docs/CI.md) | Run recorded tests on every change |
+| P3 ✅ | Chrome extension recorder: record in your own Chrome, save to a workspace; shares the recorder, merge rules and codegen (docs/EXTENSION.md) | Record where users already are |
 | P3 | Scheduling, suites, CI trigger API (server-side runs posting results back), Slack/Jira hooks | Operational features |
 
 ## 7. Known limitations (honest list)

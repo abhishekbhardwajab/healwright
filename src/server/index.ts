@@ -24,6 +24,7 @@ import { Access, HttpError, notFound } from '../team/access.js';
 import { LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
 import type { Role } from '../team/types.js';
 import { mountTeamRoutes } from './team.js';
+import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js';
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 
@@ -51,6 +52,13 @@ export interface ServerConfig {
    * Loopback names are always allowed; add the public hostname when binding to a network interface.
    */
   allowedHosts?: string[];
+  /**
+   * Browser-extension origins (chrome-extension://<id>) allowed to call the API
+   * cross-origin, so the healwright Chrome extension can save recordings. They
+   * still need a signed-in caller (API token). Default: the bundled extension's
+   * fixed id; [] turns extension access off.
+   */
+  extensionOrigins?: string[];
   maxSessions?: number;
   maxExecutions?: number;
   executionTimeoutMs?: number;
@@ -113,9 +121,12 @@ export async function startServer(cfg: ServerConfig) {
   for (const h of cfg.allowedHosts ?? []) allowedHosts.add(h.toLowerCase());
   const hostname = (h?: string) => (h ?? '').split(':')[0].replace(/^\[|\]$/g, '').toLowerCase();
   const hostOk = (req: express.Request) => allowedHosts.has(hostname(req.headers.host));
+  const extensionOrigins = new Set((cfg.extensionOrigins ?? DEFAULT_EXTENSION_ORIGINS).map((o) => o.toLowerCase().replace(/\/$/, '')));
   const originOk = (req: express.Request) => {
     const origin = req.headers.origin;
     if (!origin) return true; // same-origin navigations and non-browser clients send none
+    // The recorder extension (an allow-listed id, never a web page) talks to the API from its own origin.
+    if (req.path.startsWith('/api/') && extensionOrigins.has(origin.toLowerCase())) return true;
     try { return new URL(origin).host === req.headers.host; } catch { return false; }
   };
   const stateChanging = (m: string) => m === 'POST' || m === 'PUT' || m === 'DELETE' || m === 'PATCH';
@@ -151,7 +162,7 @@ export async function startServer(cfg: ServerConfig) {
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
   const uploadJson = express.json({ limit: '15mb' });
-  const bigBody = (p: string) => /^\/api\/sessions\/[^/]+\/filechooser$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p);
+  const bigBody = (p: string) => /^\/api\/sessions\/[^/]+\/filechooser$/.test(p) || /^\/api\/workspaces\/[^/]+\/recordings$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p);
   app.use((req, res, next) => (bigBody(req.path) ? uploadJson : smallJson)(req, res, next));
   app.use((err: { status?: number; type?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
@@ -246,6 +257,7 @@ export async function startServer(cfg: ServerConfig) {
   };
   const pushTest = (t: TestCase) => broadcastTo(t.projectId, { t: 'testUpdated', test: t });
 
+  mountRecordingRoutes(app, { store, access, wrap, who, broadcastTo });
   mountTeamRoutes(app, { store, access, auth, wrap, who, broadcastTo, setupToken: cfg.setupToken });
   const envMinutes = Number(process.env.HEAL_MINUTES_SAVED);
   mountInsightsRoutes(app, {
@@ -446,7 +458,7 @@ export async function startServer(cfg: ServerConfig) {
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
-    const engine = new ReplayEngine(t, options, { artifactsDir, vault, livePages: live?.pages, ai });
+    const engine = new ReplayEngine(t, options, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir] });
     engine.execution.workspaceId = t.projectId;
     engine.execution.startedBy = p.user.id;
     runs.set(engine.execution.id, engine);
@@ -622,7 +634,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const allowedHosts = process.env.ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean);
   const encryptAtRest = process.env.ENCRYPT_AT_REST !== 'false';
   const rateLimit = process.env.RATE_LIMIT === 'off' ? false as const : undefined;
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, auth: authMode, proxyAuth, setupToken: process.env.SETUP_TOKEN }).then((s) => {
+  // EXTENSION_ORIGINS replaces the default list: "chrome-extension://<id>,…", or "" to turn extension access off.
+  const extensionOrigins = process.env.EXTENSION_ORIGINS !== undefined ? process.env.EXTENSION_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean) : undefined;
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, setupToken: process.env.SETUP_TOKEN }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);

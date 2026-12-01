@@ -23,6 +23,13 @@ export interface ReplayDeps {
   livePages?: Map<string, Page>;
   /** Enables stage-2 (AI) healing when set. */
   ai?: AiModel;
+  /**
+   * Folders that upload steps may read files from. The studio server sets its
+   * sandboxed uploads folder, so an imported or extension-recorded test cannot
+   * name an arbitrary server file (e.g. /etc/passwd) and send it to a website.
+   * Unset = no restriction (local CLI runs of the user's own tests).
+   */
+  fileRoots?: string[];
 }
 
 const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing'>> = {
@@ -335,6 +342,11 @@ export class ReplayEngine extends EventEmitter {
       case 'uncheck': await (await L(a.target)).uncheck({ timeout }); break;
       case 'setInputFiles': {
         if (!a.filePaths?.length) throw new Error(`No server-side file stored for ${a.files.join(', ')}; re-attach the file in the step editor.`);
+        if (this.deps.fileRoots) {
+          const roots = this.deps.fileRoots.map((r) => path.resolve(r) + path.sep);
+          const outside = a.filePaths.find((f) => !roots.some((r) => path.resolve(f).startsWith(r)));
+          if (outside) throw new Error(`Upload file ${path.basename(outside)} is outside the studio's uploads folder; re-attach the file in the step editor.`);
+        }
         await (await L(a.target)).setInputFiles(a.filePaths, { timeout });
         break;
       }

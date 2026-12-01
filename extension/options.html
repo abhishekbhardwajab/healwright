@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>healwright recorder settings</title>
+  <link rel="stylesheet" href="ui.css">
+</head>
+<body class="options">
+  <h1><img src="icons/icon48.png" alt="" width="28" height="28"> healwright recorder</h1>
+  <p class="muted">Recordings are saved to a healwright server. Use your local studio, your team's server or a hosted one.</p>
+  <form id="form">
+    <label>Server URL <input id="serverUrl" data-testid="server-url" placeholder="http://localhost:3000" required></label>
+    <fieldset>
+      <legend>Sign-in</legend>
+      <label class="inline"><input type="radio" name="auth" value="none" data-testid="auth-none"> None (local studio without a token)</label>
+      <label class="inline"><input type="radio" name="auth" value="token" data-testid="auth-token"> API token</label>
+      <label id="tokenRow">Token <input id="token" type="password" autocomplete="off" data-testid="token" placeholder="hwt_… (Access tokens in the studio) or STUDIO_TOKEN"></label>
+    </fieldset>
+    <div class="row">
+      <button type="button" id="test" data-testid="test-connection">Test connection</button>
+      <span id="status" data-testid="status"></span>
+    </div>
+    <label>Save recordings to <select id="workspace" data-testid="workspace"><option value="">My default workspace</option></select></label>
+    <div class="row"><button type="submit" class="primary" data-testid="save-settings">Save settings</button><span id="saved" class="ok"></span></div>
+  </form>
+  <h2>Server set-up</h2>
+  <p class="muted">The server accepts this extension by its id (<code id="extId"></code>). The bundled build is allowed by default. If you load a copy with another id, start the server with <code>EXTENSION_ORIGINS=chrome-extension://&lt;id&gt;</code>.</p>
+  <p class="muted">Passwords and other sensitive fields are never sent: the saved test reads them from environment variables such as <code>TEST_PASSWORD</code> when it runs.</p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

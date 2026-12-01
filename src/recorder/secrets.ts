@@ -1,4 +1,5 @@
 import type { ElementTarget } from '../model/actions.js';
+import { secretVariableName } from './normalize.js';
 
 /**
  * Sensitive values (passwords, OTPs, card numbers…) never enter the action
@@ -15,11 +16,7 @@ export class SecretVault {
   names() { return [...this.values.keys()]; }
   mergeFrom(other: SecretVault) { for (const [k, v] of other.values) this.values.set(k, v); }
 
-  static variableNameFor(t: ElementTarget): string {
-    const raw = t.attributes?.name || t.attributes?.id || t.accessibleName || t.attributes?.placeholder || 'secret';
-    const base = raw.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '').toUpperCase() || 'SECRET';
-    return /PASS|SECRET|TOKEN|OTP|PIN|CVV|CVC|KEY/.test(base) ? `TEST_${base}` : `TEST_SECRET_${base}`;
-  }
+  static variableNameFor(t: ElementTarget): string { return secretVariableName(t); }
 
   /** Replace any known secret value occurring in free text (logs, errors). */
   mask(text: string): string {

@@ -5,27 +5,19 @@ import { fileURLToPath } from 'node:url';
 import type { BrowserContext, CDPSession, Frame, Page, FileChooser } from 'playwright';
 import { getBrowser } from './browser.js';
 import {
-  newId, type Action, type ElementTarget, type SelectorCandidate, type FrameHop, type FillAction, type ActionSignals,
+  newId, type Action, type ElementTarget, type FrameHop, type ActionSignals,
 } from '../model/actions.js';
 import { SecretVault } from './secrets.js';
 import { assertNavigable } from '../net/navigation.js';
 import { buildLocator, frameRoot } from '../selectors/locator.js';
+import { mergeAction, rawEventToAction, sameTarget, type RawEvent } from './normalize.js';
+
+export { sameTarget, type RawEvent };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const INJECTED = readFileSync(path.join(here, 'injected.js'), 'utf8');
 
 export type RecorderMode = 'record' | 'paused' | 'assert' | 'off';
-
-export interface RawEvent {
-  kind: string;
-  seq: number;
-  ts: number;
-  url: string;
-  title?: string;
-  target?: Omit<ElementTarget, 'framePath'>;
-  destination?: Omit<ElementTarget, 'framePath'>;
-  [k: string]: unknown;
-}
 
 export interface RecorderOptions {
   artifactsDir: string;
@@ -306,84 +298,19 @@ export class RecorderSession extends EventEmitter {
       this.emit('selectOpen', { target, options: ev.options, multiple: ev.multiple, pageAlias: alias });
       return;
     }
-    const base = { id: newId('step'), timestamp: ev.ts || Date.now(), pageAlias: alias, metadata: { url: ev.url, title: ev.title } } as const;
-    let action: Action | null = null;
-    switch (ev.kind) {
-      case 'click': case 'dblclick': case 'rightClick':
-        action = { ...base, type: ev.kind, target: target!, modifiers: ev.modifiers as any };
-        break;
-      case 'fill': {
-        const sensitive = !!ev.sensitive;
-        const fill: FillAction = { ...base, type: 'fill', target: target!, value: String(ev.value ?? '') };
-        if (sensitive) {
-          const varName = SecretVault.variableNameFor(target!);
-          fill.secretVariable = varName;
-          if (this.opts.secrets !== 'never') this.vault.set(varName, fill.value);
-          fill.value = '';
-        }
-        action = fill;
-        break;
-      }
-      case 'press':
-        action = { ...base, type: 'press', key: String(ev.key), target };
-        break;
-      case 'select':
-        action = { ...base, type: 'select', target: target!, values: ev.values as string[], labels: ev.labels as string[] };
-        break;
-      case 'check': case 'uncheck':
-        action = { ...base, type: ev.kind, target: target! };
-        break;
-      case 'setInputFiles': {
-        const files = ev.files as string[];
-        action = { ...base, type: 'setInputFiles', target: target!, files, filePaths: files.map((f) => this.uploads.get(f)).filter(Boolean) as string[] };
-        break;
-      }
-      case 'scroll':
-        action = { ...base, type: 'scroll', x: Number(ev.x), y: Number(ev.y), target };
-        break;
-      case 'dragTo':
-        action = { ...base, type: 'dragTo', target: target!, destination: (await this.enrich(frame, ev.destination))! };
-        break;
-      default:
-        this.log('warn', `Unknown raw event ${ev.kind}`);
-        return;
-    }
-    this.push(action);
+    const destination = ev.kind === 'dragTo' ? await this.enrich(frame, ev.destination) : undefined;
+    const converted = rawEventToAction(ev, { pageAlias: alias, target, destination, uploadPath: (f) => this.uploads.get(f) });
+    if (!converted) { this.log('warn', `Unknown raw event ${ev.kind}`); return; }
+    if (converted.secret && this.opts.secrets !== 'never') this.vault.set(converted.secret.name, converted.secret.value);
+    this.push(converted.action);
   }
 
   /** Merge rules that turn a stream of DOM events into intent-level steps. */
   private push(a: Action) {
-    const last = this.actions[this.actions.length - 1];
-    const same = (x?: ElementTarget, y?: ElementTarget) => !!x && !!y && sameTarget(x, y);
     if (Object.keys(this.pendingSignals).length) { a.signals = { ...this.pendingSignals, ...a.signals }; this.pendingSignals = {}; }
-
-    if (a.type === 'fill' && last) {
-      // consecutive keystrokes into the same field => one fill
-      if (last.type === 'fill' && same(last.target, a.target) && last.pageAlias === a.pageAlias) {
-        last.value = a.value; last.timestamp = a.timestamp; last.secretVariable = a.secretVariable;
-        this.emitActions(); this.scheduleShot(last);
-        return;
-      }
-      // a click that only focused the field is noise
-      if (last.type === 'click' && same(last.target, a.target) && !last.signals) this.actions.pop();
-    }
-    if (a.type === 'fill' && a.value === '' && !a.secretVariable) {
-      (a as unknown as { type: string }).type = 'clear';
-      delete (a as Partial<FillAction>).value;
-    }
-    if (a.type === 'dblclick') {
-      // drop the click(s) the browser emitted before 'dblclick'
-      for (let i = 0; i < 2; i++) {
-        const l = this.actions[this.actions.length - 1];
-        if (l && l.type === 'click' && same(l.target, a.target) && a.timestamp - l.timestamp < 1000) this.actions.pop();
-      }
-    }
-    if (a.type === 'scroll' && last?.type === 'scroll' && (a.target ? same(last.target, a.target) : !last.target)) {
-      last.x = a.x; last.y = a.y; last.timestamp = a.timestamp; this.emitActions(); return;
-    }
-    this.actions.push(a);
+    const { action, shot } = mergeAction(this.actions, a);
     this.emitActions();
-    this.scheduleShot(a);
+    if (shot) this.scheduleShot(action);
   }
 
   private scheduleShot(a: Action) {
@@ -548,10 +475,3 @@ export type InputEvent =
   | { type: 'wheel'; x: number; y: number; deltaX?: number; deltaY?: number }
   | { type: 'keydown' | 'keyup'; key: string }
   | { type: 'text'; text: string };
-
-export function sameTarget(a: ElementTarget, b: ElementTarget): boolean {
-  const sel = (x?: SelectorCandidate): unknown => x && [x.strategy, x.value, x.options ?? null, sel(x.parent) ?? null];
-  // Compare by full candidate set (order-insensitive) so a re-ranked copy still matches.
-  const k = (t: ElementTarget) => JSON.stringify([t.selectors.map((x) => JSON.stringify(sel(x))).sort(), t.framePath?.map((h) => sel(h.selectors[0]))]);
-  return k(a) === k(b);
-}
