@@ -22,6 +22,8 @@ export interface RunStepRecord {
   healed?: boolean;
   /** First line of the error, for failed steps. */
   error?: string;
+  /** API steps: the response status. */
+  httpStatus?: number;
 }
 
 export type HealOutcome = 'pending' | 'accepted' | 'rejected';

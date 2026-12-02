@@ -58,6 +58,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     steps: e.steps.map((s) => ({
       actionId: s.actionId, index: s.index, name: clip(names.get(s.actionId) ?? `Step ${s.index + 1}`)!, status: s.status,
       durationMs: s.durationMs, healed: s.healed || undefined, error: s.status === 'failed' ? firstLine(s.error) : undefined,
+      ...(num(s.api?.status) !== undefined ? { httpStatus: num(s.api!.status) } : {}),
     })),
     heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
   };
@@ -108,6 +109,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       durationMs: num(s.durationMs),
       healed: s.healed ? true : undefined,
       error: s.status === 'failed' ? firstLine(typeof s.error === 'string' ? s.error : undefined) : undefined,
+      ...(num(s.api?.status) !== undefined ? { httpStatus: num(s.api!.status) } : {}),
     }));
     const seen = new Set<string>();
     const heals = (Array.isArray(t.healProposals) ? t.healProposals : []).filter((h) => h && !seen.has(h.id) && seen.add(h.id)).slice(0, UPLOAD_LIMITS.healsPerTest)

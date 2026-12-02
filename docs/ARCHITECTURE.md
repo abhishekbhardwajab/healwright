@@ -55,6 +55,7 @@ This document describes what the studio does today, how it is built, and what co
 | Element present or visible | Done (visible, hidden, count) |
 | Text | Done (containsText, hasText, regex, negate) |
 | Visual (screenshot against a baseline) | **Not built** (roadmap P2) |
+| API request and response checks | Done: API steps with status/JSON/header/body/time checks, shared cookies, saved values, secrets ([API_STEPS.md](API_STEPS.md)) |
 | Extract value (into a variable) | Not built |
 | URL and title | Done |
 | Enabled, disabled, checked, value, attribute | Done |
