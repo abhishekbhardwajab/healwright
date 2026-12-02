@@ -29,6 +29,7 @@ npx healwright run healwright-tests --base-url http://localhost:3000
 | `--data-dir <dir>` | Read tests straight from a studio data folder instead (read-only; encrypted stores need `DATA_KEY`). |
 | `--server <url>` | Read tests from a running studio (`--token` or `STUDIO_TOKEN`). With sign-in on, use a personal API token: it sees the tests you can see (docs/TEAM.md). |
 | `--base-url <url>` | Run against another environment. Every URL on the origin a test was recorded on (say `http://localhost:3000`) moves to this origin; other sites are left alone. Also `HEALWRIGHT_BASE_URL`. |
+| `--browser <list>` | Run every test in each engine: `chromium` (default), `firefox`, `webkit`, or `all`; comma-separated or repeated. Each result is tagged with its browser. Also `HEALWRIGHT_BROWSERS`. See [CROSS_BROWSER.md](CROSS_BROWSER.md). |
 | `--project`, `--grep`, `--grep-invert` | Choose which tests run. `--list` prints the selection. |
 | `--tenant <id>` | The tenant (data scope) the tests belong to. Default `default`. |
 | `--workers <n>` | Tests in parallel, each in its own browser context. |
@@ -81,7 +82,7 @@ The repository is also a GitHub Action:
     TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
 ```
 
-It installs healwright and Chromium, runs the tests, uploads the report as an
+It installs healwright and the browsers in its `browsers` input (default `chromium`; for example `chromium,firefox,webkit`), runs the tests, uploads the report as an
 artifact (even when tests fail), and then fails the job if needed. All inputs are
 listed in [`action.yml`](../action.yml). Complete workflows:
 

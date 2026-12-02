@@ -45,6 +45,24 @@ jobs:
             .tmp/**/*.png
           if-no-files-found: ignore
 
+  cross-browser:
+    name: Cross-browser replay (Chromium, Firefox, WebKit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build
+      # The same spec skips engines that are not installed; here all three are.
+      - run: xvfb-run -a npx playwright test tests/cross-browser.spec.ts --trace off
+        env:
+          CI: 'true'
+
   action:
     name: GitHub Action end to end
     runs-on: ubuntu-latest
