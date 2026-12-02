@@ -167,6 +167,21 @@ CREATE TABLE screenshots (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE snapshot_baselines (                   -- approved images for visual snapshot steps (src/visual/store.ts)
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  test_id     uuid NOT NULL REFERENCES test_cases(id) ON DELETE CASCADE,
+  action_id   text NOT NULL,
+  browser     text NOT NULL CHECK (browser IN ('chromium','firefox','webkit')),
+  storage_key text NOT NULL,                        -- object storage, prefixed with the tenant id
+  width       int  NOT NULL,
+  height      int  NOT NULL,
+  sha256      text NOT NULL,
+  updated_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+  from_execution uuid,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, test_id, action_id, browser)
+);
+
 CREATE TABLE execution_logs (
   id           bigserial PRIMARY KEY,
   execution_id uuid NOT NULL REFERENCES test_executions(id) ON DELETE CASCADE,
@@ -233,7 +248,7 @@ CREATE TABLE run_records (
   ci_commit   text,
   error       text,
   failed_step integer,
-  steps       jsonb NOT NULL                        -- [{actionId,index,name,status,durationMs,healed,error}]
+  steps       jsonb NOT NULL                        -- [{actionId,index,name,status,durationMs,healed,error,visual}]
 );
 
 CREATE TABLE heal_records (

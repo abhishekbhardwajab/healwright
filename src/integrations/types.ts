@@ -1,5 +1,5 @@
 import type { CiMetadata } from '../ci/types.js';
-import type { RunBatch, RunOutcome, RunSource } from '../insights/types.js';
+import type { RunBatch, RunOutcome, RunSource, StepVisualRecord } from '../insights/types.js';
 import type { HttpClient } from './http.js';
 import type { Sealed } from '../store/crypto.js';
 
@@ -29,9 +29,11 @@ export type AlertKind =
   /** Fixes were applied without review (studio auto mode, CI --update-tests). */
   | 'heal.applied'
   /** One message per uploaded CI run, with totals. */
-  | 'ci.summary';
+  | 'ci.summary'
+  /** Visual snapshot steps whose screenshot no longer matches the approved baseline. */
+  | 'visual.changed';
 
-export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary'];
+export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed'];
 export const isAlertKind = (k: unknown): k is AlertKind => ALERT_KINDS.includes(k as AlertKind);
 
 export const ALERT_LABELS: Record<AlertKind, string> = {
@@ -41,6 +43,7 @@ export const ALERT_LABELS: Record<AlertKind, string> = {
   'heal.review': 'AI fixes to review',
   'heal.applied': 'AI fixes applied automatically',
   'ci.summary': 'CI run summary',
+  'visual.changed': 'Visual changes',
 };
 
 export interface AlertTest {
@@ -52,9 +55,18 @@ export interface AlertTest {
   attempts: number;
   durationMs: number;
   error?: string;
-  failedStep?: { index: number; name: string };
+  failedStep?: { index: number; name: string; visual?: StepVisualRecord };
   /** For flaky alerts: why the test counts as flaky. */
   flaky?: { score: number; retryPasses: number; flips: number; recentRuns: number };
+}
+
+/** A snapshot step that no longer matches its baseline. */
+export interface AlertVisual {
+  testId: string;
+  testName: string;
+  runId: string;
+  stepName: string;
+  visual: StepVisualRecord;
 }
 
 export interface AlertHeal {
@@ -82,6 +94,8 @@ export interface Alert {
   ci?: CiMetadata;
   tests: AlertTest[];
   heals: AlertHeal[];
+  /** visual.changed only. */
+  visuals?: AlertVisual[];
   /** ci.summary only. */
   totals?: RunBatch['totals'];
   links: { dashboard?: string; run?: string };

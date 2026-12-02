@@ -83,6 +83,7 @@ export const api = {
   deleteTest: (id: string) => call('DELETE', `/api/tests/${id}`),
   cloneTest: (id: string) => call<TestCase>('POST', `/api/tests/${id}/clone`),
   codegen: (test: Partial<TestCase>) => call<{ code: string }>('POST', '/api/codegen', { test }),
+  approveSnapshot: (executionId: string, stepIndex: number) => call<{ ok: true }>('POST', `/api/executions/${executionId}/steps/${stepIndex}/approve-snapshot`),
   run: (id: string, options: ExecutionOptions, liveSessionId?: string) => call<{ executionId: string }>('POST', `/api/tests/${id}/run`, { options, liveSessionId }),
   stopRun: (id: string) => call('POST', `/api/executions/${id}/stop`),
   executions: (testId: string) => call<Execution[]>('GET', `/api/tests/${testId}/executions`),
