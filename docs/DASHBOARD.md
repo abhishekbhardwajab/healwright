@@ -34,6 +34,12 @@ behaviour, counting:
 
 Tests need at least two runs (or one retry pass) to be ranked.
 
+Flakiness is scored **per browser**: runs of the same test in Chromium, Firefox
+and WebKit are kept apart, so a test that passes in one engine and fails in
+another is not counted as flipping. When the history holds more than one engine
+the dashboard adds a **By browser** table and a browser filter
+([CROSS_BROWSER.md](CROSS_BROWSER.md)).
+
 ## Where the history comes from
 
 - **Studio runs.** Every full run started in the studio is recorded when it
@@ -78,8 +84,8 @@ its workspace.
 
 | Method and path | Role | |
 |---|---|---|
-| `GET /api/workspaces/:id/insights?days=30&source=all\|studio\|ci&minutesPerHeal=15&tz=<minutes east of UTC>` | viewer | Everything the dashboard shows, as JSON |
-| `GET /api/workspaces/:id/runs?testId=&source=&limit=100` | viewer | Run records, newest first |
+| `GET /api/workspaces/:id/insights?days=30&source=all\|studio\|ci&browser=all\|chromium\|firefox\|webkit&minutesPerHeal=15&tz=<minutes east of UTC>` | viewer | Everything the dashboard shows, as JSON |
+| `GET /api/workspaces/:id/runs?testId=&source=&browser=&limit=100` | viewer | Run records, newest first |
 | `GET /api/tests/:id/runs` | viewer | One test's history |
 | `POST /api/workspaces/:id/runs` (body: results.json) | editor | Add a CI run; answers `{ runs, duplicate }` |
 
