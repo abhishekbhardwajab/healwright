@@ -1,3 +1,4 @@
+import { sanitizeTargetFields } from '../mobile/settings.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { TestCase } from '../model/actions.js';
@@ -42,6 +43,8 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     viewport: t.viewport ?? { width: 1280, height: 800 },
     variables: t.variables ?? {},
     actions: t.actions,
+    // Where the test runs: a phone profile (mobile web) or a native app.
+    ...sanitizeTargetFieldsOrConfigError(t as unknown as Record<string, unknown>),
   };
 }
 
@@ -155,4 +158,11 @@ export function filterTests(tests: LoadedTest[], f: Filter): LoadedTest[] {
     (!f.project || t.projectId === f.project)
     && (!g || g.test(t.name) || g.test(t.id))
     && (!v || !(v.test(t.name) || v.test(t.id))));
+}
+
+function sanitizeTargetFieldsOrConfigError(t: Record<string, unknown>) {
+  try {
+    const out = sanitizeTargetFields(t);
+    return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+  } catch (e) { throw new ConfigError((e as Error).message); }
 }
