@@ -27,7 +27,7 @@ Edit the step (✎) to set:
 | Whole page | off | Screenshot the full scrollable page, not just the viewport (page snapshots only). |
 | Masked areas | none | Elements painted over before comparing, for content that changes every run: dates, ads, avatars. (Set through the AI tab or the test JSON for now.) |
 
-Screenshots are taken with animations stopped and the text cursor hidden, and
+Screenshots are taken with animations stopped and the text cursor and focus rings hidden, and
 the engine waits until two screenshots in a row are identical, so a page that
 is still settling does not cause false failures.
 

@@ -123,7 +123,7 @@ test('replay: masks hide dynamic areas, and element snapshots compare just the e
   expect((await replay(formTest(ctx.base, { snapshot: masked }), snapshots)).steps[2].visual?.status).toBe('new');
   // Typing into the masked field changes nothing that is compared.
   const typed = await replay(formTest(ctx.base, { typed: 'Ada Lovelace', snapshot: masked }), snapshots);
-  expect(typed.steps[2].visual).toMatchObject({ status: 'match', diffPixels: 0 });
+  expect(typed.steps[2].visual, `changed regions ${JSON.stringify(typed.steps[2].visual?.regions)}`).toMatchObject({ status: 'match', diffPixels: 0 });
 
   const el = { id: 'visual-el', snapshot: { target: { tagName: 'h1', selectors: [{ strategy: 'css' as const, value: 'h1', score: 50 }] } } };
   const t = { ...formTest(ctx.base, { snapshot: el.snapshot }), id: el.id };
@@ -152,7 +152,7 @@ test('AI review: suggest explains the change; auto passes confident small noise 
   expect(seen[0].regions.length).toBeGreaterThan(0);
 
   const auto = await replay(formTest(ctx.base, { typed: 'ab', snapshot: strictSnap }), snapshots, { ai, aiHealing: 'auto' });
-  expect(auto.status).toBe('passed');
+  expect(auto.status, `${auto.steps[2].error} regions ${JSON.stringify(auto.steps[2].visual?.regions)}`).toBe('passed');
   expect(auto.steps[2].visual).toMatchObject({ status: 'changed', passedAsNoise: true });
 
   // A different page is far over the noise cap: auto mode still fails, whatever the model says.

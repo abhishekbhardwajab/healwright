@@ -429,7 +429,10 @@ export class ReplayEngine extends EventEmitter {
     const max = a.maxDiffRatio ?? 0.001;
     const subject = a.target ? await this.resolve(page, a.target, step, timeout, a) : page;
     const mask = (a.masks ?? []).filter((m) => m.selectors[0]).map((m) => buildLocator(frameRoot(page, m.framePath), m.selectors[0]));
-    const shot = () => subject.screenshot({ animations: 'disabled', caret: 'hide', mask, timeout, scale: 'css', ...(a.target ? {} : { fullPage: !!a.fullPage }) });
+    // Focus rings come from whichever element an earlier step left focused, and
+    // whether they paint at all depends on window focus, so they are hidden too.
+    const style = ':focus, :focus-visible { outline: none !important; }';
+    const shot = () => subject.screenshot({ animations: 'disabled', caret: 'hide', style, mask, timeout, scale: 'css', ...(a.target ? {} : { fullPage: !!a.fullPage }) });
     let png = await shot();
     for (let i = 0; i < 3; i++) {
       await page.waitForTimeout(150);
