@@ -156,7 +156,8 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
   const esc = (s: string) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   const prop = (s: string) => esc(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
   for (const t of r.tests) {
-    const file = t.source.endsWith('.json') && !t.source.startsWith('/') ? `file=${prop(t.source)},` : '';
+    // Annotations want a repo-relative path with forward slashes (sources use backslashes on Windows runners).
+    const file = t.source.endsWith('.json') && !t.source.startsWith('/') && !path.isAbsolute(t.source) ? `file=${prop(t.source.replace(/\\/g, '/'))},` : '';
     if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${t.name}`)}::${esc(t.error ?? 'failed')}`);
     else if (t.outcome === 'flaky') log(`::warning ${file}title=${prop(`healwright flaky: ${t.name}`)}::${esc(`Passed on attempt ${t.attempts.length} of ${t.attempts.length}`)}`);
     else if (t.healProposals.some((p) => p.status === 'pending')) log(`::notice ${file}title=${prop(`healwright: ${t.name}`)}::${esc(`${t.healProposals.length} locator fix(es) found; review them in the report`)}`);

@@ -56,7 +56,8 @@ export class WebDriverClient {
         signal: ctrl.signal,
       });
     } catch (e) {
-      const why = (e as Error).name === 'AbortError' ? 'timed out' : (e as Error).message;
+      const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+      const why = (e as Error).name === 'AbortError' ? 'timed out' : [(e as Error).message, cause?.code ?? cause?.message].filter(Boolean).join(': ');
       throw new WebDriverError(`Windows driver at ${this.base} is not reachable (${why}). Is WinAppDriver or Appium running?`, 0, 'connection');
     } finally {
       clearTimeout(timer);

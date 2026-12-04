@@ -134,7 +134,7 @@ Everything works the same on Windows 10/11 and Windows Server: `npm run setup`, 
 `.github/workflows/ci.yml` has two Windows jobs:
 
 - **Windows - type check, build and tests**: the whole suite on `windows-latest`.
-- **Windows desktop apps (WinAppDriver + Notepad)**: installs WinAppDriver, replays `examples/windows/notepad.json` (one step self-heals on purpose), records Notepad with the UIA recorder while healwright types into it, converts the recording, replays it, and exports it as WebdriverIO.
+- **Windows desktop apps (WinAppDriver + Notepad)**: runs `scripts/windows/desktop-e2e.ps1` (you can run it on your own PC too), which installs WinAppDriver, replays `examples/windows/notepad.json` (one step self-heals on purpose), records Notepad with the UIA recorder while healwright types into it, converts the recording, replays it, and exports it as WebdriverIO.
 
 The rest of the desktop code is covered on every OS by `tests/desktop.spec.ts` against a fake Windows driver (`tests/fake-windows-driver.ts`).
 

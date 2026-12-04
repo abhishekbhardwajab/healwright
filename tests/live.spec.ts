@@ -177,7 +177,7 @@ test('AI page snapshot works when the studio runs under tsx (npm start)', async 
     console.log(JSON.stringify(els.map((e) => e.tag)));
   `;
   const out = await new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-    execFile('npx', ['tsx', '--input-type=module', '-e', script], { cwd: ROOT, timeout: 60_000 }, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, stdout, stderr }));
+    execFile(process.execPath, [path.join(ROOT, 'node_modules/tsx/dist/cli.mjs'), '--input-type=module', '-e', script], { cwd: ROOT, timeout: 60_000 }, (err, stdout, stderr) => resolve({ code: err ? 1 : 0, stdout, stderr }));
   });
   expect(out.stderr).not.toContain('__name is not defined');
   expect(out.code, out.stderr).toBe(0);
