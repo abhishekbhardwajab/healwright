@@ -20,6 +20,8 @@ export const selectorText = (s?: SelectorCandidate): string => {
     case 'text': code = `getByText(${q(s.value)})`; break;
     case 'css': code = `locator(${q(s.value)})`; break;
     case 'xpath': code = `locator('xpath=${s.value}')`; break;
+    case 'accessibilityId': code = `~${s.value}`; break;
+    default: code = `${s.strategy}=${s.value}`; break;
   }
   return parent + code + (o.hasText !== undefined ? `.filter({ hasText: ${q(o.hasText)} })` : '') + (o.nth !== undefined ? `.nth(${o.nth})` : '');
 };
@@ -30,7 +32,7 @@ const STATUS_STYLE: Record<string, string> = {
 };
 const TYPE_ICON: Record<string, string> = {
   navigate: '🌐', click: '👆', dblclick: '✌️', rightClick: '🖱️', fill: '⌨️', clear: '🧹', press: '⏎', select: '☰', check: '☑️', uncheck: '⬜',
-  setInputFiles: '📎', scroll: '↕️', dragTo: '✋', wait: '⏱️', assert: '✔️', hover: '🎯', goBack: '◀', goForward: '▶', reload: '⟳', switchTab: '🗂️', closeTab: '✖',
+  setInputFiles: '📎', scroll: '↕️', dragTo: '✋', tap: '👆', swipe: '👉', wait: '⏱️', assert: '✔️', hover: '🎯', goBack: '◀', goForward: '▶', reload: '⟳', switchTab: '🗂️', closeTab: '✖',
 };
 
 export function StatusBadge({ status }: { status?: string }) {
@@ -145,6 +147,12 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
       {a.type === 'fill' && !a.secretVariable && <Field label="Value (use ${name} for test data)"><input className="inp" value={a.value} onChange={(e) => set({ value: e.target.value })} /></Field>}
       {a.type === 'fill' && a.secretVariable && <p className="text-xs text-slate-600">Sensitive value. Read from env var <code>{a.secretVariable}</code> (or the in-memory vault for this session).</p>}
       {a.type === 'press' && <Field label="Key (Playwright syntax, e.g. Enter, Control+a)"><input className="inp" value={a.key} onChange={(e) => set({ key: e.target.value })} /></Field>}
+      {a.type === 'swipe' && (
+        <div className="flex gap-2">
+          <Field label="Direction"><select className="inp" value={a.direction} onChange={(e) => set({ direction: e.target.value })}>{['left', 'right', 'up', 'down'].map((k) => <option key={k}>{k}</option>)}</select></Field>
+          <Field label="Distance (px)"><input className="inp" type="number" min={10} value={a.distance} onChange={(e) => set({ distance: Math.max(10, Number(e.target.value)) })} /></Field>
+        </div>
+      )}
       {a.type === 'select' && <Field label="Option values (comma separated)"><input className="inp" value={a.values.join(',')} onChange={(e) => set({ values: e.target.value.split(',').map((s) => s.trim()) })} /></Field>}
       {a.type === 'wait' && (
         <div className="flex gap-2">
@@ -169,7 +177,7 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
           </div>
           <div className="flex gap-1 mt-2">
             <select className="inp w-28" value={custom.strategy} onChange={(e) => setCustom({ ...custom, strategy: e.target.value as SelectorCandidate['strategy'] })}>
-              {['css', 'xpath', 'testid', 'role', 'label', 'placeholder', 'text'].map((k) => <option key={k}>{k}</option>)}
+              {['css', 'xpath', 'testid', 'role', 'label', 'placeholder', 'text', 'accessibilityId', 'id'].map((k) => <option key={k}>{k}</option>)}
             </select>
             <input className="inp flex-1" placeholder={custom.strategy === 'role' ? 'role e.g. button' : 'value'} value={custom.value} onChange={(e) => setCustom({ ...custom, value: e.target.value })} />
             {custom.strategy === 'role' && <input className="inp w-32" placeholder="name" value={custom.options?.name ?? ''} onChange={(e) => setCustom({ ...custom, options: { name: e.target.value } })} />}
@@ -258,6 +266,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }
       <div className="flex items-center gap-2">
         <StatusBadge status={execution.status} />
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
+        {execution.device && <span data-testid="exec-device" className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700" title="Device this run used">📱 {execution.device}</span>}
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
       </div>
       <div className="h-2 bg-slate-200 rounded"><div className={`h-2 rounded ${execution.status === 'failed' ? 'bg-red-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} /></div>

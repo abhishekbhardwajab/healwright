@@ -5,9 +5,10 @@ import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
+import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -46,7 +47,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [commentStep, setCommentStep] = useState<string | null>(null);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [activityScope, setActivityScope] = useState<'test' | 'workspace'>('workspace');
-  const [dialog, setDialog] = useState<'team' | 'people' | 'tokens' | 'share' | 'alerts' | null>(null);
+  const [dialog, setDialog] = useState<'team' | 'people' | 'tokens' | 'share' | 'alerts' | 'app' | null>(null);
+  // Mobile: device profiles for emulation and the Appium servers native app tests may use.
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
+  const [appiumServers, setAppiumServers] = useState<string[]>([]);
+  const [sessionTouch, setSessionTouch] = useState<string | undefined>(undefined);
   const teamRef = useRef({ workspaceId: current?.id, draftId: undefined as string | undefined, scope: activityScope });
 
   const [tests, setTests] = useState<TestCase[]>([]);
@@ -60,6 +65,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [sessionLive, setSessionLive] = useState(false);
   const [windowClosed, setWindowClosed] = useState(false);
   const [url, setUrl] = useState(`${location.origin}/fixtures/login.html`);
+  /** Native app tests: optional deep link (myapp://screen) instead of a web URL. */
+  const [deepLink, setDeepLink] = useState('');
   const [tabs, setTabs] = useState<{ alias: string; url: string }[]>([]);
   const [activeTab, setActiveTab] = useState('page');
   const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity'>('steps');
@@ -128,6 +135,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   useEffect(() => {
     void refreshTests();
     api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
   useEffect(() => {
@@ -161,13 +169,15 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     if (!canEdit) throw new Error('You have view-only access to this workspace');
     if (sessionId) { const t = await api.saveSession(sessionId, draft.name, draft.id); setDraft({ ...t }); await refreshTests(); return t.id; }
     if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables }); await refreshTests(); return draft.id; }
-    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, workspaceId: current?.id });
+    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, workspaceId: current?.id, ...targetOf(draft) });
     setDraft({ ...t }); await refreshTests(); return t.id;
   };
 
   // ----- recording controls -----
   const startRecording = guard(async () => {
-    const s = await api.startSession(url, draft.id, liveWanted && liveAvailable, current?.id);
+    const native = draft.platform === 'android' || draft.platform === 'ios';
+    const s = await api.startSession(native ? deepLink : url, draft.id, liveWanted && liveAvailable && !native && !draft.device, current?.id, targetOf(draft));
+    setSessionTouch(native ? `${draft.platform === 'ios' ? 'iOS' : 'Android'} app` : draft.device?.name);
     setViewport(s.viewport); setSessionId(s.id); setSessionLive(s.live); setWindowClosed(false); setMode('record'); setPanel('steps');
   });
   const stopRecording = guard(async () => {
@@ -176,6 +186,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     await api.stopSession(sessionId);
     setDraft({ ...t }); setSessionId(null); setSessionLive(false); setMode('off'); await refreshTests();
   });
+  /** Device / native app choice. Saved tests keep it; a new draft carries it to its first save. */
+  const changeTarget = (t: Target) => {
+    setDraft((d) => ({ ...d, platform: t.platform, app: t.app, device: t.device }));
+    if (draft.id && canEdit) void api.updateTest(draft.id, { platform: t.platform ?? null, app: t.app ?? null, device: t.device ?? null } as unknown as Partial<TestCase>).then(refreshTests).catch((e) => setError(e.message));
+  };
   const setRecMode = (m: string) => guard(async () => { if (sessionId) await api.mode(sessionId, m); })();
 
   const addAssertion = async (assertion: Assertion, target?: ElementTarget, insertAt?: number, pageAlias = activeTab) => {
@@ -265,6 +280,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const openComments_ = comments.filter((c) => !c.resolved).length;
 
   const recording = !!sessionId;
+  const isNative = draft.platform === 'android' || draft.platform === 'ios';
   return (
     <div className="h-full flex flex-col text-slate-800">
       {/* header */}
@@ -303,10 +319,13 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goBack')} title="Back">◀</Btn>
             <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goForward')} title="Forward">▶</Btn>
             <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'reload')} title="Reload">⟳</Btn>
-            <form className="flex-1 flex" onSubmit={(e) => { e.preventDefault(); if (sessionId) void api.navigate(sessionId, url); else startRecording(); }}>
-              <input data-testid="url" className="inp font-mono" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="URL" />
+            <form className="flex-1 flex" onSubmit={(e) => { e.preventDefault(); if (sessionId) void api.navigate(sessionId, isNative ? deepLink : url).catch((er) => setError(er.message)); else startRecording(); }}>
+              {isNative
+                ? <input data-testid="url" className="inp font-mono" value={deepLink} placeholder="Optional deep link, e.g. myapp://cart (press Enter to open)" onChange={(e) => setDeepLink(e.target.value)} aria-label="Deep link" />
+                : <input data-testid="url" className="inp font-mono" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="URL" />}
             </form>
-            {!recording && (
+            {!recording && <TargetPicker value={targetOf(draft)} devices={devices} disabled={!canEdit} onChange={changeTarget} onAppSettings={() => setDialog('app')} />}
+            {!recording && !draft.device && draft.platform !== 'android' && draft.platform !== 'ios' && (
               <label className={`flex items-center gap-1 text-xs whitespace-nowrap px-1 ${liveAvailable ? '' : 'text-slate-400'}`}
                 title={liveAvailable ? 'Record in a real browser window on this computer. Use it like a normal browser: address bar, tabs and back/forward are recorded too.' : 'Needs a display: run the studio on your desktop, or with xvfb-run on a server.'}>
                 <input data-testid="live-toggle" type="checkbox" disabled={!liveAvailable} checked={liveWanted && liveAvailable} onChange={(e) => setLiveWanted(e.target.checked)} /> Live window
@@ -325,7 +344,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               ))}
             </div>
           )}
-          <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} registerFrameSink={useCallback((fn) => { frameSink.current = fn; }, [])} />
+          <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} touch={sessionTouch} registerFrameSink={useCallback((fn) => { frameSink.current = fn; }, [])} />
           <div className="text-[11px] text-slate-500 flex gap-3">
             <span>Status: <b data-testid="rec-status">{recording ? (mode === 'record' ? 'Recording' : mode === 'paused' ? 'Paused' : mode === 'assert' ? 'Picking element' : mode) : 'Idle'}</b>{recording && sessionLive ? ' in live window' : ''}</span>
             {log.length > 0 && <span className="truncate">{log[log.length - 1]}</span>}
@@ -359,12 +378,15 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   onAssertOn={(i) => { const a = draft.actions[i]; setPick({ target: a.target!, snapshot: {}, pageAlias: a.pageAlias, url: a.metadata.url, insertAt: i + 1 }); }}
                 />
                 {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2">
-                  <Btn onClick={() => setPageAssert(true)}>+ Assert URL / title</Btn>
-                  <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action])}>+ Wait for network idle</Btn>
-                  <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action])}>+ Navigate</Btn>
+                  {!isNative && <Btn onClick={() => setPageAssert(true)}>+ Assert URL / title</Btn>}
+                  {!isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action])}>+ Wait for network idle</Btn>}
+                  {!isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action])}>+ Navigate</Btn>}
+                  {isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'press', key: 'Back', timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action])}>+ Back button</Btn>}
+                  {(isNative || draft.device) && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'swipe', direction: 'up', distance: 400, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action])}>+ Swipe up</Btn>}
+                  {isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'timeout', ms: 1000, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action])}>+ Wait 1s</Btn>}
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
-                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} />
+                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} devices={draft.platform === 'android' || draft.platform === 'ios' ? undefined : devices} />
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
@@ -378,6 +400,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
       {dialog === 'team' && current && <TeamModal workspace={current} me={me} onClose={() => setDialog(null)} onChanged={() => void refreshMe()} />}
       {dialog === 'alerts' && current && <IntegrationsModal workspace={current} onClose={() => setDialog(null)} />}
+      {dialog === 'app' && (draft.platform === 'android' || draft.platform === 'ios') && (
+        <AppSettingsModal platform={draft.platform} app={draft.app} servers={appiumServers} onClose={() => setDialog(null)} onSave={(app) => { changeTarget({ ...targetOf(draft), app }); setDialog(null); }} />
+      )}
       {dialog === 'people' && <PeopleModal me={me} onClose={() => setDialog(null)} />}
       {dialog === 'tokens' && <TokensModal onClose={() => setDialog(null)} />}
       {dialog === 'share' && draft.id && current && <ShareModal testName={draft.name} workspaces={me.workspaces} currentId={current.id} onShare={shareTest} onClose={() => setDialog(null)} />}
@@ -465,7 +490,11 @@ function VariablesEditor({ value, onChange }: { value: Record<string, string>; o
   );
 }
 
-function RunOptions({ value, onChange, liveAvailable }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean }) {
+function targetOf(d: Draft): Target {
+  return { platform: d.platform, app: d.app, device: d.device };
+}
+
+function RunOptions({ value, onChange, liveAvailable, devices }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; devices?: DeviceInfo[] }) {
   return (
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
@@ -475,6 +504,7 @@ function RunOptions({ value, onChange, liveAvailable }: { value: ExecutionOption
         <Field label="Screenshots"><select className="inp" value={value.screenshots} onChange={(e) => onChange({ ...value, screenshots: e.target.value as ExecutionOptions['screenshots'] })}><option>every-step</option><option>on-failure</option><option>off</option></select></Field>
         <Field label="Sync after navigation"><select className="inp" value={value.settle ?? 'domcontentloaded'} onChange={(e) => onChange({ ...value, settle: e.target.value as ExecutionOptions['settle'] })}><option>none</option><option>domcontentloaded</option><option>load</option><option>networkidle</option></select></Field>
         <Field label="AI self-healing"><select data-testid="ai-healing" className="inp" value={value.aiHealing ?? 'suggest'} onChange={(e) => onChange({ ...value, aiHealing: e.target.value as ExecutionOptions['aiHealing'] })}><option value="suggest">suggest fixes for review</option><option value="auto">apply fixes automatically</option><option value="off">off</option></select></Field>
+        {devices && <RunDeviceField value={value.device} devices={devices} onChange={(device) => onChange({ ...value, device })} />}
         <Field label="Pause between steps (ms)"><input data-testid="step-delay" className="inp" type="number" min={0} step={100} value={value.stepDelayMs ?? 0} onChange={(e) => onChange({ ...value, stepDelayMs: Math.max(0, Number(e.target.value)) })} /></Field>
         <label className={`flex items-center gap-1 text-xs ${liveAvailable ? '' : 'text-slate-400'}`} title={liveAvailable ? 'Watch the replay in a real browser window' : 'Needs a display'}>
           <input data-testid="run-live" type="checkbox" disabled={!liveAvailable} checked={value.headless === false && liveAvailable} onChange={(e) => onChange({ ...value, headless: e.target.checked ? false : undefined })} /> Run in a live browser window

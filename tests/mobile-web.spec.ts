@@ -70,7 +70,7 @@ test('record taps and a swipe on an emulated iPhone, replay on iPhone and Pixel,
   const sw = s.actions[2] as Extract<TestCase['actions'][0], { type: 'swipe' }>;
   expect(sw.direction).toBe('left');
   expect(sw.distance).toBeGreaterThan(150);
-  expect(sw.target?.selectors[0]).toBeTruthy();
+  expect(sw.target?.attributes?.id).toBe('carousel'); // the gesture surface, not the slide under the finger
 
   const t: TestCase = { ...toTest('mobile-carousel', s.actions), device, viewport: s.viewport };
   t.actions.push(

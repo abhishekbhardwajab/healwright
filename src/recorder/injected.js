@@ -653,7 +653,7 @@
         const dy = ev.clientY - lastPointerDown.y;
         const horizontal = Math.abs(dx) >= Math.abs(dy);
         emit('swipe', {
-          target: describe(src),
+          target: describe(swipeSurface(src)),
           direction: horizontal ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down'),
           distance: Math.round(Math.abs(horizontal ? dx : dy)),
         });
@@ -667,6 +667,21 @@
     }
     lastPointerDown = null;
   });
+
+  /**
+   * The element a swipe is about: the gesture surface (carousel, slider, swipeable
+   * list) rather than the slide the finger happened to start on, which moves away.
+   * Recognised by touch-action, a clipped/scrolling overflow, or carousel-like names.
+   */
+  function swipeSurface(el) {
+    for (let n = el, depth = 0; n && n !== document.body && depth < 8; n = n.parentElement, depth++) {
+      const cs = getComputedStyle(n);
+      const clips = /(hidden|auto|scroll)/.test(cs.overflowX + cs.overflowY) && (n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1);
+      const named = /carousel|slider|swiper|slick|splide|glide|gallery/i.test((n.className && n.className.baseVal === undefined ? n.className : '') + ' ' + (n.id || '') + ' ' + (n.getAttribute('aria-roledescription') || ''));
+      if ((cs.touchAction && cs.touchAction !== 'auto') || clips || named) return n;
+    }
+    return el;
+  }
 
   on('click', (ev, t) => {
     if (mode === 'assert') {

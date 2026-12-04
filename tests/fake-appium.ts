@@ -5,9 +5,9 @@
  * native engine, recorder and locator logic are tested end to end over HTTP.
  */
 import http from 'node:http';
+import { deflateSync } from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 
-const PNG_1x1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const KEY = 'element-6066-11e4-a52e-4f735466cecf';
 
 interface Node {
@@ -111,6 +111,24 @@ export class FakeApp {
     return `<?xml version="1.0" encoding="UTF-8"?>\n<hierarchy rotation="0">\n${render(this.tree(), 1)}\n</hierarchy>`;
   }
 
+  /** A half-scale PNG of the screen: elements as coloured boxes (no text), enough to see and click on. */
+  png(): string {
+    const W = 540, H = 1170;
+    const px = Buffer.alloc(W * H * 3, 0xff);
+    const fill = (x1: number, y1: number, x2: number, y2: number, rgb: [number, number, number]) => {
+      for (let y = Math.max(0, y1 >> 1); y < Math.min(H, y2 >> 1); y++) for (let x = Math.max(0, x1 >> 1); x < Math.min(W, x2 >> 1); x++) px.set(rgb, (y * W + x) * 3);
+    };
+    const colour = (n: Node): [number, number, number] => n.cls.endsWith('Button') ? [79, 70, 229] : n.cls.endsWith('EditText') ? [226, 232, 240] : n.cls.endsWith('ScrollView') ? [220, 252, 231] : n.cls.endsWith('CheckBox') ? [254, 243, 199] : n.attrs.clickable === 'true' ? [199, 210, 254] : [148, 163, 184];
+    for (const n of this.all().slice(1)) { const [x1, y1, x2, y2] = n.bounds; fill(x1, y1, x2, y2, colour(n)); }
+    const raw = Buffer.alloc((W * 3 + 1) * H);
+    for (let y = 0; y < H; y++) px.copy(raw, y * (W * 3 + 1) + 1, y * W * 3, (y + 1) * W * 3);
+    const crcTable = Array.from({ length: 256 }, (_, k) => { let c = k; for (let i = 0; i < 8; i++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+    const crc = (b: Buffer) => { let c = 0xffffffff; for (const v of b) c = crcTable[(c ^ v) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const chunk = (type: string, data: Buffer) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+  }
+
   /** The locator subset the engine and recorder produce. */
   find(using: string, value: string): Node[] {
     const nodes = this.all();
@@ -172,7 +190,7 @@ export async function startFakeAppium(app = new FakeApp()) {
     try {
       if (rest === '/elements' && req.method === 'POST') return send(200, app.find(body.using, body.value).map((n) => ({ [KEY]: n.key })));
       if (rest === '/source') return send(200, app.xml());
-      if (rest === '/screenshot') return send(200, PNG_1x1);
+      if (rest === '/screenshot') return send(200, app.png());
       if (rest === '/window/rect') return send(200, { x: 0, y: 0, width: 1080, height: 2340 });
       if (rest === '/back') { app.back(); return send(200, null); }
       if (rest === '/url') { app.log.push(`url ${body.url}`); return send(200, null); }
