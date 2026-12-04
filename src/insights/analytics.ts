@@ -1,4 +1,5 @@
 import type { HealRecord, RunBatch, RunRecord, RunSource } from './types.js';
+import { a11yInsights, type A11yInsights } from './a11y.js';
 
 /**
  * Dashboard numbers, computed from run history. Pure functions over
@@ -81,6 +82,8 @@ export interface Insights {
   failingSteps: StepStat[];
   heals: HealEvent[];
   recentCiRuns: RunBatch[];
+  /** WCAG debt, when any run in the window scanned for it. */
+  accessibility?: A11yInsights;
 }
 
 const DAY = 86_400_000;
@@ -218,5 +221,6 @@ export function computeInsights(all: RunRecord[], batches: RunBatch[], o: Insigh
     failingSteps: steps.filter((s) => s.failures > 0).sort((a, b) => b.failures - a.failures || b.failureRate - a.failureRate).slice(0, 10),
     heals: heals.slice(0, 100),
     recentCiRuns: batches.filter((b) => b.startedAt >= from).slice(0, 20),
+    ...(() => { const a = a11yInsights(runs, trend.map((b) => b.day), (t) => dayKey(t, tz)); return a ? { accessibility: a } : {}; })(),
   };
 }

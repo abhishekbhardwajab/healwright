@@ -34,6 +34,18 @@ inputs:
     description: With ai-healing auto, write fixes that pass the safety gate back to the test files (commit them with a later step).
     required: false
     default: 'false'
+  accessibility:
+    description: Check WCAG on every page the tests reach. off, pages (each URL once) or every-step (also dialogs and in-page states).
+    required: false
+    default: 'off'
+  a11y-fail-on:
+    description: Fail tests with accessibility violations at or above this impact (critical, serious, moderate, minor). Empty = report only.
+    required: false
+    default: ''
+  a11y-standard:
+    description: wcag22aa, wcag21aa, wcag2aa or wcag2a.
+    required: false
+    default: 'wcag22aa'
   project:
     description: Only run tests in this project.
     required: false
@@ -103,6 +115,9 @@ outputs:
   healed-steps:
     description: Steps that passed thanks to a fallback or AI locator.
     value: ${{ steps.run.outputs.healed-steps }}
+  a11y-violations:
+    description: Failing elements found by accessibility checks (0 when off).
+    value: ${{ steps.run.outputs.a11y-violations }}
   report-dir:
     description: Folder with the reports.
     value: ${{ steps.run.outputs.report-dir }}
@@ -137,6 +152,9 @@ runs:
         HW_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
         HW_AI_HEALING: ${{ inputs.ai-healing }}
         HW_UPDATE_TESTS: ${{ inputs.update-tests }}
+        HW_A11Y: ${{ inputs.accessibility }}
+        HW_A11Y_FAIL_ON: ${{ inputs.a11y-fail-on }}
+        HW_A11Y_STANDARD: ${{ inputs.a11y-standard }}
         HW_PROJECT: ${{ inputs.project }}
         HW_GREP: ${{ inputs.grep }}
         HW_TENANT: ${{ inputs.tenant }}
@@ -170,6 +188,10 @@ runs:
         [ -n "$HW_TENANT" ] && args+=(--tenant "$HW_TENANT")
         [ "$HW_FAIL_ON_FLAKY" = "true" ] && args+=(--fail-on-flaky)
         [ "$HW_UPDATE_TESTS" = "true" ] && args+=(--update-tests)
+        if [ -n "$HW_A11Y" ] && [ "$HW_A11Y" != "off" ]; then
+          args+=(--a11y-mode "$HW_A11Y" --a11y-standard "$HW_A11Y_STANDARD")
+          if [ -n "$HW_A11Y_FAIL_ON" ]; then args+=(--a11y-fail-on "$HW_A11Y_FAIL_ON"); fi
+        fi
         if [ -n "$HW_ARGS" ]; then read -r -a extra <<< "$HW_ARGS"; args+=("${extra[@]}"); fi
         set +e
         node "$HW_BIN" "${args[@]}"

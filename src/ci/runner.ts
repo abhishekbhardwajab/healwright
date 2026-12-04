@@ -8,6 +8,10 @@ import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
+import type { A11yOptions } from '../a11y/types.js';
+import { summarizeSuite } from '../a11y/report.js';
+import { adviseReport } from '../a11y/advice.js';
+import { blocking } from '../a11y/scan.js';
 
 export interface RunOptions {
   /** Folder for screenshots and other per-run artifacts. */
@@ -30,6 +34,12 @@ export interface RunOptions {
   /** Write fixes that pass the auto-heal gate back to single-test JSON files. */
   updateTests?: boolean;
   failOnFlaky?: boolean;
+  /** WCAG checks during each replay. */
+  accessibility?: A11yOptions;
+  /** AI explanations for the top N accessibility violations of each test (needs `advisor`). */
+  a11yAdvice?: number;
+  /** Model used for accessibility advice; independent of AI healing. */
+  advisor?: AiModel;
   ci?: CiMetadata;
   /** Progress callback, e.g. for console output. */
   onResult?: (r: TestRunResult, index: number, total: number) => void;
@@ -84,6 +94,11 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
 function firstFailure(e: Execution): { error?: string; failedStep?: number } {
   const s = e.steps.find((x) => x.status === 'failed');
   if (s) return { error: `Step ${s.index + 1}: ${(s.error ?? 'failed').split('\n')[0]}`, failedStep: s.index };
+  const a = e.accessibility;
+  if (a?.failed) {
+    const n = blocking(a, a.failOn!).length;
+    return { error: `Accessibility: ${n} rule(s) at or above "${a.failOn}" impact (${a.standardLabel})` };
+  }
   const log = [...e.logs].reverse().find((l) => l.level === 'error');
   if (e.status === 'stopped') return { error: 'Timed out (test timeout reached)' };
   return { error: log?.message ?? `Execution ${e.status}` };
@@ -101,12 +116,15 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
       variables: o.variables,
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
+      ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
     }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
     clearTimeout(timer);
     attempts.push(ex);
     if (ex.status === 'passed') break;
+    // Failed only on the accessibility gate: a re-run finds the same markup, so do not retry.
+    if (ex.accessibility?.failed && ex.steps.every((s) => s.status !== 'failed')) break;
   }
   const last = attempts[attempts.length - 1];
   const outcome = last.status === 'passed' ? (attempts.length > 1 ? 'flaky' : 'passed') : 'failed';
@@ -123,7 +141,12 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     healedSteps: last.steps.filter((s) => s.healed).length,
     healProposals,
     ...(outcome === 'failed' ? firstFailure(last) : {}),
+    ...(last.accessibility ? { accessibility: last.accessibility } : {}),
   };
+  if (last.accessibility && o.advisor && o.a11yAdvice) {
+    const { errors } = await adviseReport(o.advisor, last.accessibility, o.a11yAdvice);
+    for (const e of errors.slice(0, 3)) last.logs.push({ ts: Date.now(), level: 'warn', message: `Accessibility advice skipped for ${e}` });
+  }
 
   if (o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
     // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
@@ -170,11 +193,15 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     startedAt,
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
-    options: { baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky },
+    options: {
+      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky,
+      ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
+    },
     totals: {
       total: results.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
       healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),
     },
+    ...(() => { const a = summarizeSuite(results.map((r) => ({ name: r.name, report: r.accessibility }))); return a ? { accessibility: a } : {}; })(),
     tests: results,
   };
 }

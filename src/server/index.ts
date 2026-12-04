@@ -7,6 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { RecorderSession, type InputEvent, type RecorderMode } from '../recorder/RecorderSession.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
+import { adviseViolation } from '../a11y/advice.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
 import { JsonFileStore } from '../store/Store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
@@ -606,6 +607,23 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/ai/edits/:id/reject', wrap((req) => {
     const p = edits.get(req.params.id);
     if (p) { test(req, p.testId, 'editor'); edits.delete(req.params.id); }
+  }));
+
+  // --- accessibility: AI explanation of one violation -----------------------------------
+  app.post('/api/executions/:id/a11y/:ruleId/explain', wrap(async (req) => {
+    if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
+    if (!ai.adviseA11y) throw new AiUnavailableError(`${ai.name} cannot explain accessibility issues`);
+    const e = execution(req, req.params.id, 'editor');
+    if (runs.has(e.id)) throw new Error('Wait for the run to finish');
+    const v = e.accessibility?.violations.find((x) => x.id === req.params.ruleId);
+    if (!v) throw notFound('accessibility violation');
+    if (!v.ai) {
+      await adviseViolation(ai, v);
+      store.saveExecution(e);
+      const ws = store.getTest(e.testId)?.projectId ?? e.workspaceId;
+      if (ws) broadcastTo(ws, { t: 'execution', execution: e });
+    }
+    return v;
   }));
 
   app.post('/api/executions/:id/stop', wrap((req) => {

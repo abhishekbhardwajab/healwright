@@ -1,4 +1,7 @@
 import type { Execution, HealProposal, TestCase } from '../model/actions.js';
+import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
+import type { A11ySuiteSummary } from '../a11y/report.js';
+import type { A11yStandard } from '../a11y/standards.js';
 
 /**
  * Result model for a headless (CI) run of saved tests.
@@ -45,6 +48,8 @@ export interface TestRunResult {
   healProposals: HealProposal[];
   /** Set when --update-tests wrote fixes back to the test file. */
   updatedFile?: string;
+  /** WCAG results of the deciding attempt, when --a11y was on. */
+  accessibility?: A11yReport;
 }
 
 export interface RunReport {
@@ -61,8 +66,11 @@ export interface RunReport {
     retries: number;
     aiHealing: 'off' | 'suggest' | 'auto';
     failOnFlaky: boolean;
+    accessibility?: { mode: A11yMode; standard: A11yStandard; failOn?: A11yImpact; ignoreRules?: string[] };
   };
   totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
+  /** Suite-wide accessibility roll-up (rules across all tests), when --a11y was on. */
+  accessibility?: A11ySuiteSummary;
   tests: TestRunResult[];
 }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { insightsApi, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
 import { Btn } from './panels';
+import { A11yCard } from './a11y-dashboard';
 
 /**
  * Flaky-test and AI-fix dashboard for one workspace: pass-rate trend, flaky
@@ -127,6 +128,8 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                 <StepTable rows={data.slowestSteps} kind="slow" onOpen={onOpenTest} />
               </Card>
             </div>
+
+            {data.accessibility && <A11yCard data={data.accessibility} onOpenTest={onOpenTest} />}
 
             <Card title="Self-heal timeline" subtitle={`Locator fixes found during runs and what reviewers decided. Each accepted fix counts as ${s.minutesPerHeal} minutes saved.`}>
               <HealTimeline heals={data.heals} onOpen={onOpenTest} />
