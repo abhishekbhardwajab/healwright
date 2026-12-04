@@ -80,7 +80,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
           <>
             <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="kpis">
               <Tile label="Pass rate" value={pct(s.passRate, 1)} sub={s.passRateDelta === null ? `${s.passed + s.flaky} of ${s.runs} runs` : <Delta v={s.passRateDelta} />} testId="kpi-pass-rate" />
-              <Tile label="Runs" value={String(s.runs)} sub={`${s.studioRuns} studio · ${s.ciRuns} CI · ${s.testsRun} tests`} testId="kpi-runs" />
+              <Tile label="Runs" value={String(s.runs)} sub={<>{`${s.studioRuns} studio · ${s.ciRuns} CI · ${s.testsRun} tests`}{s.visual?.checks ? <span data-testid="kpi-visual" className="block">{`${s.visual.checks} visual checks · ${s.visual.changed} changed${s.visual.passedAsNoise ? ` · ${s.visual.passedAsNoise} noise` : ''}`}</span> : null}</>} testId="kpi-runs" />
               <Tile label="Flaky tests" value={String(s.flakyTests)} sub={`${s.flaky} run(s) passed on retry`} testId="kpi-flaky" />
               <Tile label="Self-heals" value={String(s.heals.total)} sub={`${s.heals.accepted} accepted (${s.heals.auto} auto) · ${s.heals.rejected} rejected · ${s.heals.pending} to review`} testId="kpi-heals" />
               <Tile label="Time saved" value={hours(s.minutesSaved)} testId="kpi-saved"

@@ -28,6 +28,7 @@ Each integration picks its events:
 | AI fixes to review (`heal.review`) | A run produced AI or fallback locator fixes that are waiting for review. |
 | AI fixes applied automatically (`heal.applied`) | Fixes were saved without review (studio *auto* mode, or CI `--update-tests`). |
 | CI run summary (`ci.summary`) | One message per uploaded `results.json`, with totals. |
+| Visual changes (`visual.changed`) | Visual snapshot steps whose screenshot no longer matches the approved baseline, with the share of pixels and the AI verdict (Slack, Teams, webhooks). |
 
 Alerts are grouped: one CI upload with ten failures is one Slack message
 listing them, not ten (Jira files one issue per test, at most 20 per upload).
