@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { RecorderSession, type InputEvent, type RecorderMode } from '../recorder/RecorderSession.js';
 import { SecretVault } from '../recorder/secrets.js';
-import { ReplayEngine } from '../replay/ReplayEngine.js';
+import { createEngine, type Engine } from '../replay/engines.js';
+import { allowedAppsFromEnv, driverUrl } from '../desktop/app.js';
+import { generateDesktopTest } from '../desktop/codegen.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
 import { JsonFileStore } from '../store/Store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
@@ -40,6 +42,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
 
 export interface ServerConfig {
+  /** Windows desktop runs: apps the server may launch (default WINDOWS_APPS; empty = off) and the driver URL (default WINDOWS_DRIVER_URL). */
+  windows?: { allowedApps?: string[]; driverUrl?: string };
   port: number;
   dataDir: string;
   /** Interface to bind. Defaults to loopback (127.0.0.1); set to 0.0.0.0 to expose on the network. */
@@ -136,9 +140,11 @@ export async function startServer(cfg: ServerConfig) {
   const sessions = new Map<string, RecorderSession>();
   /** Which workspace each recording session belongs to, and who started it. */
   const sessionMeta = new Map<string, { workspaceId: string; userId: string }>();
-  const runs = new Map<string, ReplayEngine>();
+  const runs = new Map<string, Engine>();
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
+  const windowsApps = cfg.windows?.allowedApps ?? allowedAppsFromEnv();
+  const windowsDriverUrl = cfg.windows?.driverUrl ?? driverUrl();
   // Integration secrets are always sealed, even when db.json itself is not encrypted.
   const secretKeys = keys ?? new LocalKeyProvider(cfg.dataDir);
   const ic = cfg.integrations === false ? undefined : cfg.integrations ?? {};
@@ -410,6 +416,7 @@ export async function startServer(cfg: ServerConfig) {
     const t = store.saveTest({
       id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
       viewport: body.viewport ?? { width: 1280, height: 800 }, variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
+      ...(body.platform ? { platform: body.platform } : {}), ...(body.app ? { app: body.app } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
     access.log(p, { workspaceId: wsId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -488,9 +495,9 @@ export async function startServer(cfg: ServerConfig) {
       return res.json(t);
     }
     res.setHeader('Content-Disposition', `attachment; filename="${slug}.spec.ts"`);
-    res.type('text/plain').send(generatePlaywrightTest(t));
+    res.type('text/plain').send(t.platform === 'windows' ? generateDesktopTest(t) : generatePlaywrightTest(t));
   });
-  app.post('/api/codegen', wrap((req) => ({ code: generatePlaywrightTest(req.body.test, req.body.options) })));
+  app.post('/api/codegen', wrap((req) => ({ code: req.body.test?.platform === 'windows' ? generateDesktopTest(req.body.test, req.body.options) : generatePlaywrightTest(req.body.test, req.body.options) })));
 
   // --- executions ---------------------------------------------------------------------
   app.post('/api/tests/:id/run', wrap(async (req) => {
@@ -505,7 +512,12 @@ export async function startServer(cfg: ServerConfig) {
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
-    const engine = new ReplayEngine(t, options, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir] });
+    const engine = createEngine(t, options, {
+      artifactsDir, vault, livePages: t.platform === 'windows' ? undefined : live?.pages, ai, fileRoots: [uploadsDir],
+      // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
+      desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
+    });
+    if (t.platform === 'windows' && !windowsApps.length) throw new Error('Windows desktop runs are off on this server. Set WINDOWS_APPS to the apps it may launch (see docs/WINDOWS.md).');
     engine.execution.workspaceId = t.projectId;
     engine.execution.startedBy = p.user.id;
     runs.set(engine.execution.id, engine);
