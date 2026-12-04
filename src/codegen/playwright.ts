@@ -69,9 +69,11 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     out();
   }
 
+  // Values saved by API steps become constants in the spec.
+  const extracted = new Set(actions.flatMap((a) => (a.type === 'api' ? (a.extract ?? []).map((x) => x.variable) : [])));
   const fillValue = (v: string) => {
-    if (!varNames.length || !/\$\{[\w.]+\}/.test(v)) return q(v);
-    const tpl = v.replace(/`/g, '\\`').replace(/\$\{([\w.]+)\}/g, (_m, n) => (varNames.includes(n) ? `\${testData.${safeKey(n)}}` : `\\\${${n}}`));
+    if ((!varNames.length && !extracted.size) || !/\$\{[\w.]+\}/.test(v)) return q(v);
+    const tpl = v.replace(/`/g, '\\`').replace(/\$\{([\w.]+)\}/g, (_m, n) => (extracted.has(n) ? `\${${safeIdent(n)}}` : varNames.includes(n) ? `\${testData.${safeKey(n)}}` : `\\\${${n}}`));
     return '`' + tpl + '`';
   };
 
@@ -151,9 +153,88 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     case 'assert': return assertionCode(a.assertion, p, a.target ? loc(p, a.target) : undefined);
     case 'switchTab': return `await ${p}.bringToFront();`;
     case 'closeTab': return `await ${p}.close();`;
+    case 'api': return apiCode(a, p, fillValue);
   }
   return `// unsupported step ${(a as Action).type}`;
 }
+
+/**
+ * An API step as Playwright code: request through the page's context (shared
+ * cookies), then expect() per check. Secrets become process.env reads and
+ * extracted values become constants that later steps can use.
+ */
+function apiCode(a: Extract<Action, { type: 'api' }>, p: string, fillValue: (v: string) => string): string {
+  const n = a.id.replace(/\W/g, '').slice(-6);
+  const res = `res${n}`;
+  // ${secret.NAME} -> process.env.NAME; ${var} handled like fill values (testData or extracted constants)
+  const str = (v: string) => {
+    const withSecrets = v.replace(/\$\{secret\.(\w+)\}/g, (_m, name) => `\u0000${name}\u0000`);
+    let out = fillValue(withSecrets);
+    if (!out.includes('\u0000')) return out;
+    if (out.startsWith("'")) out = '`' + out.slice(1, -1).replace(/\\'/g, "'").replace(/`/g, '\\`') + '`';
+    return out.replace(/\u0000(\w+)\u0000/g, (_m, name) => `\${process.env.${name} ?? ''}`);
+  };
+  const r = a.request;
+  const opts: string[] = [`method: ${q(r.method)}`];
+  const headers = Object.entries(r.headers ?? {}).filter(([k]) => k.trim());
+  const jsonBody = !!r.body && !['GET', 'HEAD'].includes(r.method) && (r.bodyType === 'json' || (!r.bodyType && /^\s*[[{]/.test(r.body)));
+  if (jsonBody && !headers.some(([k]) => k.toLowerCase() === 'content-type')) headers.push(['content-type', 'application/json']);
+  if (headers.length) opts.push(`headers: { ${headers.map(([k, v]) => `${q(k)}: ${str(v)}`).join(', ')} }`);
+  if (r.body && !['GET', 'HEAD'].includes(r.method)) {
+    const isForm = r.bodyType === 'form';
+    opts.push(isForm ? `form: Object.fromEntries(new URLSearchParams(${str(r.body)}))` : `data: ${str(r.body)}`);
+  }
+  const lines = [`const ${res} = await ${p}.request.fetch(${str(r.url)}, { ${opts.join(', ')} });`];
+  const needsJson = a.asserts.some((c) => c.kind === 'json') || (a.extract ?? []).some((x) => x.from === 'json');
+  if (needsJson) lines.push(`const ${res}Json = await ${res}.json();`);
+  const needsBody = a.asserts.some((c) => c.kind === 'body') || (a.extract ?? []).some((x) => x.from === 'body');
+  if (needsBody) lines.push(`const ${res}Body = await ${res}.text();`);
+  const subject = (c: { kind: string; path?: string }) => {
+    switch (c.kind) {
+      case 'status': return `${res}.status()`;
+      case 'header': return `${res}.headers()[${q((c.path ?? '').toLowerCase())}]`;
+      case 'body': return `${res}Body`;
+      case 'json': return `${res}Json${jsPath(c.path)}`;
+      default: return null;
+    }
+  };
+  const lit = (v?: string) => { try { return JSON.stringify(JSON.parse(v ?? '')); } catch { return q(v ?? ''); } };
+  for (const c of a.asserts) {
+    const s = subject(c);
+    if (!s) { lines.push(`// response time check (${c.op} ${c.expected} ms) is not exported`); continue; }
+    switch (c.op) {
+      case 'equals': lines.push(`expect(${s}).toEqual(${lit(c.expected)});`); break;
+      case 'notEquals': lines.push(`expect(${s}).not.toEqual(${lit(c.expected)});`); break;
+      case 'contains': lines.push(`expect(${s}).toContain(${lit(c.expected)});`); break;
+      case 'notContains': lines.push(`expect(${s}).not.toContain(${lit(c.expected)});`); break;
+      case 'matches': lines.push(`expect(String(${s})).toMatch(${re(c.expected ?? '')});`); break;
+      case 'exists': lines.push(`expect(${s}).toBeDefined();`); break;
+      case 'notExists': lines.push(`expect(${s}).toBeUndefined();`); break;
+      case 'lessThan': lines.push(`expect(Number(${s})).toBeLessThan(${Number(c.expected)});`); break;
+      case 'greaterThan': lines.push(`expect(Number(${s})).toBeGreaterThan(${Number(c.expected)});`); break;
+      case 'length': lines.push(`expect(${s}).toHaveLength(${Number(c.expected)});`); break;
+    }
+  }
+  if (!a.asserts.length) lines.push(`expect(${res}.status()).toBeLessThan(400);`);
+  for (const x of a.extract ?? []) {
+    const s = x.from === 'status' ? `${res}.status()` : subject({ kind: x.from, path: x.path });
+    lines.push(`const ${safeIdent(x.variable)} = String(${s});`);
+  }
+  return lines.join('\n  ');
+}
+
+/** "data.items[0].id" -> "?.data?.items?.[0]?.id" */
+function jsPath(path?: string): string {
+  const p = (path ?? '').trim().replace(/^\$\.?/, '');
+  if (!p) return '';
+  const out: string[] = [];
+  const rx = /\[(\d+)\]|\[\s*['"]([^'"]*)['"]\s*\]|([^.[\]]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = rx.exec(p))) out.push(m[1] !== undefined ? `?.[${m[1]}]` : m[2] !== undefined ? `?.[${q(m[2])}]` : /^[A-Za-z_$][\w$]*$/.test(m[3]) ? `?.${m[3]}` : `?.[${q(m[3])}]`);
+  return out.join('');
+}
+
+const safeIdent = (v: string) => v.replace(/\W/g, '_');
 
 export function assertionCode(as: Assertion, p: string, l?: string): string {
   const not = as.negate ? '.not' : '';

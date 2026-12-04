@@ -48,6 +48,8 @@ Step types and their extra fields:
   scroll {x, y, target?} · dragTo {target, destination} · wait {wait: timeout|loadState|url|elementVisible|elementHidden, ms?, loadState?, urlPattern?, target?}
   assert {assertion: {kind, expected?, attribute?, regex?, negate?}, target?}
     kinds: visible hidden containsText hasText value enabled disabled checked attribute count (need target); url title (no target).
+  api {request: {method, url, headers?, body?, bodyType?: json|form|text}, asserts: [{kind: status|header|json|body|time, path?, op: equals|notEquals|contains|notContains|matches|exists|notExists|lessThan|greaterThan|length, expected?}], extract?: [{variable, from: json|header|status|body, path?}]}
+    An HTTP call in the page's cookie session. json paths look like data.items[0].id. Extracted values are usable as \${name} in later steps. Never write secret values: use \${secret.NAME} (read from the environment).
 
 Rules:
 - Make the smallest set of operations that does what the user asked. Do not reorganise or "improve" steps they did not mention.

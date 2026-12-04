@@ -88,7 +88,8 @@ export type ActionType =
   | 'wait'
   | 'assert'
   | 'switchTab'
-  | 'closeTab';
+  | 'closeTab'
+  | 'api';
 
 export type AssertionKind =
   | 'visible'
@@ -215,6 +216,55 @@ export interface WaitAction extends ActionBase {
 export interface AssertAction extends ActionBase { type: 'assert'; assertion: Assertion }
 export interface TabAction extends ActionBase { type: 'switchTab' | 'closeTab' }
 
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
+
+/**
+ * A check on an API response.
+ * - status: the HTTP status (expected "200", or with op "matches" e.g. "^2\\d\\d$")
+ * - header: a response header (`name`)
+ * - json: a value at `path` in the JSON body, e.g. "data.items[0].id" ("$" or "" = the whole body)
+ * - body: the raw body text
+ * - time: response time in ms (ops lessThan / greaterThan)
+ */
+export interface ApiAssertion {
+  kind: 'status' | 'header' | 'json' | 'body' | 'time';
+  /** Header name or JSON path. */
+  path?: string;
+  op: 'equals' | 'notEquals' | 'contains' | 'notContains' | 'matches' | 'exists' | 'notExists' | 'lessThan' | 'greaterThan' | 'length';
+  /** Compared as text, or as JSON when it parses (so 3 equals the number 3 and true the boolean). */
+  expected?: string;
+}
+
+/** Saves part of a response as a run variable, usable as ${name} in later steps. */
+export interface ApiExtract {
+  variable: string;
+  from: 'json' | 'header' | 'status' | 'body';
+  path?: string;
+}
+
+/**
+ * An HTTP request inside a test, with checks on the response. It runs in the
+ * test's browser context, so it shares cookies with the page (a step can call
+ * the app's API as the signed-in user). URL, headers and body take ${variables};
+ * ${secret.NAME} reads a secret from the environment (or the studio's vault)
+ * and is masked everywhere.
+ */
+export interface ApiAction extends ActionBase {
+  type: 'api';
+  request: {
+    method: HttpMethod;
+    url: string;
+    headers?: Record<string, string>;
+    body?: string;
+    /** json (default when the body parses as JSON), form (name=value&...), or text. */
+    bodyType?: 'json' | 'form' | 'text';
+    /** Send the page's cookies (default true). */
+    withCookies?: boolean;
+  };
+  asserts: ApiAssertion[];
+  extract?: ApiExtract[];
+}
+
 export type Action =
   | NavigateAction
   | HistoryAction
@@ -229,7 +279,8 @@ export type Action =
   | DragAction
   | WaitAction
   | AssertAction
-  | TabAction;
+  | TabAction
+  | ApiAction;
 
 export interface TestCase {
   id: string;
@@ -265,6 +316,26 @@ export interface StepResult {
   logs?: string[];
   /** Set when the element was found by the AI healer. */
   ai?: { model: string; confidence: number; reasoning: string };
+  /** API steps: what was sent and what came back (secrets masked, body clipped). */
+  api?: ApiResult;
+}
+
+export interface ApiResult {
+  method: string;
+  /** Final URL with variables filled in (secrets masked). */
+  url: string;
+  status?: number;
+  statusText?: string;
+  durationMs?: number;
+  /** Response headers (lower-case names; set-cookie and authorization left out). */
+  headers?: Record<string, string>;
+  /** First 4 KB of the response body. */
+  body?: string;
+  bodyTruncated?: boolean;
+  contentType?: string;
+  checks: Array<{ label: string; ok: boolean; actual?: string }>;
+  /** Variables saved for later steps (values masked when they hold a secret). */
+  extracted?: Record<string, string>;
 }
 
 /**
@@ -361,6 +432,7 @@ export function describeAction(a: Action): string {
     case 'assert': return `Assert ${a.assertion.negate ? 'not ' : ''}${a.assertion.kind}${a.assertion.expected !== undefined ? ` "${a.assertion.expected}"` : ''}${t ? ` on ${t}` : ''}`;
     case 'switchTab': return `Switch to tab ${a.pageAlias}`;
     case 'closeTab': return `Close tab ${a.pageAlias}`;
+    case 'api': return `${a.request.method} ${shortUrl(a.request.url)}${a.asserts.length ? ` and check ${a.asserts.length === 1 ? apiAssertLabel(a.asserts[0]) : `${a.asserts.length} things`}` : ''}`;
   }
 }
 
@@ -368,6 +440,18 @@ export function describeTarget(t: ElementTarget): string {
   const name = t.accessibleName || t.text || t.attributes?.placeholder || t.attributes?.name || '';
   const role = t.role || t.tagName.toLowerCase();
   return name ? `${role} "${truncate(name, 40)}"` : role;
+}
+
+function shortUrl(u: string) {
+  // Plain text, not URL parsing: ${variables} in the path must stay readable.
+  return truncate(u.replace(/^https?:\/\/[^/]+/i, '') || '/', 60);
+}
+
+/** "status equals 200", "json data.id exists". */
+export function apiAssertLabel(c: ApiAssertion): string {
+  const what = c.kind === 'status' ? 'status' : c.kind === 'time' ? 'response time' : c.kind === 'body' ? 'body' : `${c.kind} ${c.path || '$'}`;
+  const op = { equals: 'is', notEquals: 'is not', contains: 'contains', notContains: 'does not contain', matches: 'matches', exists: 'exists', notExists: 'does not exist', lessThan: '<', greaterThan: '>', length: 'has length' }[c.op];
+  return `${what} ${op}${c.op === 'exists' || c.op === 'notExists' ? '' : ` ${c.expected ?? ''}`}${c.kind === 'time' ? ' ms' : ''}`;
 }
 
 function truncate(s: string, n: number) {

@@ -360,6 +360,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 />
                 {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2">
                   <Btn onClick={() => setPageAssert(true)}>+ Assert URL / title</Btn>
+                  <Btn data-testid="add-api" title="Call an HTTP API (with the page's cookies) and check the response" onClick={() => {
+                    const base = (() => { try { return new URL(draft.actions.at(-1)?.metadata.url || url).origin; } catch { return 'https://example.com'; } })();
+                    updateActions([...draft.actions, { id: newStepId(), type: 'api', request: { method: 'GET', url: `${base}/api/` }, asserts: [{ kind: 'status', op: 'equals', expected: '200' }], timestamp: Date.now(), pageAlias: 'page', metadata: { url: draft.actions.at(-1)?.metadata.url ?? url } } as Action]);
+                    setEditing(draft.actions.length);
+                  }}>+ API request</Btn>
                   <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action])}>+ Wait for network idle</Btn>
                   <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action])}>+ Navigate</Btn>
                 </div>}
