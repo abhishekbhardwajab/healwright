@@ -4,10 +4,12 @@ import { api, connectWs, teamApi, type ActivityEvent, type Comment, type EditPro
 import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
+import { parseCsv, rowLabel } from '@data/csv';
+import { GENERATORS } from '@data/generators';
 import { IntegrationsModal } from './integrations';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables' | 'dataRows'> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -160,8 +162,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const saveDraft = async (): Promise<string> => {
     if (!canEdit) throw new Error('You have view-only access to this workspace');
     if (sessionId) { const t = await api.saveSession(sessionId, draft.name, draft.id); setDraft({ ...t }); await refreshTests(); return t.id; }
-    if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables }); await refreshTests(); return draft.id; }
-    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, workspaceId: current?.id });
+    if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables, dataRows: draft.dataRows ?? [] }); await refreshTests(); return draft.id; }
+    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, dataRows: draft.dataRows, workspaceId: current?.id });
     setDraft({ ...t }); await refreshTests(); return t.id;
   };
 
@@ -294,7 +296,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
       {view === 'dashboard' && current && (
         <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => setView('studio')}
-          onOpenTest={(id) => { setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
+          onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
       )}
       <div className={view === 'dashboard' && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
         {/* browser preview */}
@@ -364,11 +366,12 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action])}>+ Navigate</Btn>
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
-                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} />
+                <DataRowsEditor value={draft.dataRows ?? []} readOnly={!canEdit} onError={setError} onChange={(dataRows) => { setDraft({ ...draft, dataRows }); if (draft.id) void api.updateTest(draft.id, { dataRows }); }} />
+                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} rows={draft.dataRows ?? []} />
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
-            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} />}
+            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} onRerunSameData={canEdit && exec?.data ? () => run({ seed: exec.data!.seed, dataRow: exec.data!.row }) : undefined} />}
             {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
             {panel === 'activity' && <ActivityPanel events={activity} scope={activityScope} onScope={setActivityScope} hasTest={!!draft.id} />}
             {panel === 'ai' && <AiPanel enabled={aiStatus.enabled} model={aiStatus.model} busy={aiBusy} proposal={proposal} onAsk={askAi} onAccept={acceptAi} onReject={rejectAi} />}
@@ -460,12 +463,47 @@ function VariablesEditor({ value, onChange }: { value: Record<string, string>; o
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Test data variables ({Object.keys(value).length})</summary>
       <p className="text-[11px] text-slate-500 my-1">One <code>name=value</code> per line. Use <code>{'${name}'}</code> inside typed values. Exported code reads <code>process.env.NAME</code> first.</p>
+      <GeneratorHelp />
       <textarea className="inp font-mono text-xs h-20" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => onChange(Object.fromEntries(text.split('\n').map((l) => l.split('=')).filter((p) => p[0]?.trim()).map(([k, ...v]) => [k.trim(), v.join('=')])))} />
     </details>
   );
 }
 
-function RunOptions({ value, onChange, liveAvailable }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean }) {
+/** Fresh values on every run, so tests do not clash with data an earlier run created. */
+function GeneratorHelp() {
+  return (
+    <details className="text-[11px] text-slate-600 mb-1" data-testid="generator-help">
+      <summary className="cursor-pointer">Generated data: <code>{'${fake.email}'}</code>, <code>{'${unique}'}</code>, <code>{'${date:+3d}'}</code>…</summary>
+      <p className="text-slate-500 my-1">Type these into any value or expected text. Each run gets new values; the same expression gives the same value within a run, so a later check can match what was typed. Add <code>#name</code> for a second one: <code>{'${fake.email#manager}'}</code>.</p>
+      <table className="w-full"><tbody>
+        {GENERATORS.map((g) => <tr key={g.name}><td className="pr-2 font-mono whitespace-nowrap align-top">{g.example}</td><td className="text-slate-500">{g.description}</td></tr>)}
+      </tbody></table>
+    </details>
+  );
+}
+
+/** Data-driven runs: paste a CSV (header = column names); each row is one run with its columns as ${variables}. */
+function DataRowsEditor({ value, onChange, readOnly, onError }: { value: Array<Record<string, string>>; onChange: (v: Array<Record<string, string>>) => void; readOnly: boolean; onError: (e: string) => void }) {
+  const toCsv = (rows: Array<Record<string, string>>) => {
+    const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+    const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    return rows.length ? [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c] ?? '')).join(','))].join('\n') : '';
+  };
+  const [text, setText] = useState(toCsv(value));
+  useEffect(() => { setText(toCsv(value)); }, [JSON.stringify(value)]);
+  const cols = [...new Set(value.flatMap((r) => Object.keys(r)))];
+  return (
+    <details className="px-3 py-2 border-t border-slate-100" data-testid="data-rows">
+      <summary className="text-xs text-slate-600 cursor-pointer">Data rows ({value.length ? `${value.length} run${value.length > 1 ? 's' : ''}` : 'off'})</summary>
+      <p className="text-[11px] text-slate-500 my-1">Run this test once per row. First line: column names; use them as <code>{'${column}'}</code>. CI runs every row; in the studio, pick one in the run options below.</p>
+      <textarea data-testid="data-rows-csv" readOnly={readOnly} className="inp font-mono text-xs h-24" placeholder={'role,email\nadmin,admin@example.com\nviewer,${fake.email}'} value={text} onChange={(e) => setText(e.target.value)}
+        onBlur={() => { if (readOnly) return; try { onChange(text.trim() ? parseCsv(text) : []); } catch (e) { onError((e as Error).message); } }} />
+      {value.length > 0 && <div className="text-[11px] text-slate-500">Columns: {cols.map((c) => <code key={c} className="mr-1">{'${' + c + '}'}</code>)}</div>}
+    </details>
+  );
+}
+
+function RunOptions({ value, onChange, liveAvailable, rows }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; rows: Array<Record<string, string>> }) {
   return (
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
@@ -475,6 +513,7 @@ function RunOptions({ value, onChange, liveAvailable }: { value: ExecutionOption
         <Field label="Screenshots"><select className="inp" value={value.screenshots} onChange={(e) => onChange({ ...value, screenshots: e.target.value as ExecutionOptions['screenshots'] })}><option>every-step</option><option>on-failure</option><option>off</option></select></Field>
         <Field label="Sync after navigation"><select className="inp" value={value.settle ?? 'domcontentloaded'} onChange={(e) => onChange({ ...value, settle: e.target.value as ExecutionOptions['settle'] })}><option>none</option><option>domcontentloaded</option><option>load</option><option>networkidle</option></select></Field>
         <Field label="AI self-healing"><select data-testid="ai-healing" className="inp" value={value.aiHealing ?? 'suggest'} onChange={(e) => onChange({ ...value, aiHealing: e.target.value as ExecutionOptions['aiHealing'] })}><option value="suggest">suggest fixes for review</option><option value="auto">apply fixes automatically</option><option value="off">off</option></select></Field>
+        {rows.length > 0 && <Field label="Data row"><select data-testid="run-data-row" className="inp" value={value.dataRow ?? 0} onChange={(e) => onChange({ ...value, dataRow: Number(e.target.value) })}>{rows.map((r, i) => <option key={i} value={i}>{rowLabel(r, i)}</option>)}</select></Field>}
         <Field label="Pause between steps (ms)"><input data-testid="step-delay" className="inp" type="number" min={0} step={100} value={value.stepDelayMs ?? 0} onChange={(e) => onChange({ ...value, stepDelayMs: Math.max(0, Number(e.target.value)) })} /></Field>
         <label className={`flex items-center gap-1 text-xs ${liveAvailable ? '' : 'text-slate-400'}`} title={liveAvailable ? 'Watch the replay in a real browser window' : 'Needs a display'}>
           <input data-testid="run-live" type="checkbox" disabled={!liveAvailable} checked={value.headless === false && liveAvailable} onChange={(e) => onChange({ ...value, headless: e.target.checked ? false : undefined })} /> Run in a live browser window

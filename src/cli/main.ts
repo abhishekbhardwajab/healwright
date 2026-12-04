@@ -6,7 +6,9 @@ import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
 import type { AiModel } from '../ai/types.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
-import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { detectCi, exitCodeFor, expandDataRows, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { loadRowsFile, type DataRow } from '../data/rows.js';
+import { newSeed } from '../data/generators.js';
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import type { RunReport } from '../ci/types.js';
@@ -43,6 +45,10 @@ Running:
   --step-timeout <sec>     Wait limit per step (default 10)
   --screenshots <mode>     on-failure (default) | every-step | off
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
+  --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
+                           variables); replaces the tests' own data rows
+  --seed <seed>            Seed for generated data (\${fake.email}, \${unique}…). Each run prints its seed;
+                           pass it back to reproduce the exact same values (default: HEALWRIGHT_SEED or random)
   --ai-healing <mode>      off (default) | suggest | auto. Needs ANTHROPIC_API_KEY.
                            suggest: heal the run and report the fix. auto: also write fixes that pass the
                            safety gate back to the test files (with --update-tests).
@@ -133,6 +139,8 @@ async function run(args: string[], io: Io): Promise<number> {
       'step-timeout': { type: 'string' },
       screenshots: { type: 'string' },
       var: { type: 'string', multiple: true },
+      'data-rows': { type: 'string' },
+      seed: { type: 'string' },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -161,13 +169,23 @@ async function run(args: string[], io: Io): Promise<number> {
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
   const stepTimeoutMs = int(values['step-timeout'], 'step-timeout', 1, 10) * 1000;
 
+  let dataRows: DataRow[] | undefined;
+  if (values['data-rows']) {
+    try { dataRows = loadRowsFile(path.resolve(io.cwd, values['data-rows'])); }
+    catch (e) { throw new ConfigError(`Cannot read --data-rows ${values['data-rows']}: ${(e as Error).message}`); }
+    if (!dataRows.length) throw new ConfigError(`--data-rows ${values['data-rows']} has no rows`);
+  }
+  const seed = values.seed ?? env.HEALWRIGHT_SEED ?? newSeed();
+  if (!/^[\w.-]{1,64}$/.test(seed)) throw new ConfigError('--seed must be 1-64 letters, digits, _ . or -');
+
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
   const tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
 
   if (values.list) {
-    for (const t of tests) io.out(`${t.test.projectId}\t${t.test.id}\t${t.test.name}\t${t.source}`);
-    io.out(`${tests.length} test(s)`);
+    const runs = expandDataRows(tests, dataRows);
+    for (const t of tests) io.out(`${t.test.projectId}\t${t.test.id}\t${t.test.name}\t${t.source}${runs.filter((r) => r.test.id === t.test.id).length > 1 ? `\t${runs.filter((r) => r.test.id === t.test.id).length} data rows` : ''}`);
+    io.out(`${tests.length} test(s)${runs.length !== tests.length ? `, ${runs.length} run(s) with data rows` : ''}`);
     return EXIT.OK;
   }
   if (!tests.length) {
@@ -187,10 +205,11 @@ async function run(args: string[], io: Io): Promise<number> {
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
-  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
+  const runCount = expandDataRows(tests, dataRows).length;
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
+    artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
@@ -199,6 +218,7 @@ async function run(args: string[], io: Io): Promise<number> {
   publishToGitHub(report, files, env, io.out);
   const T = report.totals;
   io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
+  if (T.failed || T.flaky) io.out(`Generated test data used seed ${seed}: re-run with --seed ${seed} to get the same values.`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
   const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;
   if (uploadTo) await sendReport(report, uploadTo, values.workspace ?? env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? env.STUDIO_TOKEN, io);

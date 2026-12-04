@@ -12,6 +12,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 |---|---|---|---|
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
+| 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
@@ -32,6 +33,10 @@ Press **● Record** and use the site in the live view (or tick *Live window* fo
 When every recorded locator for a step fails, Claude looks at the page and picks the element the step meant. The studio rebuilds locators for it, checks they match exactly that element, and carries on. Each fix shows the old and new locator, the confidence and the reasoning, with **Accept** / **Reject**. In the **✨ AI** tab, describe a change ("drop the Remember me step, check the heading says Welcome") and review the code diff before anything is saved. Optional: needs an Anthropic API key (Step 6 below).
 
 ![Reviewing an AI locator fix](docs/screenshots/ai-heal-review.png)
+
+### Test data
+
+Type `${fake.email}`, `${unique}`, `${date:+3d}` or `${random.int:1:100}` into any value, and each run gets fresh data, so tests stop failing with "already registered". Values stay the same within a run (fill `${fake.email}`, then check the page says `Welcome ${fake.email}`) and every run records a seed to replay the exact same values. Paste a CSV under **Data rows** to run one test once per row (admin, editor, viewer), in the studio, in CI (`--data-rows users.csv`) and in exported Playwright code. See **[docs/TEST_DATA.md](docs/TEST_DATA.md)**.
 
 ### Run in CI
 
@@ -102,6 +107,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 |---|---|
 | [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
+| [docs/TEST_DATA.md](docs/TEST_DATA.md) | Generated values, seeds, data-driven runs |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |

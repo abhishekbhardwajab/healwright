@@ -248,7 +248,7 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 }
 
 // ------------------------------------------------------------------------------------
-export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void }) {
+export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onRerunSameData }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onRerunSameData?: () => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
   const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
@@ -267,6 +267,15 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }
           <pre className="text-xs text-red-700 whitespace-pre-wrap">{failed.error}</pre>
           {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded max-h-64" />}
         </div>
+      )}
+      {execution.data && (execution.data.rowLabel || Object.keys(execution.data.generated).length > 0) && (
+        <details className="border border-slate-200 rounded p-2" data-testid="run-data" open={execution.status === 'failed'}>
+          <summary className="cursor-pointer text-xs text-slate-600">Test data{execution.data.rowLabel ? `: ${execution.data.rowLabel}` : ''} · seed <code data-testid="run-seed">{execution.data.seed}</code></summary>
+          <table className="text-xs mt-1"><tbody>
+            {Object.entries(execution.data.generated).map(([k, v]) => <tr key={k}><td className="pr-2 font-mono text-slate-500">{'${' + k + '}'}</td><td className="font-mono break-all">{v}</td></tr>)}
+          </tbody></table>
+          {onRerunSameData && execution.status !== 'running' && <div className="mt-1"><Btn data-testid="rerun-same-data" onClick={onRerunSameData}>Re-run with the same data</Btn></div>}
+        </details>
       )}
       {!!execution.healProposals?.length && <HealProposals execution={execution} actions={actions} onDecide={onHeal} onAcceptAll={onAcceptAll} />}
       <table className="w-full text-xs">

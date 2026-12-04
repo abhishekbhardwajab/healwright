@@ -45,6 +45,8 @@ export interface TestRunResult {
   healProposals: HealProposal[];
   /** Set when --update-tests wrote fixes back to the test file. */
   updatedFile?: string;
+  /** Data-driven runs: the row this result is for. testId is then `${id}#${row + 1}`. */
+  dataRow?: { index: number; label: string };
 }
 
 export interface RunReport {
@@ -61,6 +63,8 @@ export interface RunReport {
     retries: number;
     aiHealing: 'off' | 'suggest' | 'auto';
     failOnFlaky: boolean;
+    /** Seed for generated test data; re-run with --seed to get the same values. */
+    seed?: string;
   };
   totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
   tests: TestRunResult[];
@@ -72,4 +76,6 @@ export interface LoadedTest {
   source: string;
   /** Set for single-test JSON files, so healed locators can be written back. */
   file?: string;
+  /** Data-driven runs: which of test.dataRows this entry runs (set by expandDataRows). */
+  dataRow?: number;
 }

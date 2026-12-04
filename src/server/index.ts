@@ -1,3 +1,4 @@
+import { normalizeRows } from '../data/csv.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
@@ -410,6 +411,7 @@ export async function startServer(cfg: ServerConfig) {
     const t = store.saveTest({
       id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
       viewport: body.viewport ?? { width: 1280, height: 800 }, variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
+      ...(body.dataRows?.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
     access.log(p, { workspaceId: wsId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -421,6 +423,7 @@ export async function startServer(cfg: ServerConfig) {
     const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
     // Optional optimistic locking: a client that sends the version it edited gets 409 instead of overwriting a teammate's change.
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
+    if (body.dataRows !== undefined) body.dataRows = body.dataRows === null || !body.dataRows.length ? undefined : normalizeRows(body.dataRows);
     const saved = store.saveTest({ ...t, ...body, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id });
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
@@ -501,6 +504,8 @@ export async function startServer(cfg: ServerConfig) {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
     const { options = {}, liveSessionId } = req.body as { options?: ExecutionOptions; liveSessionId?: string };
+    if (options.seed !== undefined && (typeof options.seed !== 'string' || !/^[\w./#-]{0,128}$/.test(options.seed))) throw new Error('seed must be letters, digits, _ . / # or -');
+    if (options.dataRow !== undefined && (!Number.isInteger(options.dataRow) || options.dataRow < 0)) throw new Error('dataRow must be a row number from 0');
     const live = liveSessionId ? session(req, liveSessionId) : undefined;
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);

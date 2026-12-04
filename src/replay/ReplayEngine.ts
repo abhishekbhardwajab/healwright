@@ -15,6 +15,8 @@ import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
 import type { HealProposal } from '../model/actions.js';
+import { createDataContext, interpolate, type DataContext } from '../data/generators.js';
+import { rowLabel } from '../data/csv.js';
 
 export interface ReplayDeps {
   artifactsDir: string;
@@ -32,7 +34,7 @@ export interface ReplayDeps {
   fileRoots?: string[];
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'seed' | 'dataRow'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -56,9 +58,15 @@ export class ReplayEngine extends EventEmitter {
   private context?: BrowserContext;
   private pages = new Map<string, Page>();
   readonly execution: Execution;
+  /** Generated data for this run (${fake.email}, ${unique}…): fresh per run, stable within it. */
+  private data: DataContext;
+  private row?: Record<string, string>;
 
   constructor(private test: TestCase, private options: ExecutionOptions, private deps: ReplayDeps) {
     super();
+    this.data = createDataContext(options.seed || undefined);
+    const rowIndex = options.dataRow ?? 0;
+    this.row = test.dataRows?.length ? test.dataRows[rowIndex] : undefined;
     this.execution = {
       id: newId('exec'),
       testId: test.id,
@@ -68,6 +76,10 @@ export class ReplayEngine extends EventEmitter {
       steps: test.actions.map((a, i) => ({ actionId: a.id, index: i, status: 'pending' })),
       logs: [],
       healProposals: [],
+      data: {
+        seed: this.data.seed, generated: this.data.values,
+        ...(this.row ? { row: rowIndex, rowLabel: rowLabel(this.row, rowIndex) } : {}),
+      },
     };
   }
 
@@ -94,6 +106,13 @@ export class ReplayEngine extends EventEmitter {
     mkdirSync(dir, { recursive: true });
     ex.status = 'running';
     this.emitUpdate();
+    if (this.test.dataRows?.length && !this.row) {
+      ex.status = 'failed';
+      ex.finishedAt = Date.now();
+      this.log('error', `Data row ${(this.options.dataRow ?? 0) + 1} does not exist; the test has ${this.test.dataRows.length} row(s)`);
+      return ex;
+    }
+    if (this.row) this.log('info', `Using data ${ex.data!.rowLabel}`);
 
     const actions = this.test.actions;
     const indices = this.selectIndices();
@@ -295,8 +314,7 @@ export class ReplayEngine extends EventEmitter {
   }
 
   private value(v: string): string {
-    const vars = { ...this.test.variables, ...this.options.variables };
-    return v.replace(/\$\{([\w.]+)\}/g, (m, n) => (n in vars ? vars[n] : m));
+    return interpolate(v, { ...this.test.variables, ...this.row, ...this.options.variables }, this.data);
   }
 
   private async perform(a: Action, step: StepResult) {
@@ -314,7 +332,7 @@ export class ReplayEngine extends EventEmitter {
     const download = a.signals?.download ? page.waitForEvent('download', { timeout }) : null;
 
     switch (a.type) {
-      case 'navigate': assertNavigable(a.url); await page.goto(a.url, { timeout, waitUntil: 'domcontentloaded' }); break;
+      case 'navigate': { const url = this.value(a.url); assertNavigable(url); await page.goto(url, { timeout, waitUntil: 'domcontentloaded' }); break; }
       case 'goBack': await page.goBack({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'goForward': await page.goForward({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'reload': await page.reload({ timeout, waitUntil: 'domcontentloaded' }); break;
@@ -337,7 +355,7 @@ export class ReplayEngine extends EventEmitter {
         if (a.target) await (await L(a.target)).press(a.key, { timeout });
         else await page.keyboard.press(a.key);
         break;
-      case 'select': await (await L(a.target)).selectOption(a.values, { timeout }); break;
+      case 'select': await (await L(a.target)).selectOption(a.values.map((v) => this.value(v)), { timeout }); break;
       case 'check': await (await L(a.target)).check({ timeout }); break;
       case 'uncheck': await (await L(a.target)).uncheck({ timeout }); break;
       case 'setInputFiles': {
