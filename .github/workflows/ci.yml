@@ -94,3 +94,104 @@ jobs:
           code=$?
           echo "exit code: $code (TEST_PASSWORD is not set, so the sign-in test must fail)"
           test "$code" = "1"
+
+  windows:
+    # healwright itself on Windows: the studio, CLI and the whole test suite.
+    name: Windows - type check, build and tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install chromium
+      - run: npm run typecheck
+      - run: npm run build
+      # Windows has a desktop, so the live-browser tests run too.
+      - run: npm test
+        env:
+          CI: 'true'
+      - name: Upload test output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-output
+          path: test-results/
+          if-no-files-found: ignore
+
+  windows-desktop:
+    # Real Windows desktop testing: WinAppDriver drives Notepad, the UI Automation
+    # recorder records it, and the recording is replayed.
+    name: Windows desktop apps (WinAppDriver + Notepad)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install and start WinAppDriver
+        run: |
+          reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock" /t REG_DWORD /f /v "AllowDevelopmentWithoutDevLicense" /d "1"
+          $msi = Join-Path $env:RUNNER_TEMP 'winappdriver.msi'
+          Invoke-WebRequest 'https://github.com/microsoft/WinAppDriver/releases/download/v1.2.1/WindowsApplicationDriver_1.2.1.msi' -OutFile $msi
+          Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /quiet /norestart" -Wait
+          $exe = Join-Path ${env:ProgramFiles(x86)} 'Windows Application Driver\WinAppDriver.exe'
+          Start-Process -FilePath $exe -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'wad.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'wad.err')
+          for ($i = 0; $i -lt 30; $i++) {
+            node bin/healwright.mjs desktop doctor
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 1
+          }
+          exit 1
+
+      - name: Replay a Notepad test (one step self-heals)
+        run: |
+          node bin/healwright.mjs run examples/windows/notepad.json --report-dir hw-notepad --screenshots every-step
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $r = Get-Content hw-notepad/results.json -Raw | ConvertFrom-Json
+          "passed=$($r.totals.passed) healed=$($r.totals.healedSteps)"
+          if ($r.totals.passed -ne 1 -or $r.totals.healedSteps -lt 1) { exit 1 }
+          Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
+
+      - name: Record Notepad with the UI Automation recorder, then replay the recording
+        run: |
+          $events = Join-Path $env:RUNNER_TEMP 'events.jsonl'
+          $rec = Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','src/desktop/record-uia.ps1','-App','notepad.exe','-Seconds','30' -RedirectStandardOutput $events -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'rec.err') -PassThru -NoNewWindow
+          Start-Sleep -Seconds 8
+          # Act as the user: type into the Notepad the recorder opened.
+          node bin/healwright.mjs run examples/windows/notepad-attach.json --report-dir hw-attach
+          $typed = $LASTEXITCODE
+          Wait-Process -Id $rec.Id -Timeout 60
+          "--- recorder events"; Get-Content $events; Get-Content (Join-Path $env:RUNNER_TEMP 'rec.err') -ErrorAction SilentlyContinue
+          if ($typed -ne 0) { exit 1 }
+          Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
+          node bin/healwright.mjs desktop import $events --app C:\Windows\System32\notepad.exe --name 'Recorded Notepad' --out recorded.json
+          $t = Get-Content recorded.json -Raw | ConvertFrom-Json
+          $fill = $t.actions | Where-Object { $_.type -eq 'fill' } | Select-Object -First 1
+          "recorded steps: $($t.actions.Count); first fill: $($fill.value)"
+          if (-not $fill -or $fill.value -ne 'typed while recording') { exit 1 }
+          node bin/healwright.mjs run recorded.json --report-dir hw-recorded
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node bin/healwright.mjs desktop code recorded.json
+          Stop-Process -Name notepad -Force -ErrorAction SilentlyContinue
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-reports
+          path: |
+            hw-*/
+            recorded.json
+            ${{ runner.temp }}/wad.log
+            ${{ runner.temp }}/events.jsonl
+          if-no-files-found: ignore

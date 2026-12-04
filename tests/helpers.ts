@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import type { Locator, Page } from 'playwright';
 import { startServer } from '../src/server/index.js';
@@ -9,7 +10,7 @@ import { generatePlaywrightTest } from '../src/codegen/playwright.js';
 import type { Action, Assertion, ExecutionOptions, TestCase } from '../src/model/actions.js';
 import type { AiModel } from '../src/ai/types.js';
 
-export const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const TMP = path.join(ROOT, '.tmp');
 
 export type Server = Awaited<ReturnType<typeof startServer>>;
@@ -104,7 +105,8 @@ export function runGenerated(env: Record<string, string> = {}): Promise<{ code: 
   const cleanEnv: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(TEST_|PW_TEST|PLAYWRIGHT_TEST|TEST_WORKER)/.test(k)) cleanEnv[k] = v;
   return new Promise((resolve) => {
-    execFile('npx', ['playwright', 'test', '-c', path.join(GEN_DIR, 'playwright.config.ts')], { cwd: ROOT, env: { ...cleanEnv, ...env }, timeout: 180_000 }, async (err, _stdout, stderr) => {
+    // node + the CLI script directly: works on Windows too, where npx is a .cmd that execFile cannot start.
+    execFile(process.execPath, [path.join(ROOT, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '-c', path.join(GEN_DIR, 'playwright.config.ts')], { cwd: ROOT, env: { ...cleanEnv, ...env }, timeout: 180_000 }, async (err, _stdout, stderr) => {
       const { readFileSync } = await import('node:fs');
       let report: any = null;
       try { report = JSON.parse(readFileSync(path.join(GEN_DIR, 'report.json'), 'utf8')); } catch { /* none */ }
