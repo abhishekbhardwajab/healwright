@@ -439,3 +439,26 @@ test.describe('CLI and studio', () => {
     }
   });
 });
+
+test.describe('studio UI', () => {
+  test('a Windows test can be created, saved and shows the WebdriverIO export', async ({ page }) => {
+    const { existsSync } = await import('node:fs');
+    const { execSync } = await import('node:child_process');
+    if (!existsSync(path.join(ROOT, 'web/dist/index.html'))) execSync('npm run build', { cwd: ROOT, stdio: 'inherit' });
+    const server = await startServer({ port: 0, dataDir: path.join(DIR, 'ui'), ai: null });
+    try {
+      await page.setViewportSize({ width: 1600, height: 1000 });
+      await page.goto(`http://localhost:${server.port}/`);
+      await page.getByTestId('new-windows-test').click();
+      await expect(page.getByTestId('desktop-app')).toBeVisible();
+      await expect(page.getByTestId('record')).toBeDisabled();
+      await page.getByTestId('desktop-app-path').fill('C:\\Windows\\System32\\notepad.exe');
+      await page.getByLabel('Test name').fill('Notepad from the UI');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect.poll(() => server.store.listTests().find((t) => t.name === 'Notepad from the UI')?.app?.capabilities.app).toBe('C:\\Windows\\System32\\notepad.exe');
+      expect(server.store.listTests().find((t) => t.name === 'Notepad from the UI')?.platform).toBe('windows');
+      await page.getByTestId('tab-code').click();
+      await expect(page.getByText('@wdio/globals').first()).toBeVisible();
+    } finally { await server.close(); }
+  });
+});
