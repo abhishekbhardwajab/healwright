@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import type { A11yAdviceRequest, A11yAdviceResponse } from '../a11y/advice.js';
 
 /**
  * The AI port. The studio depends on this interface only, so the model
@@ -94,6 +95,8 @@ export interface AiModel {
   readonly name: string;
   heal(req: HealRequest): Promise<HealResponse>;
   edit(req: EditRequest): Promise<EditResponse>;
+  /** Plain-English explanation and fix for one accessibility violation. Optional: models without it just skip advice. */
+  adviseA11y?(req: A11yAdviceRequest): Promise<A11yAdviceResponse>;
 }
 
 export class AiUnavailableError extends Error {}

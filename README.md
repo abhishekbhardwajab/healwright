@@ -46,6 +46,12 @@ The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@mai
 
 ![HTML report from a CI run](docs/screenshots/demo/ci-report.png)
 
+### Accessibility checks (WCAG 2.2 AA)
+
+Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a test reaches is checked with axe-core, plus a healwright check that every element the test clicks or types into works from the keyboard. Results list each rule with its impact, WCAG criterion, who it blocks and how to fix it; Claude can explain any violation and propose corrected HTML. `--a11y-fail-on serious` turns it into a CI gate, and the dashboard tracks accessibility debt over time. See **[docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)**.
+
+![Accessibility on the dashboard](docs/screenshots/a11y-dashboard.png)
+
 ### Test health dashboard
 
 **📊 Dashboard** shows a workspace's studio and CI runs for the last 7, 30 or 90 days: pass rate by day, flaky tests ranked with the evidence behind each score (retry passes, pass/fail flips, mixed results on one commit), the most failing and slowest steps, and a timeline of every self-heal with who accepted it. Time saved counts accepted fixes at 15 minutes each (`HEAL_MINUTES_SAVED`, editable on the tile). Try it with `npm run demo:dashboard`. See **[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
@@ -103,6 +109,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 | [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
+| [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
 | [docs/TEAM.md](docs/TEAM.md) | Sign-in modes, workspaces, roles, comments, sharing, activity, API tokens |
@@ -327,6 +334,8 @@ npm test          # 140 tests: 20 recording/replay scenarios, generated specs ru
                   # origin allow-list, roles, upload sanitizing, the recording state machine),
                   # 10 alert tests (SSRF guard, escaping, roles, sealed secrets, Slack/Teams/Jira/webhook
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
+                  # 14 accessibility tests (WCAG knowledge base, axe-core scans per page, keyboard check, fail gate,
+                  # secret masking, CLI reports, history/insights, AI advice, studio UI and dashboard),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck
@@ -350,6 +359,7 @@ src/ai/claude.ts              Claude client (structured outputs), prompts, env c
 src/ai/heal.ts                page snapshot, AI element choice, locator rebuild and verification
 src/ai/guard.ts               prompt-injection defences: escaping, kind checks, risk flags, auto-apply gate
 src/ai/edit.ts                prompt edits: operation validation, apply, diff; heal-proposal apply
+src/a11y/                     WCAG 2.2 knowledge base, axe-core scan + keyboard check during replay, suite roll-up, AI advice
 src/server/index.ts           REST + WebSocket API
 src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and store)
 src/server/team.ts            sign-in, people, workspaces, members, comments, activity endpoints

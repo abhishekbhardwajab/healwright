@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
 import { api, connectWs, teamApi, type ActivityEvent, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
+import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
@@ -207,6 +208,17 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     if (accept && !sessionId) setDraft({ ...r.test });
     await refreshTests();
   })();
+  const explainA11y = async (ruleId: string) => {
+    if (!exec) return;
+    try {
+      const v = await api.explainA11y(exec.id, ruleId);
+      setExecutions((e) => {
+        const cur = e[exec.id];
+        if (!cur?.accessibility) return e;
+        return { ...e, [exec.id]: { ...cur, accessibility: { ...cur.accessibility, violations: cur.accessibility.violations.map((x) => (x.id === v.id ? v : x)) } } };
+      });
+    } catch (err) { setError((err as Error).message); }
+  };
   const acceptAllHeals = guard(async () => {
     if (!exec) return;
     const r = await api.acceptAllHeals(exec.id);
@@ -368,7 +380,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
-            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} />}
+            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} aiEnabled={aiStatus.enabled} onExplainA11y={canEdit ? explainA11y : undefined} />}
             {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
             {panel === 'activity' && <ActivityPanel events={activity} scope={activityScope} onScope={setActivityScope} hasTest={!!draft.id} />}
             {panel === 'ai' && <AiPanel enabled={aiStatus.enabled} model={aiStatus.model} busy={aiBusy} proposal={proposal} onAsk={askAi} onAccept={acceptAi} onReject={rejectAi} />}
@@ -480,6 +492,7 @@ function RunOptions({ value, onChange, liveAvailable }: { value: ExecutionOption
           <input data-testid="run-live" type="checkbox" disabled={!liveAvailable} checked={value.headless === false && liveAvailable} onChange={(e) => onChange({ ...value, headless: e.target.checked ? false : undefined })} /> Run in a live browser window
         </label>
         <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={!!value.continueOnFailure} onChange={(e) => onChange({ ...value, continueOnFailure: e.target.checked })} /> Continue on failure</label>
+        <A11ySettings value={value.accessibility} onChange={(a) => { const { accessibility: _old, ...rest } = value; onChange(a ? { ...rest, accessibility: a } : rest); }} />
       </div>
     </details>
   );

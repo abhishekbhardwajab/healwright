@@ -1,3 +1,4 @@
+import type { A11yAdviceRequest, A11yAdviceResponse } from '../src/a11y/advice.js';
 import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse } from '../src/ai/types.js';
 
 /**
@@ -14,6 +15,12 @@ export class FakeAi implements AiModel {
   ) {}
   async heal(r: HealRequest) { this.healRequests.push(r); return this.onHeal(r); }
   async edit(r: EditRequest) { this.editRequests.push(r); return this.onEdit(r); }
+  a11yRequests: A11yAdviceRequest[] = [];
+  onA11y: (r: A11yAdviceRequest) => A11yAdviceResponse = (r) => ({
+    explanation: `The ${r.rule.id} rule fails here.`, whoIsAffected: 'Screen reader users.', fixSteps: ['Add an accessible name'],
+    codeExample: '<img src="x.gif" alt="Order summary">', falsePositive: '',
+  });
+  async adviseA11y(r: A11yAdviceRequest) { this.a11yRequests.push(r); return this.onA11y(r); }
 }
 
 export const op = (o: Partial<import('../src/ai/types.js').EditOperation> & { op: any }) =>

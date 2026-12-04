@@ -1,4 +1,5 @@
 import type { CiMetadata } from '../ci/types.js';
+import type { A11yImpact, A11yTotals } from '../a11y/types.js';
 
 /**
  * Run history: one record per test run, from the studio or from CI.
@@ -67,6 +68,18 @@ export interface RunRecord {
   failedStep?: number;
   steps: RunStepRecord[];
   heals: HealRecord[];
+  /** Accessibility scan summary, when the run checked WCAG. */
+  a11y?: RunA11yRecord;
+}
+
+/** Compact accessibility result kept in history (no HTML snippets). */
+export interface RunA11yRecord {
+  /** "WCAG 2.2 AA" */
+  standard: string;
+  pages: number;
+  failed?: boolean;
+  totals: A11yTotals;
+  rules: Array<{ id: string; impact: A11yImpact; help: string; wcag: string[]; nodes: number }>;
 }
 
 /** One uploaded results.json. */
