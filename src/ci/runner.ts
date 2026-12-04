@@ -7,6 +7,7 @@ import { closeBrowser } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
+import { clusterFailures, triageExecution } from '../triage/classify.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
 
 export interface RunOptions {
@@ -124,6 +125,10 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     healProposals,
     ...(outcome === 'failed' ? firstFailure(last) : {}),
   };
+  if (outcome !== 'passed') {
+    const triage = triageExecution({ execution: last, outcome, earlier: attempts.slice(0, -1), stepNames: test.actions.map((a) => a.name || describeAction(a)) });
+    if (triage) result.triage = triage;
+  }
 
   if (o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
     // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
@@ -176,6 +181,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
       healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),
     },
     tests: results,
+    triage: clusterFailures(results),
   };
 }
 

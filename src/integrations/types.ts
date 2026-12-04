@@ -53,6 +53,8 @@ export interface AlertTest {
   durationMs: number;
   error?: string;
   failedStep?: { index: number; name: string };
+  /** Failure triage, e.g. "Product bug: Server error 500 on POST /api/orders". */
+  cause?: string;
   /** For flaky alerts: why the test counts as flaky. */
   flaky?: { score: number; retryPasses: number; flips: number; recentRuns: number };
 }
