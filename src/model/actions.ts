@@ -16,7 +16,14 @@ export type SelectorStrategy =
   | 'title'
   | 'text'
   | 'css'
-  | 'xpath';
+  | 'xpath'
+  // Native app locators (Appium / WinAppDriver)
+  | 'accessibilityId'
+  | 'id'
+  | 'name'
+  | 'className'
+  | 'androidUiautomator'
+  | 'iosPredicate';
 
 export interface SelectorCandidate {
   strategy: SelectorStrategy;
@@ -85,6 +92,8 @@ export type ActionType =
   | 'setInputFiles'
   | 'scroll'
   | 'dragTo'
+  | 'tap'
+  | 'swipe'
   | 'wait'
   | 'assert'
   | 'switchTab'
@@ -205,6 +214,22 @@ export interface DragAction extends ActionBase {
   target: ElementTarget;
   destination: ElementTarget;
 }
+/** A touch tap (mobile devices). Replays as a click on a desktop browser. */
+export interface TapAction extends ActionBase { type: 'tap'; target: ElementTarget }
+export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
+/**
+ * A touch swipe: finger down on the element (or the middle of the screen when
+ * there is no target), moved `distance` CSS pixels (native: device pixels) in
+ * `direction`, then lifted. Used for carousels, pull-to-refresh, swipe-to-delete
+ * and native lists. Plain page scrolls are recorded as `scroll` instead.
+ */
+export interface SwipeAction extends ActionBase {
+  type: 'swipe';
+  target?: ElementTarget;
+  direction: SwipeDirection;
+  distance: number;
+  durationMs?: number;
+}
 export interface WaitAction extends ActionBase {
   type: 'wait';
   wait: WaitKind;
@@ -227,9 +252,31 @@ export type Action =
   | FilesAction
   | ScrollAction
   | DragAction
+  | TapAction
+  | SwipeAction
   | WaitAction
   | AssertAction
   | TabAction;
+
+/** Where a test runs: a web page (default) or a native app driven over WebDriver. */
+export type TestPlatform = 'web' | 'android' | 'ios' | 'windows';
+
+/** Native app under test: WebDriver capabilities and the driver server to use. */
+export interface AppTarget {
+  /** Appium / WinAppDriver URL; falls back to APPIUM_URL. */
+  serverUrl?: string;
+  capabilities: Record<string, unknown>;
+}
+
+/**
+ * Mobile web: the device a web test is emulated on (Playwright device profile:
+ * viewport, user agent, pixel ratio, touch). Absent = desktop browser.
+ */
+export interface DeviceSetting {
+  /** A device profile name, e.g. "iPhone 15" or "Pixel 7". */
+  name: string;
+  landscape?: boolean;
+}
 
 export interface TestCase {
   id: string;
@@ -243,6 +290,12 @@ export interface TestCase {
   /** Non-secret test data, referenced from fill values as ${name}. */
   variables: Record<string, string>;
   actions: Action[];
+  /** Absent = 'web'. */
+  platform?: TestPlatform;
+  /** Native app settings (platform android / ios / windows). */
+  app?: AppTarget;
+  /** Mobile web device emulation (web tests only). */
+  device?: DeviceSetting;
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;
@@ -313,6 +366,12 @@ export interface ExecutionOptions {
    * Defaults to 'suggest' when an AI model is configured.
    */
   aiHealing?: 'off' | 'suggest' | 'auto';
+  /**
+   * Run a web test on another device than the one it was recorded on: a device
+   * profile name (e.g. "Pixel 7"), optionally with " landscape", or "desktop"
+   * to turn emulation off. Absent = the test's own device setting.
+   */
+  device?: string;
 }
 
 export interface Execution {
@@ -328,6 +387,8 @@ export interface Execution {
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
+  /** Device profile the run was emulated on (mobile web), or the native platform. */
+  device?: string;
 }
 
 let counter = 0;
@@ -357,6 +418,8 @@ export function describeAction(a: Action): string {
     case 'setInputFiles': return `Upload ${a.files.join(', ')} to ${t}`;
     case 'scroll': return `Scroll ${t || 'page'} to ${a.x},${a.y}`;
     case 'dragTo': return `Drag ${t} to ${describeTarget(a.destination)}`;
+    case 'tap': return `Tap ${t}`;
+    case 'swipe': return `Swipe ${a.direction}${t ? ` on ${t}` : ''} (${a.distance}px)`;
     case 'wait': return a.wait === 'timeout' ? `Wait ${a.ms}ms` : `Wait for ${a.wait}${t ? ` ${t}` : ''}`;
     case 'assert': return `Assert ${a.assertion.negate ? 'not ' : ''}${a.assertion.kind}${a.assertion.expected !== undefined ? ` "${a.assertion.expected}"` : ''}${t ? ` on ${t}` : ''}`;
     case 'switchTab': return `Switch to tab ${a.pageAlias}`;

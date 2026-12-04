@@ -24,6 +24,7 @@ export function buildLocator(root: Root, sel: SelectorCandidate): Locator {
     case 'text': loc = base.getByText(sel.value, { exact: o.exact }); break;
     case 'css': loc = base.locator(sel.value); break;
     case 'xpath': loc = base.locator(`xpath=${sel.value}`); break;
+    default: throw new Error(`"${sel.strategy}" locators only work in native app tests`);
   }
   if (o.hasText !== undefined) loc = loc.filter({ hasText: o.hasText });
   return o.nth !== undefined ? loc.nth(o.nth) : loc;
@@ -52,6 +53,7 @@ export function locatorCode(rootExpr: string, sel: SelectorCandidate): string {
     case 'text': code = `${base}.getByText(${q(sel.value)}${exact})`; break;
     case 'css': code = `${base}.locator(${q(sel.value)})`; break;
     case 'xpath': code = `${base}.locator(${q('xpath=' + sel.value)})`; break;
+    default: code = `${base}.locator(${q(`${sel.strategy}=${sel.value}`)}) /* native app locator */`; break;
   }
   if (o.hasText !== undefined) code += `.filter({ hasText: ${q(o.hasText)} })`;
   return o.nth !== undefined ? `${code}.nth(${o.nth})` : code;

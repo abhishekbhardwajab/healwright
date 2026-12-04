@@ -606,6 +606,7 @@
   // Listeners (capture phase so page handlers cannot hide events from us)
   // ---------------------------------------------------------------------------
   let lastPointerDown = null;
+  let lastPointerType = 'mouse';
   let suppressClickUntil = 0;
   let lastScrollIntent = 0;
   let html5DragSource = null;
@@ -624,8 +625,11 @@
 
   on('pointerdown', (ev, t) => {
     if (mode === 'assert') { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
-    lastPointerDown = { el: t, x: ev.clientX, y: ev.clientY, button: ev.button };
+    lastPointerDown = { el: t, x: ev.clientX, y: ev.clientY, button: ev.button, touch: ev.pointerType === 'touch' };
+    lastPointerType = ev.pointerType;
   });
+  // The browser took the touch over to pan/zoom: that is a scroll (recorded by 'scroll'), not a swipe.
+  on('pointercancel', () => { if (lastPointerDown && lastPointerDown.touch) lastPointerDown = null; });
   on('mousedown', (ev, t) => {
     if (mode === 'assert') { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
     // Native <select> popups are not part of a (headless) screencast, so the studio
@@ -642,6 +646,21 @@
     const moved = Math.hypot(ev.clientX - lastPointerDown.x, ev.clientY - lastPointerDown.y);
     const src = retarget(lastPointerDown.el);
     const dst = retarget(t);
+    if (lastPointerDown.touch) {
+      // A finger moved across an element whose JS handles it (carousel, swipe-to-delete): a swipe.
+      if (moved > 30) {
+        const dx = ev.clientX - lastPointerDown.x;
+        const dy = ev.clientY - lastPointerDown.y;
+        const horizontal = Math.abs(dx) >= Math.abs(dy);
+        emit('swipe', {
+          target: describe(src),
+          direction: horizontal ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down'),
+          distance: Math.round(Math.abs(horizontal ? dx : dy)),
+        });
+      }
+      lastPointerDown = null;
+      return;
+    }
     if (moved > 12 && src !== dst && !src.contains(dst) && !dst.contains(src) && !isEditable(src)) {
       suppressClickUntil = Date.now() + 300;
       emit('dragTo', { target: describe(src), destination: describe(dst) });
@@ -665,6 +684,8 @@
     if (el.tagName === 'INPUT' && el.type === 'file') return;
     if (el.tagName === 'LABEL' && el.control && (isToggle(el.control) || el.control.type === 'file')) return;
     if (ev.detail > 1) return; // second click of a double click: handled by 'dblclick'
+    // A click synthesized from a finger tap is recorded as a tap.
+    if (ev.pointerType === 'touch' || (ev.pointerType === undefined && lastPointerType === 'touch' && ev.detail > 0)) { emit('tap', { target: describe(el) }); return; }
     const modifiers = ['Alt', 'Control', 'Meta', 'Shift'].filter((m) => ev[m.toLowerCase() + 'Key'] || (m === 'Control' && ev.ctrlKey));
     emit('click', { target: describe(el), modifiers: modifiers.length ? modifiers : undefined });
   });

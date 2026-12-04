@@ -9,7 +9,7 @@ import type { AiModel, EditOperation, EditResponse, SnapshotElement } from './ty
 // returns reaches a test without passing this schema and the user's review.
 // ---------------------------------------------------------------------------
 const Selector: z.ZodType<any> = z.lazy(() => z.looseObject({
-  strategy: z.enum(['testid', 'role', 'label', 'placeholder', 'alt', 'title', 'text', 'css', 'xpath']),
+  strategy: z.enum(['testid', 'role', 'label', 'placeholder', 'alt', 'title', 'text', 'css', 'xpath', 'accessibilityId', 'id', 'name', 'className', 'androidUiautomator', 'iosPredicate']),
   value: z.string().min(1),
   options: z.looseObject({ name: z.string().optional(), exact: z.boolean().optional(), nth: z.number().int().optional(), hasText: z.string().optional() }).optional(),
   parent: Selector.optional(),
@@ -32,6 +32,8 @@ const ActionSchema = z.discriminatedUnion('type', [
   z.looseObject({ ...base, type: z.literal('setInputFiles'), target: Target, files: z.array(z.string()) }),
   z.looseObject({ ...base, type: z.literal('scroll'), x: z.number(), y: z.number(), target: Target.optional() }),
   z.looseObject({ ...base, type: z.literal('dragTo'), target: Target, destination: Target }),
+  z.looseObject({ ...base, type: z.literal('tap'), target: Target }),
+  z.looseObject({ ...base, type: z.literal('swipe'), direction: z.enum(['up', 'down', 'left', 'right']), distance: z.number().positive().max(5000), target: Target.optional() }),
   z.looseObject({ ...base, type: z.literal('wait'), wait: z.enum(['timeout', 'loadState', 'elementVisible', 'elementHidden', 'url']), target: Target.optional() }),
   z.looseObject({
     ...base, type: z.literal('assert'), target: Target.optional(),

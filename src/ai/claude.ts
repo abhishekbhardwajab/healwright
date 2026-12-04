@@ -45,7 +45,7 @@ Step shape (TypeScript):
 Step types and their extra fields:
   navigate {url} · goBack · goForward · reload · click/dblclick/rightClick/hover {target, modifiers?} · fill {target, value} · clear {target}
   press {key, target?} (Playwright key syntax, e.g. "Enter", "Control+a") · select {target, values} · check/uncheck {target}
-  scroll {x, y, target?} · dragTo {target, destination} · wait {wait: timeout|loadState|url|elementVisible|elementHidden, ms?, loadState?, urlPattern?, target?}
+  scroll {x, y, target?} · dragTo {target, destination} · tap {target} (touch devices) · swipe {direction: up|down|left|right, distance, target?} · wait {wait: timeout|loadState|url|elementVisible|elementHidden, ms?, loadState?, urlPattern?, target?}
   assert {assertion: {kind, expected?, attribute?, regex?, negate?}, target?}
     kinds: visible hidden containsText hasText value enabled disabled checked attribute count (need target); url title (no target).
 

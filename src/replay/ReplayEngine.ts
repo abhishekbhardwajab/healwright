@@ -15,6 +15,8 @@ import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
 import type { HealProposal } from '../model/actions.js';
+import { deviceContextOptions, deviceLabel, effectiveDevice } from '../mobile/devices.js';
+import { swipe } from '../mobile/touch.js';
 
 export interface ReplayDeps {
   artifactsDir: string;
@@ -30,9 +32,11 @@ export interface ReplayDeps {
    * Unset = no restriction (local CLI runs of the user's own tests).
    */
   fileRoots?: string[];
+  /** The live recording session emulates a touch device. */
+  liveHasTouch?: boolean;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'device'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -55,6 +59,8 @@ export class ReplayEngine extends EventEmitter {
   private stopped = false;
   private context?: BrowserContext;
   private pages = new Map<string, Page>();
+  /** The browser context has touch input (mobile device emulation). */
+  private touch = false;
   readonly execution: Execution;
 
   constructor(private test: TestCase, private options: ExecutionOptions, private deps: ReplayDeps) {
@@ -100,11 +106,19 @@ export class ReplayEngine extends EventEmitter {
     try {
       if (this.deps.livePages) {
         this.pages = new Map(this.deps.livePages);
+        this.touch = !!this.deps.liveHasTouch;
       } else {
         const headed = this.o.headless === false;
         const browser = await getBrowser({ headed });
         if (headed) this.log('info', 'Replaying in a live browser window');
-        this.context = await browser.newContext({ viewport: this.test.viewport, acceptDownloads: true });
+        const device = effectiveDevice(this.test, this.options.device);
+        const emulation = device ? deviceContextOptions(device, browser.browserType().name()) : { viewport: this.test.viewport };
+        if (device) {
+          this.execution.device = deviceLabel(device);
+          this.log('info', `Emulating ${this.execution.device} (${emulation.viewport!.width}x${emulation.viewport!.height}, touch)`);
+        }
+        this.context = await browser.newContext({ ...emulation, acceptDownloads: true });
+        this.touch = !!emulation.hasTouch;
         this.context.setDefaultTimeout(this.o.stepTimeoutMs);
         // The recorder script is loaded only for its selector engine (used by AI healing);
         // without the recording binding it captures nothing.
@@ -360,6 +374,13 @@ export class ReplayEngine extends EventEmitter {
         await src.dragTo(dst, { timeout });
         break;
       }
+      case 'tap': {
+        const loc = await L(a.target);
+        // tap() needs a touch-enabled context; a mobile test replayed on desktop clicks instead.
+        if (this.touch) await loc.tap({ timeout }); else await loc.click({ timeout });
+        break;
+      }
+      case 'swipe': await swipe(page, a.target ? await L(a.target) : undefined, a.direction, a.distance, a.durationMs, this.touch); break;
       case 'wait':
         if (a.wait === 'timeout') await page.waitForTimeout(a.ms ?? 1000);
         else if (a.wait === 'loadState') await page.waitForLoadState(a.loadState ?? 'load', { timeout });
