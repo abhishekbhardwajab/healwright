@@ -1,4 +1,5 @@
 import type { CiMetadata } from '../ci/types.js';
+import type { TriageCategory } from '../triage/types.js';
 
 /**
  * Run history: one record per test run, from the studio or from CI.
@@ -65,6 +66,8 @@ export interface RunRecord {
   ci?: CiMetadata;
   error?: string;
   failedStep?: number;
+  /** Failure triage verdict (failed and flaky runs). */
+  triage?: { category: TriageCategory; headline: string; signature: string };
   steps: RunStepRecord[];
   heals: HealRecord[];
 }

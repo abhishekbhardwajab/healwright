@@ -22,7 +22,7 @@ export function testLine(t: AlertTest, kind: Alert['kind']): string {
     return `${t.testName}: failed${step}${why}`;
   }
   if (kind === 'test.recovered') return `${t.testName}: passing again`;
-  return `${t.testName}: failed${step}${t.error ? ` · ${clip(t.error, 160)}` : ''}`;
+  return `${t.testName}: failed${step}${t.error ? ` · ${clip(t.error, 160)}` : ''}${t.cause ? ` · why: ${clip(t.cause, 140)}` : ''}`;
 }
 
 /** Where the run happened, in one line: "CI · github-actions · main @ abc1234". */
