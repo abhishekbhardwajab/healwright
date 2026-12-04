@@ -1,0 +1,151 @@
+/**
+ * Minimal W3C WebDriver client (no dependencies, fetch-based).
+ *
+ * Talks to Appium 2+/3 (UiAutomator2, XCUITest, Espresso drivers) and to any
+ * W3C endpoint that fronts them, such as a device cloud. Only the commands the
+ * native replay engine and recorder need are implemented.
+ */
+
+export const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
+
+export class WebDriverError extends Error {
+  constructor(readonly status: number, readonly error: string, message: string) { super(message); }
+}
+
+export interface Rect { x: number; y: number; width: number; height: number }
+
+/** W3C pointer action sequence for touch (tap, swipe, long press). */
+export type PointerStep =
+  | { type: 'pointerMove'; x: number; y: number; duration?: number; origin?: 'viewport' | 'pointer' }
+  | { type: 'pointerDown'; button?: number }
+  | { type: 'pointerUp'; button?: number }
+  | { type: 'pause'; duration: number };
+
+export interface WebDriverOptions {
+  /** Per-request timeout. Session creation gets `sessionTimeoutMs` (app install and launch can be slow). */
+  timeoutMs?: number;
+  sessionTimeoutMs?: number;
+  fetch?: typeof fetch;
+}
+
+export class WebDriverClient {
+  sessionId?: string;
+  capabilities: Record<string, unknown> = {};
+  private readonly base: string;
+  private readonly auth?: string;
+
+  constructor(serverUrl: string, private opts: WebDriverOptions = {}) {
+    const u = new URL(serverUrl);
+    // Credentials in the URL (device clouds) go into a header, never into logs or error messages.
+    if (u.username || u.password) {
+      this.auth = 'Basic ' + Buffer.from(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`).toString('base64');
+      u.username = ''; u.password = '';
+    }
+    this.base = u.toString().replace(/\/+$/, '');
+  }
+
+  /** Server URL without credentials, safe to show. */
+  get displayUrl() { return this.base; }
+
+  private async call<T = unknown>(method: string, path: string, body?: unknown, timeoutMs = this.opts.timeoutMs ?? 30_000): Promise<T> {
+    const f = this.opts.fetch ?? fetch;
+    let res: Response;
+    try {
+      res = await f(this.base + path, {
+        method,
+        headers: { 'Content-Type': 'application/json; charset=utf-8', ...(this.auth ? { Authorization: this.auth } : {}) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (e) {
+      const err = e as Error;
+      const why = err.name === 'TimeoutError' ? `timed out after ${timeoutMs}ms` : (err.cause as Error)?.message ?? err.message;
+      throw new WebDriverError(0, 'unreachable', `Cannot reach the app driver at ${this.base} (${why}). Is Appium running?`);
+    }
+    const text = await res.text();
+    let json: { value?: unknown } = {};
+    try { json = text ? JSON.parse(text) : {}; } catch { /* non-JSON error page */ }
+    const v = json.value as { error?: string; message?: string } | undefined;
+    if (!res.ok || (v && typeof v === 'object' && typeof v.error === 'string')) {
+      throw new WebDriverError(res.status, v?.error ?? 'unknown error', `${v?.error ?? `HTTP ${res.status}`}: ${(v?.message ?? text).split('\n')[0].slice(0, 300)}`);
+    }
+    return json.value as T;
+  }
+
+  private s(path = '') {
+    if (!this.sessionId) throw new Error('No app session');
+    return `/session/${this.sessionId}${path}`;
+  }
+
+  async newSession(capabilities: Record<string, unknown>): Promise<string> {
+    const value = await this.call<{ sessionId: string; capabilities: Record<string, unknown> }>(
+      'POST', '/session', { capabilities: { alwaysMatch: capabilities, firstMatch: [{}] } }, this.opts.sessionTimeoutMs ?? 300_000,
+    );
+    this.sessionId = value.sessionId;
+    this.capabilities = value.capabilities ?? {};
+    return value.sessionId;
+  }
+
+  async deleteSession() {
+    if (!this.sessionId) return;
+    await this.call('DELETE', this.s()).catch(() => {});
+    this.sessionId = undefined;
+  }
+
+  async findElements(using: string, value: string, from?: string): Promise<string[]> {
+    const path = from ? this.s(`/element/${from}/elements`) : this.s('/elements');
+    const list = await this.call<Array<Record<string, string>>>('POST', path, { using, value });
+    return (list ?? []).map((e) => e[ELEMENT_KEY] ?? e.ELEMENT).filter(Boolean);
+  }
+
+  click(el: string) { return this.call('POST', this.s(`/element/${el}/click`), {}); }
+  clear(el: string) { return this.call('POST', this.s(`/element/${el}/clear`), {}); }
+  sendKeys(el: string, text: string) { return this.call('POST', this.s(`/element/${el}/value`), { text, value: [...text] }); }
+  text(el: string) { return this.call<string>('GET', this.s(`/element/${el}/text`)); }
+  attribute(el: string, name: string) { return this.call<string | null>('GET', this.s(`/element/${el}/attribute/${encodeURIComponent(name)}`)); }
+  displayed(el: string) { return this.call<boolean>('GET', this.s(`/element/${el}/displayed`)); }
+  enabled(el: string) { return this.call<boolean>('GET', this.s(`/element/${el}/enabled`)); }
+  selected(el: string) { return this.call<boolean>('GET', this.s(`/element/${el}/selected`)); }
+  rect(el: string) { return this.call<Rect>('GET', this.s(`/element/${el}/rect`)); }
+  /** Base64 PNG of the whole screen. */
+  screenshot() { return this.call<string>('GET', this.s('/screenshot')); }
+  /** UI hierarchy XML (UiAutomator2 / XCUITest page source). */
+  source() { return this.call<string>('GET', this.s('/source')); }
+  back() { return this.call('POST', this.s('/back'), {}); }
+  /** Deep link / URL (Appium opens it in the app that handles it). */
+  openUrl(url: string) { return this.call('POST', this.s('/url'), { url }); }
+  windowRect() { return this.call<Rect>('GET', this.s('/window/rect')); }
+  execute<T = unknown>(script: string, args: unknown[] = []) { return this.call<T>('POST', this.s('/execute/sync'), { script, args }); }
+  async activeElement(): Promise<string | undefined> {
+    const v = await this.call<Record<string, string> | null>('GET', this.s('/element/active')).catch(() => null);
+    return v ? v[ELEMENT_KEY] ?? v.ELEMENT : undefined;
+  }
+
+  /** One finger: a W3C pointer action sequence with pointerType "touch". */
+  async touch(steps: PointerStep[]) {
+    const actions = steps.map((s) => (s.type === 'pointerMove' ? { origin: 'viewport', duration: 0, ...s, x: Math.round(s.x), y: Math.round(s.y) } : s.type === 'pause' ? s : { button: 0, ...s }));
+    await this.call('POST', this.s('/actions'), { actions: [{ type: 'pointer', id: 'finger1', parameters: { pointerType: 'touch' }, actions }] });
+    await this.call('DELETE', this.s('/actions')).catch(() => {});
+  }
+
+  tap(x: number, y: number) {
+    return this.touch([{ type: 'pointerMove', x, y }, { type: 'pointerDown' }, { type: 'pause', duration: 60 }, { type: 'pointerUp' }]);
+  }
+
+  longPress(x: number, y: number, ms = 800) {
+    return this.touch([{ type: 'pointerMove', x, y }, { type: 'pointerDown' }, { type: 'pause', duration: ms }, { type: 'pointerUp' }]);
+  }
+
+  swipe(from: { x: number; y: number }, to: { x: number; y: number }, durationMs = 400) {
+    return this.touch([
+      { type: 'pointerMove', x: from.x, y: from.y }, { type: 'pointerDown' }, { type: 'pause', duration: 80 },
+      { type: 'pointerMove', x: to.x, y: to.y, duration: durationMs }, { type: 'pause', duration: 80 }, { type: 'pointerUp' },
+    ]);
+  }
+
+  /** W3C key actions: types characters / special keys (e.g.  Enter) into the focused element. */
+  async keys(text: string) {
+    const actions = [...text].flatMap((c) => [{ type: 'keyDown', value: c }, { type: 'keyUp', value: c }]);
+    await this.call('POST', this.s('/actions'), { actions: [{ type: 'key', id: 'keyboard', actions }] });
+  }
+}
