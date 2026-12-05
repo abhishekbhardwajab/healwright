@@ -145,13 +145,32 @@ public static class HealwrightRecorder {
 
   static void OnInvoke(object sender, AutomationEventArgs a) { Safe("invoke", sender, null); }
   static void OnSelect(object sender, AutomationEventArgs a) { Safe("select", sender, null); }
+  static AutomationElement LastValueElement;
+
+  /** The element's text now: ValuePattern, else TextPattern (rich edit / document controls). */
+  static string CurrentValue(AutomationElement e) {
+    object p;
+    try { if (e.TryGetCurrentPattern(ValuePattern.Pattern, out p)) return ((ValuePattern)p).Current.Value; } catch { }
+    try { if (e.TryGetCurrentPattern(TextPattern.Pattern, out p)) return ((TextPattern)p).DocumentRange.GetText(-1); } catch { }
+    return "";
+  }
+
+  static void EmitValue(AutomationElement e, object newValue) {
+    bool secret = false;
+    try { secret = e.Current.IsPassword; } catch { }
+    if (secret) { Safe("value", e, ",\"value\":\"\""); return; }
+    // Win32 edit controls (through the MSAA proxy) raise the event without the new value: read it.
+    string v = Convert.ToString(newValue);
+    if (string.IsNullOrEmpty(v)) v = CurrentValue(e);
+    Safe("value", e, ",\"value\":" + Q(v));
+  }
+
   static void OnProp(object sender, AutomationPropertyChangedEventArgs a) {
     var e = sender as AutomationElement;
     if (e == null) return;
     if (a.Property == ValuePattern.ValueProperty) {
-      bool secret = false;
-      try { secret = e.Current.IsPassword; } catch { }
-      Safe("value", sender, secret ? ",\"value\":\"\"" : ",\"value\":" + Q(Convert.ToString(a.NewValue)));
+      LastValueElement = e;
+      EmitValue(e, a.NewValue);
     } else if (a.Property == TogglePattern.ToggleStateProperty) {
       Safe("toggle", sender, ",\"state\":" + Q(Convert.ToString(a.NewValue)));
     }
@@ -230,6 +249,9 @@ public static class HealwrightRecorder {
       Thread.Sleep(100);
     }
     Automation.RemoveAllEventHandlers();
+    // Typing can outrun the events: report the last edited field's final text once more.
+    var last = LastValueElement;
+    if (last != null) { try { EmitValue(last, null); } catch { } }
     Emit("{\"kind\":\"stop\",\"ts\":" + Now() + "}");
   }
 }
