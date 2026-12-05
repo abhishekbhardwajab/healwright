@@ -10,6 +10,7 @@ import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/ru
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import type { RunReport } from '../ci/types.js';
+import { desktopCmd } from '../desktop/cli.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -21,6 +22,7 @@ Usage:
   healwright run [test files or folders...] [options]
   healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
+  healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -48,6 +50,8 @@ Running:
                            safety gate back to the test files (with --update-tests).
   --update-tests           Allow --ai-healing auto to rewrite single-test JSON files
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
+  --windows-driver <url>   WinAppDriver / Appium URL for Windows desktop tests
+                           (default: the test's own, then WINDOWS_DRIVER_URL, APPIUM_URL, http://127.0.0.1:4723)
 
 Output:
   --report-dir <dir>       junit.xml, index.html, results.json and screenshots (default: healwright-report)
@@ -100,6 +104,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'run') return await run(rest, io);
     if (cmd === 'export') return await exportCmd(rest, io);
     if (cmd === 'upload') return await uploadCmd(rest, io);
+    if (cmd === 'desktop') return await desktopCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
@@ -140,6 +145,7 @@ async function run(args: string[], io: Io): Promise<number> {
       'allow-no-tests': { type: 'boolean' },
       upload: { type: 'string' },
       workspace: { type: 'string' },
+      'windows-driver': { type: 'string' },
     },
   });
   const env = io.env;
@@ -192,7 +198,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, windowsDriverUrl: values['windows-driver'],
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
   const files = writeReports(report, reportDir, artifactsDir);

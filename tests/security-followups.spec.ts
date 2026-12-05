@@ -198,7 +198,12 @@ test.describe('L3 rate limiting', () => {
         ws.on('open', () => ws.send('y'.repeat(1024 * 1024)));
         ws.on('close', (c) => resolve(c));
       });
-      expect(code).toBe(1009); // message too big
+      // 1009 = message too big. On Windows the server's close can arrive as a TCP reset while the
+      // client is still sending the oversized frame, which the client reports as 1006 (abnormal).
+      if (process.platform === 'win32') expect([1009, 1006]).toContain(code);
+      else expect(code).toBe(1009);
+      // Either way the server stays up.
+      expect((await request.get(`http://localhost:${ctx.server.port}/api/status`)).ok()).toBe(true);
     } finally { await ctx.server.close(); }
   });
 });

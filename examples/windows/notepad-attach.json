@@ -1,0 +1,110 @@
+{
+  "id": "windows-notepad-attach",
+  "name": "Notepad (attach): type into an open window",
+  "projectId": "examples",
+  "createdAt": 1764900000000,
+  "updatedAt": 1764900000000,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "variables": {
+    "who": "Windows"
+  },
+  "platform": "windows",
+  "app": {
+    "capabilities": {
+      "healwright:attachWindow": "Notepad",
+      "healwright:closeApp": false
+    }
+  },
+  "actions": [
+    {
+      "id": "np-1",
+      "type": "fill",
+      "timestamp": 1764900000001,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "15",
+            "score": 95,
+            "matchCount": 1
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "value": "typed while recording"
+    },
+    {
+      "id": "np-2",
+      "type": "assert",
+      "timestamp": 1764900000002,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "15",
+            "score": 95,
+            "matchCount": 1
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "assertion": {
+        "kind": "value",
+        "expected": "typed while recording"
+      }
+    }
+  ]
+}

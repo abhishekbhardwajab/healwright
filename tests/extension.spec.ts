@@ -255,6 +255,8 @@ test.describe('Chrome extension in Chromium', () => {
     await expect(frame.getByRole('status')).toHaveText('Paid by Ada');
 
     await app.goto(`${base}/fixtures/popup.html`);
+    // The content script starts at document_idle, which can land after 'load' on slower machines (Windows CI).
+    await app.waitForTimeout(300);
     const [help] = await Promise.all([ctx.waitForEvent('page'), app.getByRole('link', { name: 'Open help center' }).click()]);
     await help.waitForLoadState();
     await help.waitForTimeout(300);

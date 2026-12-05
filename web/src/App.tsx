@@ -7,7 +7,7 @@ import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables' | 'platform' | 'app'> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -160,8 +160,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const saveDraft = async (): Promise<string> => {
     if (!canEdit) throw new Error('You have view-only access to this workspace');
     if (sessionId) { const t = await api.saveSession(sessionId, draft.name, draft.id); setDraft({ ...t }); await refreshTests(); return t.id; }
-    if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables }); await refreshTests(); return draft.id; }
-    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, workspaceId: current?.id });
+    if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables, ...(draft.platform ? { platform: draft.platform, app: draft.app } : {}) }); await refreshTests(); return draft.id; }
+    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, ...(draft.platform ? { platform: draft.platform, app: draft.app } : {}), workspaceId: current?.id });
     setDraft({ ...t }); await refreshTests(); return t.id;
   };
 
@@ -265,6 +265,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const openComments_ = comments.filter((c) => !c.resolved).length;
 
   const recording = !!sessionId;
+  const registerFrameSink = useCallback((fn: (data: string) => void) => { frameSink.current = fn; }, []);
   return (
     <div className="h-full flex flex-col text-slate-800">
       {/* header */}
@@ -312,7 +313,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 <input data-testid="live-toggle" type="checkbox" disabled={!liveAvailable} checked={liveWanted && liveAvailable} onChange={(e) => setLiveWanted(e.target.checked)} /> Live window
               </label>
             )}
-            {!recording && <Btn data-testid="record" variant="danger" disabled={!canEdit} onClick={startRecording}>● Record</Btn>}
+            {!recording && <Btn data-testid="record" variant="danger" disabled={!canEdit || draft.platform === 'windows'} title={draft.platform === 'windows' ? 'Windows apps are recorded on Windows with: healwright desktop record --app <exe>' : undefined} onClick={startRecording}>● Record</Btn>}
+            {!recording && canEdit && !draft.id && draft.platform !== 'windows' && !draft.actions.length && <Btn data-testid="new-windows-test" onClick={() => setDraft({ ...EMPTY, name: 'Untitled Windows test', platform: 'windows', app: { capabilities: { app: '' } } })} title="Test a Windows desktop app through WinAppDriver or Appium">🪟 Windows app</Btn>}
             {recording && mode === 'record' && <Btn onClick={() => setRecMode('paused')}>❚❚ Pause</Btn>}
             {recording && mode === 'paused' && <Btn onClick={() => setRecMode('record')}>● Resume</Btn>}
             {recording && <Btn data-testid="assert-mode" onClick={() => setRecMode(mode === 'assert' ? 'record' : 'assert')}>{mode === 'assert' ? 'Cancel pick' : '✔ Add assertion'}</Btn>}
@@ -325,7 +327,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               ))}
             </div>
           )}
-          <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} registerFrameSink={useCallback((fn) => { frameSink.current = fn; }, [])} />
+          {draft.platform === 'windows' && !recording ? (
+            <DesktopAppCard draft={draft} canEdit={canEdit} onChange={(app) => setDraft({ ...draft, app })} />
+          ) : <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} registerFrameSink={registerFrameSink} />}
           <div className="text-[11px] text-slate-500 flex gap-3">
             <span>Status: <b data-testid="rec-status">{recording ? (mode === 'record' ? 'Recording' : mode === 'paused' ? 'Paused' : mode === 'assert' ? 'Picking element' : mode) : 'Idle'}</b>{recording && sessionLive ? ' in live window' : ''}</span>
             {log.length > 0 && <span className="truncate">{log[log.length - 1]}</span>}
@@ -487,4 +491,35 @@ function RunOptions({ value, onChange, liveAvailable }: { value: ExecutionOption
 
 function toBase64(f: File): Promise<string> {
   return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+}
+
+/** Stands in for the browser preview on Windows desktop tests: which app runs, and how to record it. */
+function DesktopAppCard({ draft, canEdit, onChange }: { draft: Draft; canEdit: boolean; onChange: (app: NonNullable<Draft['app']>) => void }) {
+  const caps = draft.app?.capabilities ?? {};
+  const set = (k: string, v: string) => {
+    const next: Record<string, unknown> = { ...caps };
+    if (v) next[k] = v; else delete next[k];
+    onChange({ ...draft.app, capabilities: next });
+  };
+  const str = (k: string) => (typeof caps[k] === 'string' ? (caps[k] as string) : '');
+  return (
+    <div data-testid="desktop-app" className="flex-1 rounded border border-slate-200 bg-slate-50 p-4 text-sm space-y-3 overflow-auto">
+      <div className="font-medium">🪟 Windows desktop test</div>
+      <p className="text-xs text-slate-600">Runs through a Windows driver (WinAppDriver, or Appium with the Windows or NovaWindows driver) that the studio reaches at its WINDOWS_DRIVER_URL. The studio only launches apps listed in WINDOWS_APPS.</p>
+      <label className="block text-xs">App (exe path or UWP app id)
+        <input data-testid="desktop-app-path" className="inp font-mono mt-1" readOnly={!canEdit} placeholder="C:\\Windows\\System32\\notepad.exe" value={str('app')} onChange={(e) => set('app', e.target.value)} />
+      </label>
+      <label className="block text-xs">Arguments
+        <input className="inp font-mono mt-1" readOnly={!canEdit} value={str('appArguments')} onChange={(e) => set('appArguments', e.target.value)} />
+      </label>
+      <label className="block text-xs">Or attach to an open window whose title contains
+        <input className="inp mt-1" readOnly={!canEdit} value={str('healwright:attachWindow')} onChange={(e) => set('healwright:attachWindow', e.target.value)} />
+      </label>
+      <div className="text-xs text-slate-600 space-y-1">
+        <div>Record on a Windows machine, then import the JSON here:</div>
+        <code className="block bg-white border border-slate-200 rounded px-2 py-1">npx healwright desktop record --app {str('app') || 'C:\\path\\to\\app.exe'} --out test.json</code>
+        <div>Locators are UI Automation ones (AutomationId, control type + Name, Name, ClassName, XPath), and self-healing works the same as for web tests.</div>
+      </div>
+    </div>
+  );
 }
