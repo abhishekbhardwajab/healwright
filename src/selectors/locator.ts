@@ -29,7 +29,17 @@ export function buildLocator(root: Root, sel: SelectorCandidate): Locator {
   return o.nth !== undefined ? loc.nth(o.nth) : loc;
 }
 
-const q = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+/**
+ * A single-quoted JavaScript string literal for any value. Escapes every line
+ * terminator (\n, \r, U+2028, U+2029) as well as quotes and backslashes, so
+ * text from a recorded page or an imported test can never end the literal.
+ */
+export const jsString = (v: unknown): string => `'${String(v ?? '')
+  .replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+  .replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')}'`;
+const q = jsString;
+/** An integer for generated code (anything that is not a finite number becomes 0). */
+export const jsInt = (v: unknown): number => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? n : 0; };
 
 export function locatorCode(rootExpr: string, sel: SelectorCandidate): string {
   const base = sel.parent ? locatorCode(rootExpr, sel.parent) : rootExpr;
@@ -54,7 +64,7 @@ export function locatorCode(rootExpr: string, sel: SelectorCandidate): string {
     case 'xpath': code = `${base}.locator(${q('xpath=' + sel.value)})`; break;
   }
   if (o.hasText !== undefined) code += `.filter({ hasText: ${q(o.hasText)} })`;
-  return o.nth !== undefined ? `${code}.nth(${o.nth})` : code;
+  return o.nth !== undefined ? `${code}.nth(${jsInt(o.nth)})` : code;
 }
 
 /** Root expression for a target, descending through its iframe chain. */

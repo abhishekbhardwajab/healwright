@@ -13,7 +13,8 @@
     "healwright": "node bin/healwright.mjs",
     "demo:dashboard": "tsx scripts/demo-dashboard.ts",
     "build:extension": "tsx scripts/build-extension.ts",
-    "demo:screenshots": "tsx scripts/demo-screenshots.ts"
+    "demo:screenshots": "tsx scripts/demo-screenshots.ts",
+    "load-test": "tsx scripts/load-test.ts"
   },
   "author": "",
   "license": "ISC",
