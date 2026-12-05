@@ -47,6 +47,7 @@ const sourceParam = (v: unknown): RunSource | undefined => {
  */
 export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) {
   const { store, access, wrap, who } = d;
+  const insightsCache = new Map<string, { version: number; at: number; value: ReturnType<typeof computeInsights> }>();
   /** Role check, plus: the workspace must exist (admins pass role checks for any id). */
   const workspace = (req: express.Request, need: 'viewer' | 'editor') => {
     access.require(who(req), req.params.id, need);
@@ -58,14 +59,23 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
     workspace(req, 'viewer');
     const days = intParam(req.query.days, 1, 365, 30);
     const source = sourceParam(req.query.source);
+    const minutesPerHeal = intParam(req.query.minutesPerHeal, 0, 480, d.minutesPerHeal);
+    const tzOffsetMinutes = intParam(req.query.tz, -840, 840, 0);
+    // The dashboard is the costliest read (every run in two windows). Its result is cached until
+    // run history changes, and for at most a minute (the windows move with the clock).
+    const key = `${req.params.id}|${days}|${source ?? ''}|${minutesPerHeal}|${tzOffsetMinutes}`;
+    const version = store.runsVersion;
+    const hit = insightsCache.get(key);
+    if (hit && version !== undefined && hit.version === version && Date.now() - hit.at < 60_000) return hit.value;
     const now = Date.now();
     // Two windows: the current one and the one before it, for the pass-rate change.
     const runs = store.listRuns({ workspaceId: req.params.id, since: now - 2 * days * 86_400_000, limit: 50_000 });
-    return computeInsights(runs, store.listBatches(req.params.id, 50), {
-      days, now, source,
-      minutesPerHeal: intParam(req.query.minutesPerHeal, 0, 480, d.minutesPerHeal),
-      tzOffsetMinutes: intParam(req.query.tz, -840, 840, 0),
-    });
+    const value = computeInsights(runs, store.listBatches(req.params.id, 50), { days, now, source, minutesPerHeal, tzOffsetMinutes });
+    if (version !== undefined) {
+      if (insightsCache.size >= 200) insightsCache.delete(insightsCache.keys().next().value!);
+      insightsCache.set(key, { version, at: now, value });
+    }
+    return value;
   }));
 
   app.get('/api/workspaces/:id/runs', wrap((req) => {

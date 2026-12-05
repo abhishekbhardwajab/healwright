@@ -1,6 +1,6 @@
 import type { Action, ElementTarget, TestCase, Assertion } from '../model/actions.js';
 import { describeAction } from '../model/actions.js';
-import { frameRootCode, locatorCode } from '../selectors/locator.js';
+import { frameRootCode, jsInt, jsString, locatorCode } from '../selectors/locator.js';
 
 export interface CodegenOptions {
   /** Hoist locators used more than once into named constants. */
@@ -11,8 +11,40 @@ export interface CodegenOptions {
   stepComments?: boolean;
 }
 
-const q = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
-const re = (s: string) => `/${s.replace(/\//g, '\\/')}/`;
+// Everything below writes values from a test into TypeScript source. A test can
+// come from an imported file or a teammate's edit, so no value is trusted to be
+// well-formed: strings go through jsString, numbers through jsInt, identifiers
+// through ident, and comments through comment (all line terminators removed).
+const q = jsString;
+/**
+ * A regular expression literal. Every "/" is escaped, every backslash keeps
+ * its partner, and line terminators become escapes, so no pattern can end the
+ * literal early. A pattern that is not a valid regular expression becomes
+ * new RegExp('...'), which fails at run time instead of breaking the file.
+ */
+const re = (raw: unknown) => {
+  const s = String(raw ?? '');
+  try { new RegExp(s); } catch { return `new RegExp(${q(s)})`; }
+  const lt: Record<string, string> = { '\n': 'n', '\r': 'r', '\u2028': 'u2028', '\u2029': 'u2029' };
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') {
+      const n = s[i + 1];
+      if (n === undefined) out += '\\\\';
+      else { out += '\\' + (lt[n] ?? n); i++; }
+    } else if (c === '/') out += '\\/';
+    else if (lt[c]) out += '\\' + lt[c];
+    else out += c;
+  }
+  return `/${out || '(?:)'}/`;
+};
+/** One-line comment text: CR, LF, U+2028 and U+2029 all end a // comment in JavaScript. */
+const comment = (s: unknown) => String(s ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ');
+/** Page variables are page, page1, page2...; anything else falls back to page. */
+const ident = (s: unknown, fallback = 'page') => (typeof s === 'string' && /^page\d{0,4}$/.test(s) ? s : fallback);
+/** Environment variable names for secrets. */
+const envVar = (s: string) => (/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(s) ? `process.env.${s}` : `process.env[${q(s)}]`);
 
 /**
  * Generate a standalone @playwright/test spec from the action model.
@@ -71,40 +103,41 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
 
   const fillValue = (v: string) => {
     if (!varNames.length || !/\$\{[\w.]+\}/.test(v)) return q(v);
-    const tpl = v.replace(/`/g, '\\`').replace(/\$\{([\w.]+)\}/g, (_m, n) => (varNames.includes(n) ? `\${testData.${safeKey(n)}}` : `\\\${${n}}`));
+    const tpl = v.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{(?![\w.]+\})/g, '\\${').replace(/\$\{([\w.]+)\}/g, (_m, n) => (varNames.includes(n) ? `\${testData.${safeKey(n)}}` : `\\\${${n}}`));
     return '`' + tpl + '`';
   };
 
   for (const a of actions) {
-    const p = a.pageAlias || 'page';
-    if (o.stepComments) out(`// ${a.name || describeAction(a)}`.replace(/\n/g, ' '));
+    const p = ident(a.pageAlias);
+    if (o.stepComments) out(`// ${comment(a.name || describeAction(a))}`);
     const pre: string[] = [];
     const post: string[] = [];
     if (a.signals?.dialog) {
       const d = a.signals.dialog;
-      pre.push(`${p}.once('dialog', (dialog) => dialog.${d.response}(${d.response === 'accept' && d.promptText !== undefined ? q(d.promptText) : ''}));`);
+      pre.push(`${p}.once('dialog', (dialog) => dialog.${d.response === 'accept' ? 'accept' : 'dismiss'}(${d.response === 'accept' && d.promptText !== undefined ? q(d.promptText) : ''}));`);
     }
     if (a.signals?.popup) {
-      pre.push(`const ${a.signals.popup}Promise = ${p}.waitForEvent('popup');`);
-      post.push(`const ${a.signals.popup} = await ${a.signals.popup}Promise;`);
+      const popup = ident(a.signals.popup, `page${actions.indexOf(a) + 1}`);
+      pre.push(`const ${popup}Promise = ${p}.waitForEvent('popup');`);
+      post.push(`const ${popup} = await ${popup}Promise;`);
     }
     if (a.signals?.download) {
-      const v = `download${a.id.replace(/\W/g, '').slice(-6)}`;
+      const v = `download${String(a.id ?? '').replace(/\W/g, '').slice(-6)}`;
       pre.push(`const ${v}Promise = ${p}.waitForEvent('download');`);
-      post.push(`const ${v} = await ${v}Promise; // ${a.signals.download.suggestedFilename}`);
+      post.push(`const ${v} = await ${v}Promise; // ${comment(a.signals.download.suggestedFilename)}`);
     }
     pre.forEach((l) => out(l));
     out(stepCode(a, p, loc, fillValue));
     post.forEach((l) => out(l));
     if (o.fallbackComments && a.target && a.target.selectors.length > 1) {
-      for (const s of a.target.selectors.slice(1, 4)) out(`//   fallback: ${locatorCode(frameRootCode(p, a.target.framePath), s)}`);
+      for (const s of a.target.selectors.slice(1, 4)) out(`//   fallback: ${comment(locatorCode(frameRootCode(p, a.target.framePath), s))}`);
     }
     if (o.stepComments) out();
   }
   while (lines[lines.length - 1] === '') lines.pop();
   lines.push('});');
   if (secretNames.length) {
-    lines.unshift(`// Secrets are never recorded. Provide them via environment variables: ${secretNames.join(', ')}`);
+    lines.unshift(`// Secrets are never recorded. Provide them via environment variables: ${comment(secretNames.join(', '))}`);
   }
   return lines.join('\n') + '\n';
 }
@@ -123,7 +156,7 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     case 'rightClick': return `await ${loc(p, a.target)}.click({ button: 'right' });`;
     case 'hover': return `await ${loc(p, a.target)}.hover();`;
     case 'fill':
-      if (a.secretVariable) return `await ${loc(p, a.target)}.fill(process.env.${a.secretVariable} ?? '');`;
+      if (a.secretVariable) return `await ${loc(p, a.target)}.fill(${envVar(a.secretVariable)} ?? '');`;
       return `await ${loc(p, a.target)}.fill(${fillValue(a.value)});`;
     case 'clear': return `await ${loc(p, a.target)}.clear();`;
     case 'press': return a.target ? `await ${loc(p, a.target)}.press(${q(a.key)});` : `await ${p}.keyboard.press(${q(a.key)});`;
@@ -136,12 +169,12 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     }
     case 'scroll':
       return a.target
-        ? `await ${loc(p, a.target)}.evaluate((el) => el.scrollTo(${a.x}, ${a.y}));`
-        : `await ${p}.evaluate(() => window.scrollTo(${a.x}, ${a.y}));`;
+        ? `await ${loc(p, a.target)}.evaluate((el) => el.scrollTo(${jsInt(a.x)}, ${jsInt(a.y)}));`
+        : `await ${p}.evaluate(() => window.scrollTo(${jsInt(a.x)}, ${jsInt(a.y)}));`;
     case 'dragTo': return `await ${loc(p, a.target)}.dragTo(${loc(p, a.destination)});`;
     case 'wait':
       switch (a.wait) {
-        case 'timeout': return `await ${p}.waitForTimeout(${a.ms ?? 1000}); // prefer an assertion over a fixed wait`;
+        case 'timeout': return `await ${p}.waitForTimeout(${jsInt(a.ms ?? 1000)}); // prefer an assertion over a fixed wait`;
         case 'loadState': return `await ${p}.waitForLoadState(${q(a.loadState ?? 'load')});`;
         case 'url': return `await ${p}.waitForURL(${a.urlPattern ? re(a.urlPattern) : "'**'"});`;
         case 'elementVisible': return `await ${loc(p, a.target!)}.waitFor({ state: 'visible' });`;
@@ -152,7 +185,7 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     case 'switchTab': return `await ${p}.bringToFront();`;
     case 'closeTab': return `await ${p}.close();`;
   }
-  return `// unsupported step ${(a as Action).type}`;
+  return `// unsupported step ${comment((a as Action).type)}`;
 }
 
 export function assertionCode(as: Assertion, p: string, l?: string): string {
@@ -170,7 +203,7 @@ export function assertionCode(as: Assertion, p: string, l?: string): string {
     case 'hasText': return `await expect(${l})${not}.toHaveText(${exp(as.expected)});`;
     case 'value': return `await expect(${l})${not}.toHaveValue(${exp(as.expected)});`;
     case 'attribute': return `await expect(${l})${not}.toHaveAttribute(${q(as.attribute ?? '')}, ${exp(as.expected)});`;
-    case 'count': return `await expect(${l})${not}.toHaveCount(${Number(as.expected ?? 0)});`;
+    case 'count': return `await expect(${l})${not}.toHaveCount(${jsInt(as.expected ?? 0)});`;
   }
 }
 
@@ -184,7 +217,7 @@ function targetsOf(a: Action): ElementTarget[] {
 function targetCode(alias: string, t: ElementTarget) {
   const sel = t.selectors[0];
   const root = frameRootCode(alias, t.framePath);
-  return sel ? locatorCode(root, sel) : `${root}.locator('${t.tagName.toLowerCase()}')`;
+  return sel ? locatorCode(root, sel) : `${root}.locator(${q(String(t.tagName ?? '*').toLowerCase())})`;
 }
 
 function varNameFor(t: ElementTarget): string {
@@ -197,6 +230,6 @@ function varNameFor(t: ElementTarget): string {
   return base.toLowerCase().endsWith(suffix.toLowerCase()) ? base : base + suffix;
 }
 
-const safeKey = (k: string) => k.replace(/\W/g, '_');
+const safeKey = (k: string) => k.replace(/\W/g, '_').replace(/^(?=\d)/, '_');
 /** Test-data env vars are prefixed so they never collide with OS variables such as USER or PATH. */
 const envName = (k: string) => 'TEST_' + k.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/\W+/g, '_').toUpperCase();

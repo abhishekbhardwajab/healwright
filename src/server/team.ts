@@ -1,11 +1,12 @@
 import type express from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { newId } from '../model/actions.js';
 import type { Store } from '../store/Store.js';
 import { Access, HttpError, notFound } from '../team/access.js';
 import {
-  INVITE_TTL_MS, LOCAL_USER_ID, SESSION_COOKIE, SESSION_TTL_MS, burnPasswordCheck, checkPasswordStrength, hashPassword,
-  issueToken, normalizeEmail, randomSecret, readCookie, sha256, verifyPassword, type AuthProvider, type Principal,
+  INVITE_TTL_MS, LOCAL_USER_ID, SESSION_COOKIE, SESSION_TTL_MS, burnPasswordCheckAsync, checkPasswordStrength, hashPasswordAsync,
+  issueToken, normalizeEmail, randomSecret, readCookie, sha256, verifyPasswordAsync, type AuthProvider, type Principal,
 } from '../team/auth.js';
 import { DEFAULT_WORKSPACE_ID, isRole, type Comment, type User } from '../team/types.js';
 
@@ -37,6 +38,11 @@ const text = (v: unknown, field: string, max: number) => {
   return s;
 };
 
+const sameSecret = (a: string, b: string) => {
+  const x = createHash('sha256').update(a).digest(), y = createHash('sha256').update(b).digest();
+  return timingSafeEqual(x, y);
+};
+
 function isLocalRequest(req: IncomingMessage) {
   const a = req.socket.remoteAddress ?? '';
   return (a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1') && !req.headers['x-forwarded-for'];
@@ -52,7 +58,11 @@ const clearSessionCookie = (res: express.Response) => res.setHeader('Set-Cookie'
 export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
   const { store, access, auth, wrap, who } = d;
   const localOnly = () => { if (auth.mode !== 'local') throw new HttpError(400, `Not available with sign-in mode "${auth.mode}"`); };
-  const hasAccounts = () => store.listUsers().some((u) => u.id !== LOCAL_USER_ID && store.getCredential(u.id));
+  const hasPasswords = () => store.listUsers().some((u) => u.id !== LOCAL_USER_ID && store.getCredential(u.id));
+  // People can have accounts without a password: single sign-on identities, or administrators
+  // named in AUTH_ADMINS. While any exist, only SETUP_TOKEN may run setup, so a request from this
+  // machine (or through a reverse proxy on it) cannot claim an SSO admin's email and set a password.
+  const hasAccounts = () => store.listUsers().some((u) => u.id !== LOCAL_USER_ID && (store.getCredential(u.id) || u.identities?.length || u.admin));
 
   const login = (req: express.Request, res: express.Response, user: User) => {
     const { secret } = issueToken(store, user.id, 'session');
@@ -68,7 +78,7 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
     return {
       mode: auth.mode,
       user: p ? publicUser(p.user, p.user.id) : null,
-      needsSetup: auth.mode === 'local' && !hasAccounts(),
+      needsSetup: auth.mode === 'local' && !hasPasswords() && !hasAccounts(),
       /** Email + password sign-in is offered. */
       passwords: auth.mode === 'local',
       /** Single sign-on buttons: start at /api/auth/sso/<id>/start. */
@@ -77,31 +87,37 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
     };
   }));
 
-  app.post('/api/auth/setup', wrap((req, res) => {
+  app.post('/api/auth/setup', wrap(async (req, res) => {
     localOnly();
-    if (hasAccounts()) throw new HttpError(409, 'Setup is already done; sign in instead');
+    if (hasPasswords()) throw new HttpError(409, 'Setup is already done; sign in instead');
     const body = req.body as { name?: string; email?: string; password?: string; setupToken?: string };
-    if (!isLocalRequest(req) && !(d.setupToken && body.setupToken === d.setupToken)) {
+    const withToken = !!d.setupToken && sameSecret(String(body.setupToken ?? ''), d.setupToken);
+    if (hasAccounts() && !withToken) throw new HttpError(409, 'People already sign in here with single sign-on; ask an administrator, or pass SETUP_TOKEN');
+    if (!isLocalRequest(req) && !withToken) {
       throw new HttpError(403, 'Create the first admin from the machine running the studio, or pass SETUP_TOKEN');
     }
     const email = normalizeEmail(body.email);
     const name = text(body.name, 'Name', 80);
-    const hash = hashPassword(checkPasswordStrength(body.password));
-    const user = store.saveUser({ ...(store.findUserByEmail(email) ?? { id: newId('user'), createdAt: Date.now() }), name, email, admin: true, disabled: false });
+    const hash = await hashPasswordAsync(checkPasswordStrength(body.password));
+    if (hasPasswords()) throw new HttpError(409, 'Setup is already done; sign in instead'); // another setup finished meanwhile
+    // Only the SETUP_TOKEN holder (the server's operator) may give an existing account a password.
+    const existing = store.findUserByEmail(email);
+    if (existing && !withToken) throw new HttpError(409, 'An account with this email already exists; sign in instead');
+    const user = store.saveUser({ ...(existing ?? { id: newId('user'), createdAt: Date.now() }), name, email, admin: true, disabled: false });
     store.saveCredential({ userId: user.id, hash, updatedAt: Date.now() });
     access.log({ user }, { workspaceId: null, action: 'user.created', targetType: 'user', targetId: user.id, details: { admin: true, via: 'setup' } });
     return login(req, res, user);
   }));
 
-  app.post('/api/auth/login', wrap((req, res) => {
+  app.post('/api/auth/login', wrap(async (req, res) => {
     localOnly();
     const { email, password } = req.body as { email?: string; password?: string };
     const pw = String(password ?? '');
     let user: User | undefined;
     try { user = store.findUserByEmail(normalizeEmail(email)); } catch { /* invalid email: same answer as a wrong password */ }
     const cred = user && !user.disabled ? store.getCredential(user.id) : undefined;
-    if (!user || !cred) burnPasswordCheck(pw);
-    if (!user || !cred || !verifyPassword(pw, cred.hash)) {
+    if (!user || !cred) await burnPasswordCheckAsync(pw);
+    if (!user || !cred || !(await verifyPasswordAsync(pw, cred.hash))) {
       access.log({ user: { id: user?.id ?? 'anonymous' } }, { workspaceId: null, action: 'auth.login_failed', targetType: 'user', targetId: user?.id, details: { email: String(email ?? '').slice(0, 254) } });
       throw new HttpError(401, 'Wrong email or password');
     }
@@ -114,7 +130,7 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
     clearSessionCookie(res);
   }));
 
-  app.post('/api/auth/accept-invite', wrap((req, res) => {
+  app.post('/api/auth/accept-invite', wrap(async (req, res) => {
     localOnly();
     const { code, password, name } = req.body as { code?: string; password?: string; name?: string };
     const pw = checkPasswordStrength(password);
@@ -123,20 +139,23 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
     let user = store.getUser(inv.userId);
     if (!user || user.disabled) throw new HttpError(400, 'This account is no longer active');
     if (name && String(name).trim()) user = store.saveUser({ ...user, name: text(name, 'Name', 80) });
-    store.saveCredential({ userId: user.id, hash: hashPassword(pw), updatedAt: Date.now() });
+    const hash = await hashPasswordAsync(pw);
+    user = store.getUser(user.id);
+    if (!user || user.disabled) throw new HttpError(400, 'This account is no longer active');
+    store.saveCredential({ userId: user.id, hash, updatedAt: Date.now() });
     // A new password signs out every other browser.
     for (const t of store.listTokens(user.id)) if (t.kind === 'session') store.deleteToken(t.id);
     access.log({ user }, { workspaceId: null, action: 'auth.password_set', targetType: 'user', targetId: user.id, details: { via: 'invite' } });
     return login(req, res, user);
   }));
 
-  app.put('/api/auth/password', wrap((req) => {
+  app.put('/api/auth/password', wrap(async (req) => {
     localOnly();
     const p = who(req);
     const { current, next } = req.body as { current?: string; next?: string };
     const cred = store.getCredential(p.user.id);
-    if (!cred || !verifyPassword(String(current ?? ''), cred.hash)) throw new HttpError(403, 'Current password is wrong');
-    store.saveCredential({ userId: p.user.id, hash: hashPassword(checkPasswordStrength(next)), updatedAt: Date.now() });
+    if (!cred || !(await verifyPasswordAsync(String(current ?? ''), cred.hash))) throw new HttpError(403, 'Current password is wrong');
+    store.saveCredential({ userId: p.user.id, hash: await hashPasswordAsync(checkPasswordStrength(next)), updatedAt: Date.now() });
     for (const t of store.listTokens(p.user.id)) if (t.kind === 'session' && t.id !== p.tokenId) store.deleteToken(t.id);
     access.log(p, { workspaceId: null, action: 'auth.password_set', targetType: 'user', targetId: p.user.id, details: { via: 'change' } });
   }));

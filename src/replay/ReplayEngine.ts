@@ -10,6 +10,7 @@ import {
 } from '../model/actions.js';
 import { buildLocator, frameRoot, selectorLabel } from '../selectors/locator.js';
 import { assertNavigable } from '../net/navigation.js';
+import { browserNetworkFromEnv, guardContext, type BrowserNetworkPolicy } from '../net/browserGuard.js';
 import type { SecretVault } from '../recorder/secrets.js';
 import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
@@ -30,6 +31,8 @@ export interface ReplayDeps {
    * Unset = no restriction (local CLI runs of the user's own tests).
    */
   fileRoots?: string[];
+  /** What the replay browser may reach (see src/net/browserGuard.ts). Default: BROWSER_NETWORK. */
+  network?: BrowserNetworkPolicy;
 }
 
 const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing'>> = {
@@ -72,6 +75,8 @@ export class ReplayEngine extends EventEmitter {
   }
 
   private get o() { return { ...DEFAULTS, ...this.options }; }
+  private _network?: BrowserNetworkPolicy;
+  private get network(): BrowserNetworkPolicy { return (this._network ??= this.deps.network ?? browserNetworkFromEnv()); }
   private get aiHealing() { return this.deps.ai ? (this.options.aiHealing ?? 'suggest') : 'off'; }
   private healer?: AiHealer;
 
@@ -106,6 +111,7 @@ export class ReplayEngine extends EventEmitter {
         if (headed) this.log('info', 'Replaying in a live browser window');
         this.context = await browser.newContext({ viewport: this.test.viewport, acceptDownloads: true });
         this.context.setDefaultTimeout(this.o.stepTimeoutMs);
+        await guardContext(this.context, this.network);
         // The recorder script is loaded only for its selector engine (used by AI healing);
         // without the recording binding it captures nothing.
         if (this.aiHealing !== 'off') await this.context.addInitScript({ content: INJECTED });
@@ -115,7 +121,7 @@ export class ReplayEngine extends EventEmitter {
         const first = actions[indices[0]];
         if (first && first.type !== 'navigate' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
           this.log('info', `Opening ${first.metadata.url} to start from step ${indices[0] + 1}`);
-          assertNavigable(first.metadata.url);
+          assertNavigable(first.metadata.url, { network: this.network });
           await page.goto(first.metadata.url, { waitUntil: 'domcontentloaded' });
         }
       }
@@ -314,7 +320,7 @@ export class ReplayEngine extends EventEmitter {
     const download = a.signals?.download ? page.waitForEvent('download', { timeout }) : null;
 
     switch (a.type) {
-      case 'navigate': assertNavigable(a.url); await page.goto(a.url, { timeout, waitUntil: 'domcontentloaded' }); break;
+      case 'navigate': assertNavigable(a.url, { network: this.network }); await page.goto(a.url, { timeout, waitUntil: 'domcontentloaded' }); break;
       case 'goBack': await page.goBack({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'goForward': await page.goForward({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'reload': await page.reload({ timeout, waitUntil: 'domcontentloaded' }); break;
