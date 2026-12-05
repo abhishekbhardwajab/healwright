@@ -314,7 +314,7 @@ export class ReplayEngine extends EventEmitter {
     const download = a.signals?.download ? page.waitForEvent('download', { timeout }) : null;
 
     switch (a.type) {
-      case 'navigate': assertNavigable(a.url); await page.goto(a.url, { timeout, waitUntil: 'domcontentloaded' }); break;
+      case 'navigate': { const url = this.value(a.url); assertNavigable(url); await page.goto(url, { timeout, waitUntil: 'domcontentloaded' }); break; }
       case 'goBack': await page.goBack({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'goForward': await page.goForward({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'reload': await page.reload({ timeout, waitUntil: 'domcontentloaded' }); break;
