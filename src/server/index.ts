@@ -1,3 +1,4 @@
+import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
@@ -425,6 +426,39 @@ export async function startServer(cfg: ServerConfig) {
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
     return saved;
+  }));
+  // Test doctor: static checks with one-click fixes.
+  app.get('/api/tests/:id/lint', wrap((req) => {
+    const t = test(req, req.params.id, 'viewer');
+    const findings = lintTest(t);
+    return { testId: t.id, score: healthScore(findings), findings };
+  }));
+  app.post('/api/tests/:id/lint/fix', wrap((req) => {
+    const p = who(req);
+    const t = test(req, req.params.id, 'editor');
+    const ids = (req.body as { ids?: unknown }).ids;
+    if (ids !== undefined && (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string'))) throw new Error('ids must be a list of finding ids');
+    const r = applyFixes(t, ids as string[] | undefined);
+    if (!r.applied.length) return { applied: [], test: t, score: healthScore(lintTest(t)), findings: lintTest(t) };
+    // Passwords leave the saved test and go to the test's in-memory vault, like recorded passwords.
+    if (Object.keys(r.secrets).length) {
+      const v = vaults.get(t.id) ?? new SecretVault();
+      for (const [k, val] of Object.entries(r.secrets)) v.set(k, val);
+      vaults.set(t.id, v);
+    }
+    const saved = store.saveTest({ ...r.test, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id });
+    access.log(p, { workspaceId: t.projectId, action: 'test.updated', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, via: 'doctor', fixes: r.applied.length } });
+    pushTest(saved);
+    const findings = lintTest(saved);
+    return { applied: r.applied, secrets: Object.keys(r.secrets), variables: Object.keys(r.variables), test: saved, score: healthScore(findings), findings };
+  }));
+  app.get('/api/lint', wrap((req) => {
+    const p = who(req);
+    const ws = req.query.workspaceId ? String(req.query.workspaceId) : access.defaultWorkspaceFor(p);
+    access.require(p, ws, 'viewer');
+    const tests = store.listTests(ws);
+    const per = tests.map((t) => { const f = lintTest(t); return { testId: t.id, name: t.name, score: healthScore(f), errors: f.filter((x) => x.severity === 'error').length, warnings: f.filter((x) => x.severity === 'warning').length, info: f.filter((x) => x.severity === 'info').length }; });
+    return { workspaceId: ws, score: per.length ? Math.round(per.reduce((n, x) => n + x.score, 0) / per.length) : 100, tests: per.sort((a, b) => a.score - b.score), suite: lintSuite(tests) };
   }));
   app.delete('/api/tests/:id', wrap((req) => {
     const p = who(req);
