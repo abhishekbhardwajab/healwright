@@ -91,14 +91,15 @@ export function saveMetrics(m: ScenarioMetrics) {
 // ---------------------------------------------------------------------------
 export const GEN_DIR = path.join(TMP, 'generated');
 
-export function writeGenerated(name: string, test: TestCase) {
-  mkdirSync(GEN_DIR, { recursive: true });
-  const file = path.join(GEN_DIR, name.replace(/\W+/g, '-') + '.spec.ts');
+export function writeGenerated(name: string, test: TestCase, dir = GEN_DIR) {
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, name.replace(/\W+/g, '-') + '.spec.ts');
   writeFileSync(file, generatePlaywrightTest(test));
   return file;
 }
 
-export function runGenerated(env: Record<string, string> = {}): Promise<{ code: number; report: any; stderr: string }> {
+export function runGenerated(env: Record<string, string> = {}, dir = GEN_DIR): Promise<{ code: number; report: any; stderr: string }> {
+  const GEN_DIR = dir;
   writeFileSync(path.join(GEN_DIR, 'playwright.config.ts'),
     `import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: '.', timeout: 30000, workers: 4, reporter: [['json', { outputFile: 'report.json' }]], use: { trace: 'off' } });\n`);
   const cleanEnv: Record<string, string> = {};

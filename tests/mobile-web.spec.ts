@@ -5,7 +5,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { bootServer, settle, toTest, replay, types, writeGenerated, runGenerated, GEN_DIR } from './helpers.js';
+import { bootServer, settle, toTest, replay, types, writeGenerated, runGenerated, TMP } from './helpers.js';
 import { RecorderSession } from '../src/recorder/RecorderSession.js';
 import { listDevices, parseDeviceOverride, deviceContextOptions, findDevice } from '../src/mobile/devices.js';
 import { generatePlaywrightTest } from '../src/codegen/playwright.js';
@@ -101,8 +101,10 @@ test('record taps and a swipe on an emulated iPhone, replay on iPhone and Pixel,
   expect(code).toContain(`devices['iPhone 15']`);
   expect(code).toContain('.tap();');
   expect(code).toContain(`await swipe(page, `);
-  rmSync(GEN_DIR, { recursive: true, force: true });
-  writeGenerated('mobile-carousel', t);
-  const r = await runGenerated();
+  // Own folder: scenarios.spec.ts runs its generated specs from GEN_DIR in parallel.
+  const dir = path.join(TMP, 'generated-mobile');
+  rmSync(dir, { recursive: true, force: true });
+  writeGenerated('mobile-carousel', t, dir);
+  const r = await runGenerated({}, dir);
   expect(r.code, r.stderr + JSON.stringify(r.report?.suites?.[0]?.specs?.[0]?.tests?.[0]?.results?.[0]?.errors ?? r.report?.errors)).toBe(0);
 });
