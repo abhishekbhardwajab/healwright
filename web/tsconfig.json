@@ -3,7 +3,7 @@
     "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx",
     "strict": true, "skipLibCheck": true, "noEmit": true, "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "allowImportingTsExtensions": false,
-    "paths": { "@model/*": ["../src/model/*"], "@insights/*": ["../src/insights/*"] }
+    "paths": { "@model/*": ["../src/model/*"], "@insights/*": ["../src/insights/*"], "@data/*": ["../src/data/*"] }
   },
-  "include": ["src", "../src/model", "../src/insights/types.ts", "../src/insights/analytics.ts"]
+  "include": ["src", "../src/model", "../src/insights/types.ts", "../src/insights/analytics.ts", "../src/data/csv.ts", "../src/data/generators.ts"]
 }

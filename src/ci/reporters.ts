@@ -73,6 +73,7 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
     ci.commit ? `Commit <code>${html(ci.commit.slice(0, 12))}</code>` : '',
     ci.runUrl && /^https?:\/\//.test(ci.runUrl) ? `<a href="${html(ci.runUrl)}">CI run</a>` : '',
     r.options.baseUrl ? `Base URL <code>${html(r.options.baseUrl)}</code>` : '',
+    r.options.seed ? `Data seed <code>${html(r.options.seed)}</code>` : '',
     `${new Date(r.startedAt).toISOString()} · ${secs(r.finishedAt - r.startedAt)}s`,
   ].filter(Boolean).join(' · ');
   const tests = [...r.tests].sort((a, b) => order(a) - order(b)).map((t) => {
@@ -130,6 +131,7 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
     }
     lines.push('');
   }
+  if (r.options.seed && (T.failed || T.flaky)) lines.push(`Generated test data seed: \`${r.options.seed}\` (re-run with \`--seed ${r.options.seed}\` to reproduce the same values)`, '');
   if (reportUrl) lines.push(`[Full report](${reportUrl})`, '');
   return lines.join('\n');
 }

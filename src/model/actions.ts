@@ -242,6 +242,11 @@ export interface TestCase {
   viewport: { width: number; height: number };
   /** Non-secret test data, referenced from fill values as ${name}. */
   variables: Record<string, string>;
+  /**
+   * Data-driven runs: one run per row, each row's columns used as variables
+   * (on top of `variables`). Absent or empty = one run with `variables` only.
+   */
+  dataRows?: Array<Record<string, string>>;
   actions: Action[];
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
@@ -307,6 +312,10 @@ export interface ExecutionOptions {
   /** Pause between steps, so a live replay can be followed by eye. */
   stepDelayMs?: number;
   variables?: Record<string, string>;
+  /** Seed for generated data (${fake.email}, ${unique}…). Same seed, same values: use it to reproduce a run. */
+  seed?: string;
+  /** Which of the test's data rows to use (0-based). Default: the first row, if the test has any. */
+  dataRow?: number;
   /**
    * AI healing when every recorded locator fails: 'off'; 'suggest' (heal the run and
    * propose the fix for review); 'auto' (also apply the fix to the saved test).
@@ -328,6 +337,8 @@ export interface Execution {
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
+  /** Test data used by this run: the seed for generated values, the data row, and what was generated. */
+  data?: { seed: string; row?: number; rowLabel?: string; generated: Record<string, string> };
 }
 
 let counter = 0;

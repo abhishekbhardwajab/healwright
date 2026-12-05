@@ -1,3 +1,4 @@
+import { normalizeRows } from '../data/csv.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { TestCase } from '../model/actions.js';
@@ -42,7 +43,12 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     viewport: t.viewport ?? { width: 1280, height: 800 },
     variables: t.variables ?? {},
     actions: t.actions,
+    ...(t.dataRows !== undefined ? { dataRows: rows(t.dataRows) } : {}),
   };
+}
+
+function rows(r: unknown) {
+  try { return normalizeRows(r); } catch (e) { throw new ConfigError(`dataRows: ${(e as Error).message}`); }
 }
 
 /** Exported test files: single tests, arrays of tests, or { tests: [...] }. Directories are searched recursively for *.json. */
