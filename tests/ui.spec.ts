@@ -4,6 +4,7 @@
  * keyboard forwarded over WebSocket to the remote Chromium) → stop → inspect
  * steps and generated code → replay → see results.
  */
+import type { RecorderSession } from '../src/recorder/RecorderSession.js';
 import { test, expect, type Page } from '@playwright/test';
 import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -19,7 +20,7 @@ test.afterAll(async () => { await ctx.server.close(); });
 
 /** Click on the studio's live view at the position of an element inside the remote page. */
 async function clickRemote(studio: Page, selector: (p: import('playwright').Page) => import('playwright').Locator, opts: { clickCount?: number } = {}) {
-  const session = [...ctx.server.sessions.values()][0];
+  const session = [...ctx.server.sessions.values()][0] as RecorderSession;
   const box = await selector(session.page).boundingBox();
   if (!box) throw new Error('remote element not visible');
   const img = studio.getByRole('img', { name: 'Remote browser' });
@@ -49,7 +50,7 @@ test('record, inspect code and replay entirely through the studio UI', async ({ 
   await studio.keyboard.type('s3cret!', { delay: 20 });
   await clickRemote(studio, (p) => p.getByText('Remember me'));
   await clickRemote(studio, (p) => p.getByRole('button', { name: 'Login' }));
-  await expect.poll(() => [...ctx.server.sessions.values()][0].page.url()).toContain('dashboard.html');
+  await expect.poll(() => ([...ctx.server.sessions.values()][0] as RecorderSession).page.url()).toContain('dashboard.html');
 
   // assertion via picker in the live view
   await studio.getByTestId('assert-mode').click();

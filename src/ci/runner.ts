@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describeAction, type Action, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
-import { ReplayEngine } from '../replay/ReplayEngine.js';
+import { createEngine } from '../replay/engines.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
@@ -35,6 +35,8 @@ export interface RunOptions {
   onResult?: (r: TestRunResult, index: number, total: number) => void;
   onStart?: (t: LoadedTest, attempt: number) => void;
   env?: NodeJS.ProcessEnv;
+  /** Mobile web: run every web test on this device profile ("Pixel 7", "iPhone 15 landscape", "desktop"). */
+  device?: string;
 }
 
 /** Origin a test was recorded against: startUrl, else the first navigate step. */
@@ -95,13 +97,14 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
     o.onStart?.(item, attempt);
-    const engine = new ReplayEngine(test, {
+    const engine = createEngine(test, {
       stepTimeoutMs: o.stepTimeoutMs,
+      device: o.device,
       screenshots: o.screenshots ?? 'on-failure',
       variables: o.variables,
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
-    }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai });
+    }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai, env: o.env });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
     clearTimeout(timer);
@@ -122,6 +125,7 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     attempts,
     healedSteps: last.steps.filter((s) => s.healed).length,
     healProposals,
+    ...(last.device ? { device: last.device } : {}),
     ...(outcome === 'failed' ? firstFailure(last) : {}),
   };
 

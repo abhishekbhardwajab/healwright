@@ -1,3 +1,4 @@
+import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
@@ -48,6 +49,10 @@ Running:
                            safety gate back to the test files (with --update-tests).
   --update-tests           Allow --ai-healing auto to rewrite single-test JSON files
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
+  --device <name>          Mobile web: run web tests on a phone/tablet profile, e.g. "Pixel 7",
+                           "iPhone 15 landscape"; "desktop" turns a test's own emulation off.
+                           "--device list" prints the profiles. (default: HEALWRIGHT_DEVICE)
+                           Native app tests run through Appium at APPIUM_URL (default http://127.0.0.1:4723).
 
 Output:
   --report-dir <dir>       junit.xml, index.html, results.json and screenshots (default: healwright-report)
@@ -140,6 +145,7 @@ async function run(args: string[], io: Io): Promise<number> {
       'allow-no-tests': { type: 'boolean' },
       upload: { type: 'string' },
       workspace: { type: 'string' },
+      device: { type: 'string' },
     },
   });
   const env = io.env;
@@ -160,6 +166,13 @@ async function run(args: string[], io: Io): Promise<number> {
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
   const stepTimeoutMs = int(values['step-timeout'], 'step-timeout', 1, 10) * 1000;
+
+  const device = values.device ?? env.HEALWRIGHT_DEVICE ?? undefined;
+  if (device === 'list') {
+    for (const d of listDevices()) io.out(`${d.name}\t${d.os}\t${d.kind}\t${d.viewport.width}x${d.viewport.height}${d.featured ? '\t*' : ''}`);
+    return EXIT.OK;
+  }
+  if (device) { try { parseDeviceOverride(device); } catch (e) { throw new ConfigError(`--device: ${(e as Error).message}`); } }
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
@@ -187,12 +200,12 @@ async function run(args: string[], io: Io): Promise<number> {
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
-  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
+  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''}${device ? ` on ${device}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
 
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, device,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
   const files = writeReports(report, reportDir, artifactsDir);

@@ -11,6 +11,9 @@ import { SecretVault } from './secrets.js';
 import { assertNavigable } from '../net/navigation.js';
 import { buildLocator, frameRoot } from '../selectors/locator.js';
 import { mergeAction, rawEventToAction, sameTarget, type RawEvent } from './normalize.js';
+import type { DeviceSetting } from '../model/actions.js';
+import { deviceContextOptions, deviceViewport } from '../mobile/devices.js';
+import { classifySwipe, touchDrag, type Point } from '../mobile/touch.js';
 
 export { sameTarget, type RawEvent };
 
@@ -33,6 +36,11 @@ export interface RecorderOptions {
    * tabs, back/forward and native dropdowns included); the studio mirrors it.
    */
   live?: boolean;
+  /**
+   * Mobile web: emulate this device (viewport, user agent, touch). Input from
+   * the studio's view is turned into touch: a click becomes a tap, a drag a swipe.
+   */
+  device?: DeviceSetting;
 }
 
 /** Address-bar style transitions (Chromium's PAGE_TRANSITION_* core types). */
@@ -77,13 +85,17 @@ export class RecorderSession extends EventEmitter {
     mkdirSync(opts.uploadsDir, { recursive: true });
   }
 
-  get viewport() { return this.opts.viewport ?? { width: 1280, height: 800 }; }
+  get viewport() { return this.opts.device ? deviceViewport(this.opts.device) : this.opts.viewport ?? { width: 1280, height: 800 }; }
+  get device() { return this.opts.device; }
+  /** The recording context emulates a touch screen. */
+  get hasTouch() { return !!this.opts.device; }
   get page(): Page { return this.pages.get(this.activeAlias)!; }
   get live() { return !!this.opts.live; }
 
   async start(url?: string) {
     const browser = await getBrowser({ headed: this.live });
-    this.context = await browser.newContext({ viewport: this.viewport, acceptDownloads: true });
+    const emulation = this.opts.device ? deviceContextOptions(this.opts.device) : { viewport: this.viewport };
+    this.context = await browser.newContext({ ...emulation, acceptDownloads: true });
     await this.context.exposeBinding('__rp_emit', (source, ev: RawEvent) => {
       // serialize: preserves event order and lets async enrichment finish in order
       this.queue = this.queue.then(() => this.onRawEvent(source.frame, source.page, ev)).catch((e) => this.log('error', String(e)));
@@ -441,9 +453,16 @@ export class RecorderSession extends EventEmitter {
     return this.inputQueue;
   }
 
+  /** Touch mode: where the (mouse-emulated) finger went down, and where it is now. */
+  private finger?: { start: Point; last: Point };
+
   private async dispatchInput(ev: InputEvent) {
     const page = this.page;
     if (!page) return;
+    if (this.hasTouch && (ev.type === 'mousedown' || ev.type === 'mouseup' || ev.type === 'mousemove') && (ev.button ?? 'left') === 'left') {
+      await this.dispatchTouch(page, ev);
+      return;
+    }
     switch (ev.type) {
       case 'mousemove': await page.mouse.move(ev.x, ev.y); break;
       case 'mousedown': await page.mouse.move(ev.x, ev.y); await page.mouse.down({ button: ev.button ?? 'left', clickCount: ev.clickCount ?? 1 }); break;
@@ -453,6 +472,23 @@ export class RecorderSession extends EventEmitter {
       case 'keyup': await page.keyboard.up(ev.key); break;
       case 'text': await page.keyboard.insertText(ev.text); break;
     }
+  }
+
+  /**
+   * A touch device gets touch input: mouse down + up in place = tap, mouse down,
+   * move, up = a finger drag (a swipe, or a scroll when the page pans). Sent as
+   * real CDP touch events, so the page sees trusted touch/pointer events with
+   * pointerType "touch", exactly as on a phone.
+   */
+  private async dispatchTouch(page: Page, ev: Extract<InputEvent, { type: 'mousedown' | 'mouseup' | 'mousemove' }>) {
+    const at = { x: ev.x, y: ev.y };
+    if (ev.type === 'mousedown') { this.finger = { start: at, last: at }; return; }
+    if (ev.type === 'mousemove') { if (this.finger) this.finger.last = at; return; }
+    const f = this.finger;
+    this.finger = undefined;
+    if (!f) return;
+    if (!classifySwipe(f.start, at, 10)) await page.touchscreen.tap(f.start.x, f.start.y);
+    else await touchDrag(page, f.start, at, 250);
   }
 
   // ---------------------------------------------------------------------------

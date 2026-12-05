@@ -67,6 +67,8 @@ export interface RunRecord {
   failedStep?: number;
   steps: RunStepRecord[];
   heals: HealRecord[];
+  /** Emulated device (mobile web) or native platform + device the run used. */
+  device?: string;
 }
 
 /** One uploaded results.json. */

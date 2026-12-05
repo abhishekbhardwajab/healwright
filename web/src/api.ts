@@ -64,7 +64,9 @@ export const teamApi = {
 };
 
 export const api = {
-  startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string) => call<{ id: string; viewport: { width: number; height: number }; live: boolean }>('POST', '/api/sessions', { url, testId, live, workspaceId }),
+  startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
+    call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
+  devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
   status: () => call<{ liveBrowser: boolean; ai: { enabled: boolean; model: string | null } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),

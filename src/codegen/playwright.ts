@@ -18,7 +18,7 @@ const re = (s: string) => `/${s.replace(/\//g, '\\/')}/`;
  * Generate a standalone @playwright/test spec from the action model.
  * Pure function: no browser needed, safe to call on every edit.
  */
-export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'>, opts: CodegenOptions = {}): string {
+export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'device' | 'viewport'>>, opts: CodegenOptions = {}): string {
   const o = { reuseLocators: true, fallbackComments: false, stepComments: true, ...opts };
   const actions = test.actions.filter((a) => !a.disabled);
   const lines: string[] = [];
@@ -55,8 +55,19 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     return hoisted.get(code) ?? code;
   };
 
-  lines.push(`import { test, expect } from '@playwright/test';`);
+  const device = test.device;
+  const usesSwipe = actions.some((a) => a.type === 'swipe');
+  lines.push(`import { test, expect${device ? ', devices' : ''} } from '@playwright/test';`);
+  if (usesSwipe) lines.push(`import type { Locator, Page } from '@playwright/test';`);
   lines.push('');
+  if (device) {
+    // defaultBrowserType is dropped: it can only be set per project, and the test should run in any browser.
+    lines.push(`// Mobile web: emulates ${device.name}${device.landscape ? ' in landscape' : ''} (viewport, user agent, touch).`);
+    lines.push(`const { defaultBrowserType: _browser, ...device } = devices[${q(device.name)}];`);
+    if (device.landscape && test.viewport) lines.push(`test.use({ ...device, viewport: { width: ${test.viewport.width}, height: ${test.viewport.height} } });`);
+    else lines.push('test.use(device);');
+    lines.push('');
+  }
   if (varNames.length) {
     lines.push('const testData = {');
     for (const v of varNames) lines.push(`  ${safeKey(v)}: process.env.${envName(v)} ?? ${q(test.variables[v])},`);
@@ -103,6 +114,7 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
   }
   while (lines[lines.length - 1] === '') lines.pop();
   lines.push('});');
+  if (usesSwipe) lines.push('', ...SWIPE_HELPER);
   if (secretNames.length) {
     lines.unshift(`// Secrets are never recorded. Provide them via environment variables: ${secretNames.join(', ')}`);
   }
@@ -139,6 +151,8 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
         ? `await ${loc(p, a.target)}.evaluate((el) => el.scrollTo(${a.x}, ${a.y}));`
         : `await ${p}.evaluate(() => window.scrollTo(${a.x}, ${a.y}));`;
     case 'dragTo': return `await ${loc(p, a.target)}.dragTo(${loc(p, a.destination)});`;
+    case 'tap': return `await ${loc(p, a.target)}.tap();`;
+    case 'swipe': return `await swipe(${p}, ${a.target ? loc(p, a.target) : 'null'}, ${q(a.direction)}, ${a.distance});`;
     case 'wait':
       switch (a.wait) {
         case 'timeout': return `await ${p}.waitForTimeout(${a.ms ?? 1000}); // prefer an assertion over a fixed wait`;
@@ -154,6 +168,36 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
   }
   return `// unsupported step ${(a as Action).type}`;
 }
+
+/** Emitted once into specs with swipe steps: a real touch drag (Chromium CDP), else synthetic touch events. */
+const SWIPE_HELPER = [
+  '/** Touch swipe from the element\'s centre (or the screen centre) by `distance` px. */',
+  "async function swipe(page: Page, target: Locator | null, direction: 'up' | 'down' | 'left' | 'right', distance: number) {",
+  '  const vp = page.viewportSize()!;',
+  '  const box = target ? await target.boundingBox() : null;',
+  '  const from = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: vp.width / 2, y: vp.height / 2 };',
+  "  const to = { x: from.x + (direction === 'left' ? -distance : direction === 'right' ? distance : 0), y: from.y + (direction === 'up' ? -distance : direction === 'down' ? distance : 0) };",
+  '  const steps = 15;',
+  "  if (page.context().browser()?.browserType().name() === 'chromium') {",
+  '    const cdp = await page.context().newCDPSession(page);',
+  "    const pt = (x: number, y: number) => [{ x: Math.round(x), y: Math.round(y), id: 1 }];",
+  "    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from.x, from.y) });",
+  '    for (let i = 1; i <= steps; i++) {',
+  "      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps) });",
+  '      await page.waitForTimeout(16);',
+  '    }',
+  '    await page.waitForTimeout(120); // hold still before lifting, so no fling swallows the next tap',
+  "    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(to.x, to.y) });",
+  "    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });",
+  '    await cdp.detach();',
+  '    return;',
+  '  }',
+  '  await page.mouse.move(from.x, from.y);',
+  '  await page.mouse.down();',
+  '  await page.mouse.move(to.x, to.y, { steps });',
+  '  await page.mouse.up();',
+  '}',
+];
 
 export function assertionCode(as: Assertion, p: string, l?: string): string {
   const not = as.negate ? '.not' : '';

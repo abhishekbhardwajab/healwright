@@ -153,7 +153,7 @@ test('studio API: live sessions and live runs', async () => {
   expect(status.liveBrowser).toBe(true);
   const res = await (await fetch(`${api}/sessions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: `${ctx.base}/login.html`, live: true }) })).json();
   expect(res.live).toBe(true);
-  const s = ctx.server.sessions.get(res.id)!;
+  const s = ctx.server.sessions.get(res.id)! as RecorderSession;
   expect(s.live).toBe(true);
   await s.page.getByLabel('Username').click();
   await s.page.keyboard.type('api-user');

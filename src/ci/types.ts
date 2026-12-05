@@ -45,6 +45,8 @@ export interface TestRunResult {
   healProposals: HealProposal[];
   /** Set when --update-tests wrote fixes back to the test file. */
   updatedFile?: string;
+  /** Emulated device (mobile web) or native platform + device of the deciding attempt. */
+  device?: string;
 }
 
 export interface RunReport {
