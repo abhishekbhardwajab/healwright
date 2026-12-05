@@ -42,7 +42,7 @@ npx healwright export --data-dir ./data --out healwright-tests   # or Export JSO
 TEST_PASSWORD=... npx healwright run healwright-tests --base-url https://staging.example.com --retries 1
 ```
 
-The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), with ready-made [GitHub Actions](examples/ci/github-actions.yml), [nightly AI-fix](examples/ci/github-actions-ai-fix.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) pipelines. Add `--upload <studio url>` to send the results to the dashboard. See **[docs/CI.md](docs/CI.md)**.
+The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), with ready-made [GitHub Actions](examples/ci/github-actions.yml), [nightly AI-fix](examples/ci/github-actions-ai-fix.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) pipelines. Add `--upload <studio url>` to send the results to the dashboard. Big suite? Split it with `--shard 2/4` (balanced by earlier durations), combine the parts with `healwright merge`, and after a fix re-run just the failures with `--last-failed results.json`. See **[docs/CI.md](docs/CI.md)**.
 
 ![HTML report from a CI run](docs/screenshots/demo/ci-report.png)
 
