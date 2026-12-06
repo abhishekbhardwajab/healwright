@@ -1,6 +1,6 @@
 import express from 'express';
 import { createServer } from 'node:http';
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -9,6 +9,7 @@ import { SecretVault } from '../recorder/secrets.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
 import { JsonFileStore } from '../store/Store.js';
+import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
 import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
 import type { IncomingMessage } from 'node:http';
@@ -43,6 +44,8 @@ const ROOT = path.resolve(here, '../..');
 export interface ServerConfig {
   port: number;
   dataDir: string;
+  /** Baseline images for visual snapshot steps. Default: files under <dataDir>/snapshots. A hosted deployment passes an object-storage adapter. */
+  snapshots?: SnapshotStore;
   /** Interface to bind. Defaults to loopback (127.0.0.1); set to 0.0.0.0 to expose on the network. */
   host?: string;
   /** Optional bearer token required on API + WS in single-user mode (auth "none"). */
@@ -117,6 +120,8 @@ export interface IntegrationsConfig {
 
 export async function startServer(cfg: ServerConfig) {
   const artifactsDir = path.join(cfg.dataDir, 'artifacts');
+  const snapshots: SnapshotStore = cfg.snapshots ?? new FileSnapshotStore(path.join(cfg.dataDir, 'snapshots'));
+  const tenantId = cfg.tenant ?? 'default';
   const uploadsDir = path.join(cfg.dataDir, 'uploads');
   mkdirSync(artifactsDir, { recursive: true });
   mkdirSync(uploadsDir, { recursive: true });
@@ -436,10 +441,11 @@ export async function startServer(cfg: ServerConfig) {
     const t = test(req, req.params.id, 'editor');
     const deleted = store.deleteTest(t.id);
     vaults.delete(t.id);
+    void snapshots.deleteTest(tenantId, t.id).catch(() => {});
     access.log(p, { workspaceId: t.projectId, action: 'test.deleted', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
     return { deleted };
   }));
-  app.post('/api/tests/:id/clone', wrap((req) => {
+  app.post('/api/tests/:id/clone', wrap(async (req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
     const c = store.cloneTest(t.id);
@@ -447,6 +453,7 @@ export async function startServer(cfg: ServerConfig) {
     c.createdBy = p.user.id; c.updatedBy = p.user.id; store.saveTest(c);
     const v = vaults.get(t.id);
     if (v) vaults.set(c.id, v);
+    await snapshots.copyTest(tenantId, t.id, c.id);
     access.log(p, { workspaceId: t.projectId, action: 'test.cloned', targetType: 'test', targetId: c.id, testId: c.id, details: { from: t.name, name: c.name } });
     return c;
   }));
@@ -456,7 +463,7 @@ export async function startServer(cfg: ServerConfig) {
    * Recorded secrets (masked passwords) move with a test but are never copied
    * into another workspace, whose members could otherwise replay them anywhere.
    */
-  app.post('/api/tests/:id/share', wrap((req) => {
+  app.post('/api/tests/:id/share', wrap(async (req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
     const { workspaceId, mode = 'copy' } = req.body as { workspaceId?: string; mode?: 'copy' | 'move' };
@@ -479,6 +486,7 @@ export async function startServer(cfg: ServerConfig) {
     }
     const now = Date.now();
     const copy = store.saveTest({ ...structuredClone(t), id: newId('test'), projectId: workspaceId, createdAt: now, createdBy: p.user.id, updatedBy: p.user.id });
+    await snapshots.copyTest(tenantId, t.id, copy.id);
     access.log(p, { workspaceId: from.id, action: 'test.shared', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, to: to.name } });
     access.log(p, { workspaceId, action: 'test.created', targetType: 'test', targetId: copy.id, testId: copy.id, details: { name: copy.name, via: `shared from ${from.name}` } });
     return copy;
@@ -516,7 +524,7 @@ export async function startServer(cfg: ServerConfig) {
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
-    const engine = new ReplayEngine(t, options, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir] });
+    const engine = new ReplayEngine(t, options, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir], snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id } });
     engine.execution.workspaceId = t.projectId;
     engine.execution.startedBy = p.user.id;
     runs.set(engine.execution.id, engine);
@@ -552,6 +560,64 @@ export async function startServer(cfg: ServerConfig) {
     });
     return { executionId: engine.execution.id };
   }));
+  // --- visual snapshots: baselines --------------------------------------------------
+  const BROWSERS = ['chromium', 'firefox', 'webkit'];
+  const browserQ = (v: unknown) => {
+    const b = v === undefined || v === '' ? 'chromium' : String(v);
+    if (!BROWSERS.includes(b)) throw new Error('browser must be chromium, firefox or webkit');
+    return b;
+  };
+  const snapshotStep = (t: TestCase, actionId: string) => {
+    const a = t.actions.find((x) => x.id === actionId);
+    if (!a || a.type !== 'snapshot') throw notFound('snapshot step');
+    return a;
+  };
+  /** The approved baseline image of a snapshot step (viewer). */
+  app.get('/api/tests/:id/snapshots/:actionId', wrap(async (req, res) => {
+    const t = test(req, req.params.id, 'viewer');
+    snapshotStep(t, req.params.actionId);
+    const key = { tenant: tenantId, testId: t.id, actionId: req.params.actionId, browser: browserQ(req.query.browser) };
+    if (req.query.meta !== undefined) return (await snapshots.meta(key)) ?? null;
+    const png = await snapshots.get(key);
+    if (!png) throw notFound('baseline');
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('png').send(png);
+    return undefined;
+  }));
+  /** Forget a baseline: the next run takes a fresh one (editor). */
+  app.delete('/api/tests/:id/snapshots/:actionId', wrap(async (req) => {
+    const p = who(req);
+    const t = test(req, req.params.id, 'editor');
+    snapshotStep(t, req.params.actionId);
+    const browser = browserQ(req.query.browser);
+    await snapshots.delete({ tenant: tenantId, testId: t.id, actionId: req.params.actionId, browser });
+    access.log(p, { workspaceId: t.projectId, action: 'visual.baseline_reset', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, step: req.params.actionId, browser } });
+    return { ok: true };
+  }));
+  /**
+   * Approve a run's screenshot as the new baseline for that step and browser
+   * (editor). The image comes from the run's own artifacts, so what was
+   * reviewed is exactly what becomes the baseline.
+   */
+  app.post('/api/executions/:id/steps/:index/approve-snapshot', wrap(async (req) => {
+    const p = who(req);
+    const e = execution(req, req.params.id, 'editor');
+    const step = e.steps[Number(req.params.index)];
+    if (!step?.visual?.actual) throw new Error('This step has no screenshot to approve');
+    const t = test(req, e.testId, 'editor');
+    snapshotStep(t, step.actionId);
+    const file = path.resolve(artifactsDir, step.visual.actual);
+    if (!file.startsWith(path.resolve(artifactsDir) + path.sep)) throw new Error('Invalid screenshot path');
+    const png = readFileSync(file);
+    const browser = step.visual.browser ?? 'chromium';
+    await snapshots.put({ tenant: tenantId, testId: t.id, actionId: step.actionId, browser }, png, { by: p.user.id, fromExecution: e.id });
+    step.visual.approved = { by: p.user.id, at: Date.now() };
+    if (!runs.has(e.id)) store.saveExecution(e);
+    broadcastTo(t.projectId, { t: 'execution', execution: e });
+    access.log(p, { workspaceId: t.projectId, action: 'visual.baseline_approved', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, step: step.index + 1, browser, diff: step.visual.diffRatio ?? null } });
+    return { ok: true, visual: step.visual };
+  }));
+
   // --- AI: healing review -----------------------------------------------------------
   /** An execution the caller may see (viewer) or act on (editor), judged by its test's current workspace. */
   const execution = (req: express.Request, id: string, need: Role) => {
