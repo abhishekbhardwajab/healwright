@@ -84,6 +84,8 @@ export interface Insights {
     heals: { total: number; accepted: number; auto: number; rejected: number; pending: number; ai: number; fallback: number; acceptanceRate: number | null };
     minutesSaved: number;
     minutesPerHeal: number;
+    /** Visual snapshot steps run in the window: compared, over the limit, passed as noise by AI, approved as new baselines. */
+    visual: { checks: number; changed: number; passedAsNoise: number; approved: number };
   };
   trend: DayBucket[];
   flaky: FlakyTest[];
@@ -237,6 +239,10 @@ export function computeInsights(all: RunRecord[], batches: RunBatch[], o: Insigh
       },
       minutesSaved: accepted * o.minutesPerHeal,
       minutesPerHeal: o.minutesPerHeal,
+      visual: (() => {
+        const vs = runs.flatMap((r) => r.steps.map((s) => s.visual).filter((v) => !!v));
+        return { checks: vs.length, changed: vs.filter((v) => v!.status === 'changed' && !v!.passedAsNoise).length, passedAsNoise: vs.filter((v) => v!.passedAsNoise).length, approved: vs.filter((v) => v!.approved).length };
+      })(),
     },
     trend,
     flaky: flaky.slice(0, 20),

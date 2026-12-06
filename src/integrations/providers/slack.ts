@@ -5,7 +5,7 @@ import { bodyLines, contextLine, resultFrom, slackEscape } from '../format.js';
 
 const EMOJI: Record<Alert['kind'], string> = {
   'test.failed': ':red_circle:', 'test.flaky': ':large_yellow_circle:', 'test.recovered': ':large_green_circle:',
-  'heal.review': ':wrench:', 'heal.applied': ':white_check_mark:', 'ci.summary': ':bar_chart:',
+  'heal.review': ':wrench:', 'heal.applied': ':white_check_mark:', 'ci.summary': ':bar_chart:', 'visual.changed': ':frame_with_picture:',
 };
 
 /** Checks a chat webhook URL: https, a public address, and one of the vendor's hosts unless an admin allow-listed it. */
@@ -27,7 +27,7 @@ export const slackProvider: IntegrationProvider = {
     { key: 'webhookUrl', label: 'Incoming webhook URL', secret: true, required: true, type: 'url', placeholder: 'https://hooks.slack.com/services/…', help: 'In Slack: create an app, turn on Incoming Webhooks and add one for the channel.' },
     { key: 'mention', label: 'Mention on failures (optional)', placeholder: '@qa-oncall or <!subteam^S0123>', help: 'Added to failure alerts only. Use a Slack user group or <!here>.' },
   ],
-  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary'],
+  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed'],
   defaultEvents: ['test.failed', 'test.flaky', 'heal.review'],
 
   validate(config, secrets, http) {
