@@ -37,6 +37,12 @@ const ActionSchema = z.discriminatedUnion('type', [
   z.looseObject({ ...base, type: z.literal('wait'), wait: z.enum(['timeout', 'loadState', 'elementVisible', 'elementHidden', 'url']), target: Target.optional() }),
   z.looseObject({ ...base, type: z.literal('snapshot'), target: Target.optional(), fullPage: z.boolean().optional(), maxDiffRatio: z.number().min(0).max(1).optional(), colorThreshold: z.number().min(0).max(1).optional(), masks: z.array(Target).max(20).optional() }),
   z.looseObject({
+    ...base, type: z.literal('api'),
+    request: z.looseObject({ method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']), url: z.string().min(1), headers: z.record(z.string(), z.string()).optional(), body: z.string().optional(), bodyType: z.enum(['json', 'form', 'text']).optional(), withCookies: z.boolean().optional() }),
+    asserts: z.array(z.looseObject({ kind: z.enum(['status', 'header', 'json', 'body', 'time']), path: z.string().optional(), op: z.enum(['equals', 'notEquals', 'contains', 'notContains', 'matches', 'exists', 'notExists', 'lessThan', 'greaterThan', 'length']), expected: z.string().optional() })).max(50),
+    extract: z.array(z.looseObject({ variable: z.string().regex(/^[A-Za-z_][\w.]{0,63}$/), from: z.enum(['json', 'header', 'status', 'body']), path: z.string().optional() })).max(20).optional(),
+  }),
+  z.looseObject({
     ...base, type: z.literal('assert'), target: Target.optional(),
     assertion: z.looseObject({ kind: z.enum(['visible', 'hidden', 'containsText', 'hasText', 'url', 'title', 'enabled', 'disabled', 'checked', 'value', 'attribute', 'count']), expected: z.string().optional(), attribute: z.string().optional(), regex: z.boolean().optional(), negate: z.boolean().optional() }),
   }),
