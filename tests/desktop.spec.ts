@@ -376,6 +376,10 @@ test.describe('CLI and studio', () => {
       expect(code).toBe(0);
       const results = JSON.parse(readFileSync(path.join(DIR, 'report', 'results.json'), 'utf8'));
       expect(results.tests[0].outcome).toBe('passed');
+      // Desktop-only runs need no browser, even when one is asked for (and may not be installed).
+      out.length = 0;
+      expect(await main(['run', file, '--browser', 'webkit', '--windows-driver', driver.url, '--report-dir', path.join(DIR, 'report-wk')], io({ APP_PASSWORD: 'hunter2' }))).toBe(0);
+      expect(out.join('\n')).not.toMatch(/Browser not installed/);
 
       const events = path.join(DIR, 'events.jsonl');
       writeFileSync(events, [
