@@ -24,6 +24,8 @@ export interface RunStepRecord {
   healed?: boolean;
   /** First line of the error, for failed steps. */
   error?: string;
+  /** API steps: the response status. */
+  httpStatus?: number;
   /** Visual snapshot steps: how the screenshot compared with the baseline. */
   visual?: StepVisualRecord;
 }

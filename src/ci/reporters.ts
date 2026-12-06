@@ -98,6 +98,7 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
   const tests = [...r.tests].sort((a, b) => order(a) - order(b)).map((t) => {
     const last = t.attempts[t.attempts.length - 1];
     const steps = (last?.steps ?? []).map((s) => {
+      const api = s.api ? `<div class="api"><code>${html(s.api.method)} ${html(s.api.url)}</code>${s.api.status !== undefined ? ` → <b>${s.api.status}</b> in ${s.api.durationMs}ms` : ''}<ul>${s.api.checks.map((c) => `<li class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'} ${html(c.label)}${c.ok ? '' : ` (got ${html(c.actual ?? '')})`}</li>`).join('')}</ul>${s.api.body ? `<details><summary>Response</summary><pre>${html(s.api.body)}</pre></details>` : ''}</div>` : '';
       const v = s.visual;
       const vimg = (label: string, p?: string) => (p ? `<figure><figcaption>${label}</figcaption><a href="${html(artifactsRel + '/' + p)}"><img loading="lazy" src="${html(artifactsRel + '/' + p)}" alt="${label} step ${s.index + 1}"></a></figure>` : '');
       const visual = v && v.status !== 'match'
@@ -105,7 +106,7 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
         : '';
       const shot = s.screenshot ? `<a href="${html(artifactsRel + '/' + s.screenshot)}"><img loading="lazy" src="${html(artifactsRel + '/' + s.screenshot)}" alt="step ${s.index + 1}"></a>` : '';
       const extra = [s.healed ? badge('healed', s.ai ? 'AI healed' : 'healed') : '', s.usedSelector && s.healed ? `<code>${html(s.usedSelector.strategy)}=${html(s.usedSelector.value)}</code>` : ''].join(' ');
-      return `<tr class="${s.status}"><td>${s.index + 1}</td><td>${html(t.stepNames?.[s.index] ?? '')}</td><td>${badge(s.status === 'pending' ? 'skipped' : s.status, s.status)}</td><td>${html(s.error?.split('\n')[0] ?? '')} ${extra}${visual}</td><td>${s.durationMs ?? ''}</td><td>${shot}</td></tr>`;
+      return `<tr class="${s.status}"><td>${s.index + 1}</td><td>${html(t.stepNames?.[s.index] ?? '')}</td><td>${badge(s.status === 'pending' ? 'skipped' : s.status, s.status)}</td><td>${html(s.error?.split('\n')[0] ?? '')} ${extra}${visual}${api}</td><td>${s.durationMs ?? ''}</td><td>${shot}</td></tr>`;
     }).join('');
     const heals = t.healProposals.length
       ? `<h4>Locator fixes for review</h4><ul>${t.healProposals.map((p) => `<li>Step ${p.stepIndex + 1}: ${html(p.source)} → <code>${html(p.selectors[0]?.strategy ?? '')}=${html(p.selectors[0]?.value ?? '')}</code>${p.confidence !== undefined ? ` (confidence ${p.confidence.toFixed(2)})` : ''}${p.riskFlags?.length ? ` <b>flags:</b> ${html(p.riskFlags.join(', '))}` : ''} — ${html(p.status)}${p.heldForReview ? ` (${html(p.heldForReview)})` : ''}</li>`).join('')}</ul>`
@@ -128,6 +129,7 @@ table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border-top:1px so
 tr.failed td{background:#fef2f2}img{max-width:160px;max-height:100px;border:1px solid #e5e7eb}.err{color:#b91c1c;font-weight:600}
 .why{border-left:4px solid #6b7280;background:#f9fafb;padding:6px 10px;margin:8px 0;border-radius:4px}.why ul{margin:4px 0;padding-left:18px;color:#4b5563}
 .cl{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px 14px;margin:0 0 16px}.cl h2{font-size:15px;margin:4px 0 6px}.cl li{margin:4px 0}
+.api ul{margin:2px 0;padding-left:16px}.api li.ok{color:#15803d}.api li.bad{color:#b91c1c}
 .vis{margin-top:4px}.imgs{display:flex;gap:8px}figure{margin:0}figcaption{font-size:11px;color:#6b7280}
 pre{white-space:pre-wrap;background:#f3f4f6;padding:8px;border-radius:6px;font-size:12px}code{font-size:12px}
 </style></head><body>
