@@ -13,6 +13,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
+| 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
 | 👥 | [Teams](#work-as-a-team) | Accounts, workspaces, viewer/editor/owner roles, comments on steps, sharing, activity trail | [TEAM.md](docs/TEAM.md) |
@@ -45,6 +46,12 @@ TEST_PASSWORD=... npx healwright run healwright-tests --base-url https://staging
 The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), with ready-made [GitHub Actions](examples/ci/github-actions.yml), [nightly AI-fix](examples/ci/github-actions-ai-fix.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) pipelines. Add `--upload <studio url>` to send the results to the dashboard. See **[docs/CI.md](docs/CI.md)**.
 
 ![HTML report from a CI run](docs/screenshots/demo/ci-report.png)
+
+### Shared steps, saved sign-in and clean-up
+
+**🧩 Shared steps** turns steps that many tests repeat (Log in, Add to cart) into one reusable piece: pick a test and a step range, name it, and the test now runs it with a single step. Add it to other tests from the same page, with per-test values for its `${name}` placeholders. When the sign-in page changes, fix the shared steps once; fixes found during a run inside them are offered as fixes to the shared steps. Tick **Reuse sign-in** and only the first test of a run signs in: later ones start from the saved cookies and storage (memory only, 15 minutes by default). Mark a step **Always run** for clean-up that must happen even after a failure. See **[docs/SHARED_STEPS.md](docs/SHARED_STEPS.md)**.
+
+![Shared steps page](docs/screenshots/shared-steps.png)
 
 ### Test health dashboard
 
@@ -103,6 +110,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 | [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
+| [docs/SHARED_STEPS.md](docs/SHARED_STEPS.md) | Shared steps, reuse sign-in, always-run clean-up steps |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
 | [docs/TEAM.md](docs/TEAM.md) | Sign-in modes, workspaces, roles, comments, sharing, activity, API tokens |
@@ -327,6 +335,7 @@ npm test          # 140 tests: 20 recording/replay scenarios, generated specs ru
                   # origin allow-list, roles, upload sanitizing, the recording state machine),
                   # 10 alert tests (SSRF guard, escaping, roles, sealed secrets, Slack/Teams/Jira/webhook
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
+                  # 6 shared-steps tests (resolving, saved sign-in reuse, clean-up steps, heals into flows, CI, the page),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck

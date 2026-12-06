@@ -88,7 +88,8 @@ export type ActionType =
   | 'wait'
   | 'assert'
   | 'switchTab'
-  | 'closeTab';
+  | 'closeTab'
+  | 'useFlow';
 
 export type AssertionKind =
   | 'visible'
@@ -143,6 +144,12 @@ export interface ActionBase {
   /** Per-step overrides. */
   timeoutMs?: number;
   optional?: boolean;
+  /**
+   * Clean-up step: runs even after an earlier step failed (delete the order
+   * the test created, sign out, reset a setting), so one failure does not
+   * leave data behind that breaks the next run.
+   */
+  always?: boolean;
   metadata: {
     url: string;
     title?: string;
@@ -214,6 +221,25 @@ export interface WaitAction extends ActionBase {
 }
 export interface AssertAction extends ActionBase { type: 'assert'; assertion: Assertion }
 export interface TabAction extends ActionBase { type: 'switchTab' | 'closeTab' }
+/**
+ * Runs a shared-steps test (TestCase.kind 'flow', e.g. "Log in") in place.
+ * `params` fill the flow's ${name} placeholders for this use only.
+ */
+export interface UseFlowAction extends ActionBase {
+  type: 'useFlow';
+  flowId: string;
+  /** Shown when the flow cannot be loaded; refreshed whenever the test runs. */
+  flowName: string;
+  params?: Record<string, string>;
+  /**
+   * The flow's steps as resolved for a run or an export (params filled in).
+   * Saved tests leave this out: the flow is looked up fresh each time.
+   */
+  steps?: Action[];
+  /** Copied from the flow when resolved. */
+  reuseSession?: boolean;
+  sessionTtlMinutes?: number;
+}
 
 export type Action =
   | NavigateAction
@@ -229,7 +255,8 @@ export type Action =
   | DragAction
   | WaitAction
   | AssertAction
-  | TabAction;
+  | TabAction
+  | UseFlowAction;
 
 export interface TestCase {
   id: string;
@@ -243,6 +270,15 @@ export interface TestCase {
   /** Non-secret test data, referenced from fill values as ${name}. */
   variables: Record<string, string>;
   actions: Action[];
+  /** 'flow' = shared steps other tests use (Log in, Add to cart). Absent = a normal test. */
+  kind?: 'test' | 'flow';
+  /**
+   * Flows only: save the browser's sign-in (cookies, local and session storage)
+   * after the flow passes, and let later runs start signed in instead of
+   * repeating it. In memory only, per studio or CI run, for sessionTtlMinutes.
+   */
+  reuseSession?: boolean;
+  sessionTtlMinutes?: number;
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;
@@ -265,6 +301,10 @@ export interface StepResult {
   logs?: string[];
   /** Set when the element was found by the AI healer. */
   ai?: { model: string; confidence: number; reasoning: string };
+  /** Shared-steps (useFlow) step: one result per step of the flow. */
+  children?: StepResult[];
+  /** Shared steps skipped because a saved sign-in from an earlier run was reused. */
+  reusedSession?: boolean;
 }
 
 /**
@@ -277,6 +317,8 @@ export interface HealProposal {
   actionId: string;
   stepIndex: number;
   field: 'target' | 'destination';
+  /** Set when the step lives in shared steps: accepting the fix changes that flow, for every test using it. */
+  flowId?: string;
   source: 'fallback' | 'ai';
   selectors: SelectorCandidate[];
   previousPrimary?: SelectorCandidate;
@@ -361,6 +403,7 @@ export function describeAction(a: Action): string {
     case 'assert': return `Assert ${a.assertion.negate ? 'not ' : ''}${a.assertion.kind}${a.assertion.expected !== undefined ? ` "${a.assertion.expected}"` : ''}${t ? ` on ${t}` : ''}`;
     case 'switchTab': return `Switch to tab ${a.pageAlias}`;
     case 'closeTab': return `Close tab ${a.pageAlias}`;
+    case 'useFlow': return `Run shared steps "${a.flowName}"${a.params && Object.keys(a.params).length ? ` with ${Object.entries(a.params).map(([k, v]) => `${k}=${v}`).join(', ')}` : ''}`;
   }
 }
 

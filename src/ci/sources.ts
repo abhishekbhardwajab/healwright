@@ -42,6 +42,7 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     viewport: t.viewport ?? { width: 1280, height: 800 },
     variables: t.variables ?? {},
     actions: t.actions,
+    ...(t.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!t.reuseSession, ...(typeof t.sessionTtlMinutes === 'number' ? { sessionTtlMinutes: t.sessionTtlMinutes } : {}) } : {}),
   };
 }
 

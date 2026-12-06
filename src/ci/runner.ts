@@ -8,6 +8,8 @@ import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
+import { FlowError, resolveFlows, type FlowLookup } from '../flows/resolve.js';
+import { SessionCache } from '../flows/sessions.js';
 
 export interface RunOptions {
   /** Folder for screenshots and other per-run artifacts. */
@@ -35,6 +37,11 @@ export interface RunOptions {
   onResult?: (r: TestRunResult, index: number, total: number) => void;
   onStart?: (t: LoadedTest, attempt: number) => void;
   env?: NodeJS.ProcessEnv;
+  /**
+   * Where shared steps (flows) come from: by default the loaded tests marked
+   * kind "flow". Tests exported from the studio also carry their flows' steps.
+   */
+  flows?: FlowLookup;
 }
 
 /** Origin a test was recorded against: startUrl, else the first navigate step. */
@@ -71,7 +78,8 @@ export function withBaseUrl(t: TestCase, baseUrl: string): TestCase {
 export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: SecretVault; missing: string[] } {
   const vault = new SecretVault();
   const missing = new Set<string>();
-  for (const t of tests) for (const a of t.actions) {
+  const walk = (actions: Action[]): Action[] => actions.flatMap((a) => (a.type === 'useFlow' ? walk(a.steps ?? []) : [a]));
+  for (const t of tests) for (const a of walk(t.actions)) {
     if (a.type === 'fill' && a.secretVariable && !a.disabled) {
       const v = env[a.secretVariable];
       if (v === undefined) missing.add(a.secretVariable);
@@ -89,8 +97,14 @@ function firstFailure(e: Execution): { error?: string; failedStep?: number } {
   return { error: log?.message ?? `Execution ${e.status}` };
 }
 
-async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
-  const test = o.baseUrl ? withBaseUrl(item.test, o.baseUrl) : item.test;
+async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault, sessions: SessionCache): Promise<TestRunResult> {
+  let resolved: TestCase;
+  try { resolved = resolveFlows(item.test, o.flows ?? (() => undefined)); }
+  catch (e) {
+    if (!(e instanceof FlowError)) throw e;
+    return { testId: item.test.id, name: item.test.name, projectId: item.test.projectId, source: item.source, outcome: 'failed', durationMs: 0, stepNames: item.test.actions.map((a) => a.name || describeAction(a)), attempts: [], healedSteps: 0, healProposals: [], error: e.message };
+  }
+  const test = o.baseUrl ? withBaseUrl(resolved, o.baseUrl) : resolved;
   const attempts: Execution[] = [];
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
@@ -101,7 +115,7 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
       variables: o.variables,
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
-    }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai });
+    }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai, sessions });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
     clearTimeout(timer);
@@ -127,7 +141,8 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
 
   if (o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
     // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
-    const safe = selectAutoApplicable(last.healProposals, o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
+    // Fixes inside shared steps belong to the flow's own file; they are reported, not written here.
+    const safe = selectAutoApplicable(last.healProposals.filter((h) => !h.flowId), o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
     let cur = item.test; // write against the original (un-rebased) test so recorded URLs stay as they were
     for (const p of safe) {
       try { cur = applyHealProposal(cur, p); p.status = 'accepted'; } catch { /* step no longer exists */ }
@@ -145,7 +160,12 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
   const env = opts.env ?? process.env;
   const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts };
   mkdirSync(o.artifactsDir, { recursive: true });
-  const { vault } = vaultFor(tests.map((t) => t.test), env);
+  // Shared steps are not tests of their own: they run inside the tests that use them.
+  const library = new Map(tests.filter((t) => t.test.kind === 'flow').map((t) => [t.test.id, t.test]));
+  const flowLookup: FlowLookup = (id) => opts.flows?.(id) ?? library.get(id);
+  tests = tests.filter((t) => t.test.kind !== 'flow');
+  const sessions = new SessionCache();
+  const { vault } = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flowLookup); } catch { return t.test; } }), env);
   const startedAt = Date.now();
   const results: TestRunResult[] = new Array(tests.length);
   let next = 0;
@@ -153,7 +173,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
   const worker = async () => {
     while (next < tests.length) {
       const i = next++;
-      results[i] = await runOne(tests[i], o, vault);
+      results[i] = await runOne(tests[i], { ...o, flows: flowLookup }, vault, sessions);
       o.onResult?.(results[i], ++done, tests.length);
     }
   };

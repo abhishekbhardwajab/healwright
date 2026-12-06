@@ -30,7 +30,7 @@ const STATUS_STYLE: Record<string, string> = {
 };
 const TYPE_ICON: Record<string, string> = {
   navigate: '🌐', click: '👆', dblclick: '✌️', rightClick: '🖱️', fill: '⌨️', clear: '🧹', press: '⏎', select: '☰', check: '☑️', uncheck: '⬜',
-  setInputFiles: '📎', scroll: '↕️', dragTo: '✋', wait: '⏱️', assert: '✔️', hover: '🎯', goBack: '◀', goForward: '▶', reload: '⟳', switchTab: '🗂️', closeTab: '✖',
+  setInputFiles: '📎', scroll: '↕️', dragTo: '✋', wait: '⏱️', assert: '✔️', hover: '🎯', goBack: '◀', goForward: '▶', reload: '⟳', switchTab: '🗂️', closeTab: '✖', useFlow: '🧩',
 };
 
 export function StatusBadge({ status }: { status?: string }) {
@@ -86,10 +86,13 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {r?.healed && <span className="text-[10px] px-1 rounded bg-amber-100 text-amber-800" title={r.usedSelector ? selectorText(r.usedSelector) : ''}>healed</span>}
                 {a.signals?.popup && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">opens {a.signals.popup}</span>}
                 {a.signals?.dialog && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">dialog</span>}
+                {a.always && <span data-testid="step-always" className="text-[10px] px-1 rounded bg-teal-100 text-teal-800" title="Clean-up: runs even if an earlier step failed">always runs</span>}
+                {r?.reusedSession && <span data-testid="step-reused" className="text-[10px] px-1 rounded bg-emerald-100 text-emerald-800" title="Started from the sign-in saved by an earlier run">reused sign-in</span>}
                 {!!commentCounts?.[a.id] && <button data-testid="step-comments" className="text-[10px] px-1 rounded bg-sky-100 text-sky-800" title="Open comments on this step" onClick={() => onComment?.(a.id)}>💬 {commentCounts[a.id]}</button>}
               </div>
               {a.target && <code className="block text-xs text-indigo-700 truncate" title={selectorText(a.target.selectors[0])}>{a.target.framePath ? '⧉ iframe › ' : ''}{selectorText(a.target.selectors[0])}</code>}
               {r?.error && <pre className="text-xs text-red-700 whitespace-pre-wrap mt-1 max-h-24 overflow-auto">{r.error}</pre>}
+              {a.type === 'useFlow' && r?.children && !r.reusedSession && <FlowChildren results={r.children} />}
               {r?.durationMs !== undefined && <span className="text-[11px] text-slate-400">{r.durationMs} ms{r.attempts && r.attempts > 1 ? ` · ${r.attempts} attempts` : ''}</span>}
               {readOnly ? (
                 <div className="hidden group-hover:flex flex-wrap gap-1 mt-1">
@@ -154,6 +157,12 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
           {a.wait === 'url' && <Field label="URL regex"><input className="inp" value={a.urlPattern ?? ''} onChange={(e) => set({ urlPattern: e.target.value })} /></Field>}
         </div>
       )}
+      {a.type === 'useFlow' && (
+        <Field label={`Values for "${a.flowName}" (name=value per line; fills \${name} inside the shared steps for this test only)`}>
+          <textarea data-testid="flow-params" className="inp font-mono text-xs h-16" defaultValue={Object.entries(a.params ?? {}).map(([k, v]) => `${k}=${v}`).join('\n')}
+            onBlur={(e) => { const params = Object.fromEntries(e.target.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1)]; })); set({ params: Object.keys(params).length ? params : undefined }); }} />
+        </Field>
+      )}
       {a.type === 'assert' && <AssertionFields value={a.assertion} hasTarget={!!a.target} onChange={(assertion) => set({ assertion })} />}
       {t && (
         <Field label="Locator (first = primary; others are fallbacks used by self-healing replay)">
@@ -180,6 +189,7 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
       <div className="flex gap-4 text-xs">
         <Field label="Timeout (ms)"><input className="inp w-28" type="number" value={a.timeoutMs ?? ''} placeholder="default" onChange={(e) => set({ timeoutMs: e.target.value ? Number(e.target.value) : undefined })} /></Field>
         <label className="flex items-center gap-1 mt-5"><input type="checkbox" checked={!!a.optional} onChange={(e) => set({ optional: e.target.checked })} /> Optional (failure does not fail the test)</label>
+        <label className="flex items-center gap-1 mt-5" title="Use for clean-up: delete what the test created, sign out, reset a setting"><input data-testid="step-always-toggle" type="checkbox" checked={!!a.always} onChange={(e) => set({ always: e.target.checked || undefined })} /> Always run, even after a failure (clean-up)</label>
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <Btn onClick={onClose}>Cancel</Btn>
@@ -248,6 +258,21 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 }
 
 // ------------------------------------------------------------------------------------
+/** Results of the steps inside a shared-steps step. */
+function FlowChildren({ results }: { results: NonNullable<Execution['steps'][number]['children']> }) {
+  return (
+    <ol className="mt-1 ml-1 border-l-2 border-slate-200 pl-2 space-y-0.5" data-testid="flow-children">
+      {results.map((c) => (
+        <li key={c.actionId + c.index} className="flex items-center gap-2 text-[11px]">
+          <span className="text-slate-400 w-5 text-right">{c.index + 1}</span><StatusBadge status={c.status} />
+          {c.healed && <span className="px-1 rounded bg-amber-100 text-amber-800">healed</span>}
+          {c.error && <span className="text-red-700 truncate" title={c.error}>{c.error.split('\n')[0]}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
@@ -277,7 +302,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }
               <td className="pr-2"><StatusBadge status={s.status} /></td>
               <td className="pr-2 truncate max-w-[220px]">{actions[s.index] ? describeAction(actions[s.index]) : s.actionId}</td>
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
-              <td>{s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
+              <td>{s.reusedSession ? <span className="text-emerald-700">reused sign-in</span> : s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
                 : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}</td>
             </tr>
           ))}
@@ -311,7 +336,8 @@ function HealProposals({ execution, actions, onDecide, onAcceptAll }: { executio
           <div key={p.id} className="bg-white border border-violet-100 rounded p-2 text-xs space-y-1" data-testid="heal-proposal">
             <div className="flex items-center gap-2">
               <b>Step {p.stepIndex + 1}</b>
-              <span className="truncate">{a ? describeAction(a) : '(step removed)'}</span>
+              <span className="truncate">{a ? describeAction(a) : p.flowId ? 'a step inside shared steps' : '(step removed)'}</span>
+              {p.flowId && <span className="px-1 rounded bg-sky-100 text-sky-800" data-testid="heal-flow" title="Accepting changes the shared steps, for every test that uses them">🧩 shared steps</span>}
               <span className={`ml-auto px-1 rounded ${p.source === 'ai' ? 'bg-violet-100 text-violet-800' : 'bg-amber-100 text-amber-800'}`}>{p.source === 'ai' ? `AI ${Math.round((p.confidence ?? 0) * 100)}%` : 'fallback'}</span>
             </div>
             {p.previousPrimary && <div className="font-mono text-red-700 line-through truncate" title={selectorText(p.previousPrimary)}>{selectorText(p.previousPrimary)}</div>}

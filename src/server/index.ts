@@ -31,6 +31,9 @@ import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
+import { mountFlowRoutes } from './flows.js';
+import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
+import { SessionCache } from '../flows/sessions.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
 import { BUILTIN_PROVIDERS } from '../integrations/providers/index.js';
@@ -148,6 +151,13 @@ export async function startServer(cfg: ServerConfig) {
     providers: [...BUILTIN_PROVIDERS.filter((b) => !ic.providers?.some((p) => p.kind === b.kind)), ...(ic.providers ?? [])],
   }) : undefined;
   const edits = new Map<string, EditProposal>();
+  /** Saved sign-ins of shared steps marked "reuse session" (memory only). */
+  const flowSessions = new SessionCache();
+  /** The test with its shared steps filled in. Flows come only from the test's own workspace. */
+  const withFlows = (t: TestCase): TestCase => {
+    try { return resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }); }
+    catch (e) { if (e instanceof FlowError) throw new HttpError(400, e.message); throw e; }
+  };
 
   const app = express();
   app.disable('x-powered-by');
@@ -310,6 +320,7 @@ export async function startServer(cfg: ServerConfig) {
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
+  mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
 
   // --- recording sessions -------------------------------------------------------
@@ -410,6 +421,7 @@ export async function startServer(cfg: ServerConfig) {
     const t = store.saveTest({
       id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
       viewport: body.viewport ?? { width: 1280, height: 800 }, variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
+      ...(body.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!body.reuseSession } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
     access.log(p, { workspaceId: wsId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -429,6 +441,10 @@ export async function startServer(cfg: ServerConfig) {
   app.delete('/api/tests/:id', wrap((req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
+    if (t.kind === 'flow') {
+      const users = flowUsers(store.listTests(t.projectId), t.id);
+      if (users.length) throw new HttpError(409, `These shared steps are used by ${users.length} test(s): ${users.slice(0, 5).map((u) => u.name).join(', ')}${users.length > 5 ? '…' : ''}. Remove them from those tests first.`);
+    }
     const deleted = store.deleteTest(t.id);
     vaults.delete(t.id);
     access.log(p, { workspaceId: t.projectId, action: 'test.deleted', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -483,14 +499,27 @@ export async function startServer(cfg: ServerConfig) {
     const p = (req as Authed).principal;
     if (!t || !p || !access.can(p, t.projectId, 'viewer')) return res.status(404).end();
     const slug = t.name.replace(/[^\w]+/g, '-').toLowerCase();
+    // Exports carry the shared steps they use, so they run on their own (CI, another studio).
+    let full = t;
+    try { full = resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }); } catch { /* export as saved */ }
     if (req.query.format === 'json') {
       res.setHeader('Content-Disposition', `attachment; filename="${slug}.json"`);
-      return res.json(t);
+      return res.json(full);
     }
     res.setHeader('Content-Disposition', `attachment; filename="${slug}.spec.ts"`);
-    res.type('text/plain').send(generatePlaywrightTest(t));
+    res.type('text/plain').send(generatePlaywrightTest(full));
   });
-  app.post('/api/codegen', wrap((req) => ({ code: generatePlaywrightTest(req.body.test, req.body.options) })));
+  app.post('/api/codegen', wrap((req) => {
+    const p = who(req);
+    const body = req.body.test as TestCase;
+    // Fill in shared steps from the caller's workspace, so the Code tab shows what will run.
+    const ws = typeof body?.projectId === 'string' && access.can(p, body.projectId, 'viewer') ? body.projectId : undefined;
+    let full = body;
+    if (ws && Array.isArray(body.actions) && body.actions.some((a) => a?.type === 'useFlow')) {
+      try { full = resolveFlows({ ...body, id: body.id ?? 'draft' }, (id) => { const f = store.getTest(id); return f && f.projectId === ws ? f : undefined; }); } catch { /* show as saved */ }
+    }
+    return { code: generatePlaywrightTest(full, req.body.options) };
+  }));
 
   // --- executions ---------------------------------------------------------------------
   app.post('/api/tests/:id/run', wrap(async (req) => {
@@ -505,7 +534,7 @@ export async function startServer(cfg: ServerConfig) {
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
-    const engine = new ReplayEngine(t, options, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir] });
+    const engine = new ReplayEngine(withFlows(t), options, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir], sessions: flowSessions });
     engine.execution.workspaceId = t.projectId;
     engine.execution.startedBy = p.user.id;
     runs.set(engine.execution.id, engine);
@@ -523,6 +552,13 @@ export async function startServer(cfg: ServerConfig) {
         // Only heals that pass the deterministic gate are applied; the rest stay pending for review.
         let applied = 0;
         for (const h of selectAutoApplicable(e.healProposals, cfg.autoHeal ?? autoHealPolicyFromEnv())) {
+          if (h.flowId) {
+            // A fix inside shared steps changes the flow (same workspace only), for every test that uses it.
+            const f = store.getTest(h.flowId);
+            if (!f || f.projectId !== t.projectId) continue;
+            try { const nf = store.saveTest({ ...applyHealProposal(f, h), updatedBy: p.user.id }); pushTest(nf); h.status = 'accepted'; applied++; autoApplied.add(h.id); } catch { /* step removed meanwhile */ }
+            continue;
+          }
           try { if (cur) { cur = applyHealProposal(cur, h); h.status = 'accepted'; applied++; autoApplied.add(h.id); } } catch { /* step removed meanwhile */ }
         }
         if (cur && applied) {
@@ -556,7 +592,11 @@ export async function startServer(cfg: ServerConfig) {
     if (!h) throw new Error('No such heal proposal');
     if (h.status !== 'pending') throw new Error(`Proposal already ${h.status}`);
     let t = test(req, e.testId, 'editor');
-    if (accept) { t = store.saveTest({ ...applyHealProposal(t, h), updatedBy: p.user.id }); pushTest(t); }
+    if (accept && h.flowId) {
+      const f = test(req, h.flowId, 'editor');
+      if (f.projectId !== t.projectId) throw new HttpError(400, 'Those shared steps are in another workspace');
+      pushTest(store.saveTest({ ...applyHealProposal(f, h), updatedBy: p.user.id }));
+    } else if (accept) { t = store.saveTest({ ...applyHealProposal(t, h), updatedBy: p.user.id }); pushTest(t); }
     h.status = accept ? 'accepted' : 'rejected';
     store.saveExecution(e);
     store.setHealOutcome(e.id, h.id, h.status, p.user.id, Date.now());

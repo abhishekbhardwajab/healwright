@@ -154,3 +154,15 @@ export const integrationsApi = {
   test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
   deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
 };
+
+// --- shared steps (flows) and saved sign-in ------------------------------------------
+export interface FlowSummary {
+  id: string; name: string; steps: number; params: string[]; variables: Record<string, string>;
+  reuseSession: boolean; sessionTtlMinutes?: number; usedBy: Array<{ id: string; name: string }>; updatedAt: number;
+}
+export const flowsApi = {
+  list: (ws: string) => call<{ flows: FlowSummary[]; savedSessions: number }>('GET', `/api/workspaces/${encodeURIComponent(ws)}/flows`),
+  update: (testId: string, body: { shared?: boolean; reuseSession?: boolean; sessionTtlMinutes?: number }) => call<TestCase>('PATCH', `/api/tests/${testId}/flow`, body),
+  extract: (testId: string, from: number, to: number, name: string, reuseSession?: boolean) => call<{ test: TestCase; flow: TestCase; steps: string[] }>('POST', `/api/tests/${testId}/extract-flow`, { from, to, name, reuseSession }),
+  forgetSessions: (ws: string) => call<{ cleared: number }>('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/flows/sessions`),
+};

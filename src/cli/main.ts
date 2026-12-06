@@ -10,6 +10,7 @@ import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/ru
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import type { RunReport } from '../ci/types.js';
+import { resolveFlows } from '../flows/resolve.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -163,7 +164,10 @@ async function run(args: string[], io: Io): Promise<number> {
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
-  const tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  // Shared steps (flows) run inside the tests that use them, never on their own.
+  const tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] }).filter((t) => t.test.kind !== 'flow');
+  const flowLibrary = new Map(all.filter((t) => t.test.kind === 'flow').map((t) => [t.test.id, t.test]));
+  const flows = (id: string) => flowLibrary.get(id);
 
   if (values.list) {
     for (const t of tests) io.out(`${t.test.projectId}\t${t.test.id}\t${t.test.name}\t${t.source}`);
@@ -181,7 +185,7 @@ async function run(args: string[], io: Io): Promise<number> {
     if (!ai) io.err('healwright: --ai-healing needs ANTHROPIC_API_KEY (or AI_ENABLED=true with other credentials); continuing without AI healing');
   }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
-  const { missing } = vaultFor(tests.map((t) => t.test), env);
+  const { missing } = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flows); } catch { return t.test; } }), env);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
 
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
@@ -192,7 +196,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, flows,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
   const files = writeReports(report, reportDir, artifactsDir);
