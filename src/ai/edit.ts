@@ -35,6 +35,7 @@ const ActionSchema = z.discriminatedUnion('type', [
   z.looseObject({ ...base, type: z.literal('tap'), target: Target }),
   z.looseObject({ ...base, type: z.literal('swipe'), direction: z.enum(['up', 'down', 'left', 'right']), distance: z.number().positive().max(5000), target: Target.optional() }),
   z.looseObject({ ...base, type: z.literal('wait'), wait: z.enum(['timeout', 'loadState', 'elementVisible', 'elementHidden', 'url']), target: Target.optional() }),
+  z.looseObject({ ...base, type: z.literal('snapshot'), target: Target.optional(), fullPage: z.boolean().optional(), maxDiffRatio: z.number().min(0).max(1).optional(), colorThreshold: z.number().min(0).max(1).optional(), masks: z.array(Target).max(20).optional() }),
   z.looseObject({
     ...base, type: z.literal('assert'), target: Target.optional(),
     assertion: z.looseObject({ kind: z.enum(['visible', 'hidden', 'containsText', 'hasText', 'url', 'title', 'enabled', 'disabled', 'checked', 'value', 'attribute', 'count']), expected: z.string().optional(), attribute: z.string().optional(), regex: z.boolean().optional(), negate: z.boolean().optional() }),

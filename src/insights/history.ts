@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { BROWSER_NAMES, describeAction, type BrowserName, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { BROWSER_NAMES, describeAction, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
 import type { RunReport, TestRunResult } from '../ci/types.js';
-import type { HealRecord, RunBatch, RunRecord, RunStepRecord } from './types.js';
+import type { HealRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord } from './types.js';
 
 /** Bounds for an uploaded results.json, so one upload cannot bloat the store. */
 export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200, text: 300 } as const;
@@ -10,6 +10,23 @@ export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200
 const clip = (s: unknown, n: number = UPLOAD_LIMITS.text) => (typeof s === 'string' ? (s.length > n ? s.slice(0, n - 1) + '…' : s) : undefined);
 const firstLine = (s?: string) => clip(s?.split('\n')[0]);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+
+const VISUAL_STATUSES = ['match', 'changed', 'new', 'updated', 'missing'] as const;
+/** The part of a step's visual result that history keeps (no image paths, no AI prose). */
+export function visualRecord(v: unknown): StepVisualRecord | undefined {
+  const x = v as Partial<VisualResult> | undefined;
+  if (!x || typeof x !== 'object' || !VISUAL_STATUSES.includes(x.status as never)) return undefined;
+  return {
+    status: x.status!,
+    ...(typeof x.browser === 'string' ? { browser: clip(x.browser, 20) } : {}),
+    ...(num(x.diffRatio) !== undefined ? { diffRatio: num(x.diffRatio) } : {}),
+    ...(num(x.maxDiffRatio) !== undefined ? { maxDiffRatio: num(x.maxDiffRatio) } : {}),
+    ...(x.sizeChanged ? { sizeChanged: true } : {}),
+    ...(x.ai && (x.ai.verdict === 'noise' || x.ai.verdict === 'change') ? { ai: { verdict: x.ai.verdict, confidence: num(x.ai.confidence) ?? 0 } } : {}),
+    ...(x.passedAsNoise ? { passedAsNoise: true } : {}),
+    ...(x.approved ? { approved: true } : {}),
+  };
+}
 
 function healRecord(h: HealProposal, stepName: string, extra: Partial<HealRecord> = {}): HealRecord {
   return {
@@ -59,6 +76,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     steps: e.steps.map((s) => ({
       actionId: s.actionId, index: s.index, name: clip(names.get(s.actionId) ?? `Step ${s.index + 1}`)!, status: s.status,
       durationMs: s.durationMs, healed: s.healed || undefined, error: s.status === 'failed' ? firstLine(s.error) : undefined,
+      ...(s.visual ? { visual: visualRecord(s.visual) } : {}),
     })),
     heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
     ...(e.device ? { device: clip(e.device) } : {}),
@@ -112,6 +130,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       durationMs: num(s.durationMs),
       healed: s.healed ? true : undefined,
       error: s.status === 'failed' ? firstLine(typeof s.error === 'string' ? s.error : undefined) : undefined,
+      ...(s.visual ? { visual: visualRecord(s.visual) } : {}),
     }));
     const seen = new Set<string>();
     const heals = (Array.isArray(t.healProposals) ? t.healProposals : []).filter((h) => h && !seen.has(h.id) && seen.add(h.id)).slice(0, UPLOAD_LIMITS.healsPerTest)
