@@ -172,6 +172,7 @@ test('Bug reports page: open from a failed run, read and copy the report', async
   await expect(page.getByTestId('write-bug')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('write-bug').click();
   await expect(page.getByTestId('bugs-page')).toBeVisible();
+  await expect(page.getByTestId('nav-bugs')).toHaveAttribute('aria-current', 'page');
   await expect(page.getByTestId('bug-expected')).toHaveText('h1 should read “Dashboard”');
   await expect(page.getByTestId('bug-steps').locator('li')).toHaveCount(4);
   await page.getByTestId('bug-title').fill('Login does not reach the dashboard');

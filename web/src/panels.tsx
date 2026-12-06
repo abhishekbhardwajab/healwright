@@ -26,7 +26,7 @@ export const selectorText = (s?: SelectorCandidate): string => {
 
 const STATUS_STYLE: Record<string, string> = {
   passed: 'bg-emerald-100 text-emerald-800', failed: 'bg-red-100 text-red-800', running: 'bg-blue-100 text-blue-800 animate-pulse',
-  skipped: 'bg-slate-100 text-slate-500', pending: 'bg-slate-100 text-slate-500',
+  skipped: 'bg-slate-100 text-slate-500', pending: 'bg-slate-100 text-slate-500', flaky: 'bg-amber-100 text-amber-800',
 };
 const TYPE_ICON: Record<string, string> = {
   navigate: '🌐', click: '👆', dblclick: '✌️', rightClick: '🖱️', fill: '⌨️', clear: '🧹', press: '⏎', select: '☰', check: '☑️', uncheck: '⬜',
@@ -248,6 +248,8 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 }
 
 // ------------------------------------------------------------------------------------
+const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
+
 export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onBugReport }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onBugReport?: () => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
@@ -258,6 +260,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       <div className="flex items-center gap-2">
         <StatusBadge status={execution.status} />
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
+        {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{BROWSER_LABEL[execution.browser]}</span>}
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
         {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file">🐞 Write bug report</Btn>}
       </div>

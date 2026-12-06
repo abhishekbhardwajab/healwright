@@ -1,3 +1,4 @@
+import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import { bugsApi, type BugCandidate, type BugReport, type Role } from './api';
 import { Btn } from './panels';
@@ -9,12 +10,11 @@ const when = (ts: number) => new Date(ts).toLocaleString(undefined, { month: 'sh
  * developer can act on — steps to reproduce, expected vs actual, screenshot,
  * console errors, failed requests and history — to copy, download or file in Jira.
  */
-export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest, onClose }: {
+export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
   workspace: { id: string; name: string; role: Role };
   refreshKey: number;
   initialRun?: string | null;
   onOpenTest: (id: string) => void;
-  onClose: () => void;
 }) {
   const canEdit = workspace.role !== 'viewer';
   const [list, setList] = useState<BugCandidate[] | null>(null);
@@ -46,14 +46,9 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest, onClos
   const b = data?.report;
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto p-4" data-testid="bugs-page">
+    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="bugs-page">
       <div className="max-w-6xl mx-auto space-y-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Bug reports</h1>
-          <span className="text-sm text-slate-500">in {workspace.name}</span>
-          <div className="flex-1" />
-          <Btn onClick={onClose}>Back to tests</Btn>
-        </div>
+        <PageHeader page="bugs" />
         <p className="text-sm text-slate-600">
           Every failed run already has what a developer needs. Pick one: healwright writes the steps to reproduce, what should have happened and what did,
           the screenshot, browser errors, failed requests and when it last passed. Edit the title, then copy, download or file it in Jira.

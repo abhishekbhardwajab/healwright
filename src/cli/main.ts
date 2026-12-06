@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
@@ -9,7 +9,10 @@ import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type T
 import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/runner.js';
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
+import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
 import type { RunReport } from '../ci/types.js';
+import type { BrowserName } from '../model/actions.js';
+import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -21,6 +24,7 @@ Usage:
   healwright run [test files or folders...] [options]
   healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
+  healwright merge <results.json...> [--report-dir <dir>]   (combine shard reports into one)
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -33,8 +37,15 @@ Selecting tests:
   --grep <regex>           Only tests whose name or id matches
   --grep-invert <regex>    Skip tests whose name or id matches
   --list                   Print the selected tests and exit
+  --last-failed <file>     Only tests that failed or were flaky in this results.json (fast re-run after a fix)
+  --shard <i/n>            Run part i of n (one per CI machine); merge the parts with healwright merge
+  --durations <file>       results.json from an earlier run, to balance shards by test duration
 
 Running:
+  --browser <list>         Engines to run every test in: chromium (default), firefox, webkit, or "all".
+                           Comma-separated or repeated, e.g. --browser chromium,firefox. Each needs its
+                           Playwright build: npx playwright install --with-deps firefox webkit
+                           (default: HEALWRIGHT_BROWSERS)
   --base-url <url>         Run against another environment: replaces the origin tests were recorded on
                            (default: HEALWRIGHT_BASE_URL)
   --workers <n>            Tests in parallel (default 1)
@@ -100,6 +111,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'run') return await run(rest, io);
     if (cmd === 'export') return await exportCmd(rest, io);
     if (cmd === 'upload') return await uploadCmd(rest, io);
+    if (cmd === 'merge') return await mergeCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
@@ -127,6 +139,7 @@ async function run(args: string[], io: Io): Promise<number> {
       ...common,
       list: { type: 'boolean' },
       'base-url': { type: 'string' },
+      browser: { type: 'string', multiple: true },
       workers: { type: 'string' },
       retries: { type: 'string' },
       'test-timeout': { type: 'string' },
@@ -138,6 +151,9 @@ async function run(args: string[], io: Io): Promise<number> {
       'fail-on-flaky': { type: 'boolean' },
       'report-dir': { type: 'string' },
       'allow-no-tests': { type: 'boolean' },
+      'last-failed': { type: 'string' },
+      shard: { type: 'string' },
+      durations: { type: 'string' },
       upload: { type: 'string' },
       workspace: { type: 'string' },
     },
@@ -156,6 +172,10 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   const baseUrl = values['base-url'] ?? env.HEALWRIGHT_BASE_URL ?? undefined;
   if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
+  let browsers: BrowserName[];
+  try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
+  const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
+  if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
@@ -163,7 +183,24 @@ async function run(args: string[], io: Io): Promise<number> {
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
-  const tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  let tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  const earlier: RunReport[] = [];
+  if (values['last-failed']) {
+    const prev = readReport(path.resolve(io.cwd, values['last-failed']));
+    earlier.push(prev);
+    const ids = failedIds(prev);
+    tests = tests.filter((t) => ids.has(t.test.id));
+    io.out(`healwright: --last-failed: ${ids.size} test(s) failed or were flaky last time; ${tests.length} of them found`);
+    if (!tests.length) { io.out('healwright: nothing to re-run'); return EXIT.OK; }
+  }
+  if (values.durations) earlier.push(readReport(path.resolve(io.cwd, values.durations)));
+  if (values.shard) {
+    const shard = parseShard(values.shard);
+    const before = tests.length;
+    tests = shardTests(tests, shard, durationsFrom(earlier));
+    io.out(`healwright: shard ${shard.index}/${shard.total}: ${tests.length} of ${before} test(s)`);
+    if (!tests.length) { io.out('healwright: this shard has no tests'); return EXIT.OK; }
+  }
 
   if (values.list) {
     for (const t of tests) io.out(`${t.test.projectId}\t${t.test.id}\t${t.test.name}\t${t.source}`);
@@ -187,10 +224,10 @@ async function run(args: string[], io: Io): Promise<number> {
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
-  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
+  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
+    artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
@@ -219,6 +256,26 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
   return EXIT.OK;
+}
+
+/** Combines shard (or repeated) results.json files into one report folder. */
+async function mergeCmd(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { 'report-dir': { type: 'string' } } });
+  if (!positionals.length) throw new ConfigError('merge takes one or more results.json files');
+  const merged = mergeReports(positionals.map((f) => readReport(path.resolve(io.cwd, f))));
+  const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
+  // Bring each shard's screenshots along (execution ids are unique, so folders never clash).
+  const artifactsDir = path.join(reportDir, 'artifacts');
+  for (const f of positionals) {
+    const from = path.join(path.dirname(path.resolve(io.cwd, f)), 'artifacts');
+    if (existsSync(from) && path.resolve(from) !== path.resolve(artifactsDir)) cpSync(from, artifactsDir, { recursive: true });
+  }
+  const files = writeReports(merged, reportDir, artifactsDir);
+  publishToGitHub(merged, files, io.env, io.out);
+  const T = merged.totals;
+  io.out(`Merged ${positionals.length} report(s): ${T.total} tests, ${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky`);
+  io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
+  return exitCodeFor(merged);
 }
 
 async function sendReport(report: RunReport, server: string, workspace: string, token: string | undefined, io: Io): Promise<boolean> {

@@ -1,5 +1,6 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
 
+export interface BrowserInfo { name: 'chromium' | 'firefox' | 'webkit'; label: string; installed: boolean }
 export interface EditOp { op: string; index: number; to: number; json: string; explanation: string; error?: string }
 export interface EditProposal {
   id: string; testId: string; instruction: string; model: string; summary: string; notes: string[];
@@ -65,7 +66,7 @@ export const teamApi = {
 
 export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string) => call<{ id: string; viewport: { width: number; height: number }; live: boolean }>('POST', '/api/sessions', { url, testId, live, workspaceId }),
-  status: () => call<{ liveBrowser: boolean; ai: { enabled: boolean; model: string | null } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -112,19 +113,27 @@ export function connectWs(onMessage: (m: any) => void): { send: (m: unknown) => 
   };
 }
 
-export type { Insights, FlakyTest, StepStat, HealEvent, DayBucket } from '@insights/analytics';
+export type { Insights, FlakyTest, StepStat, HealEvent, DayBucket, BrowserStat } from '@insights/analytics';
 export type { RunRecord, RunBatch } from '@insights/types';
 import type { Insights } from '@insights/analytics';
 import type { RunRecord } from '@insights/types';
 
 export const insightsApi = {
-  get: (ws: string, q: { days: number; source?: 'studio' | 'ci'; minutesPerHeal?: number }) => {
+  get: (ws: string, q: { days: number; source?: 'studio' | 'ci'; browser?: BrowserInfo['name']; minutesPerHeal?: number }) => {
     const p = new URLSearchParams({ days: String(q.days), tz: String(-new Date().getTimezoneOffset()) });
     if (q.source) p.set('source', q.source);
+    if (q.browser) p.set('browser', q.browser);
     if (q.minutesPerHeal !== undefined) p.set('minutesPerHeal', String(q.minutesPerHeal));
     return call<Insights>('GET', `/api/workspaces/${encodeURIComponent(ws)}/insights?${p}`);
   },
   testRuns: (testId: string) => call<RunRecord[]>('GET', `/api/tests/${testId}/runs`),
+  /** Newest first. */
+  runs: (ws: string, q: { limit?: number; source?: 'studio' | 'ci'; testId?: string } = {}) => {
+    const p = new URLSearchParams({ limit: String(q.limit ?? 200) });
+    if (q.source) p.set('source', q.source);
+    if (q.testId) p.set('testId', q.testId);
+    return call<RunRecord[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/runs?${p}`);
+  },
   upload: (ws: string, report: unknown) => call<{ runs: number; duplicate: boolean }>('POST', `/api/workspaces/${encodeURIComponent(ws)}/runs`, report),
 };
 

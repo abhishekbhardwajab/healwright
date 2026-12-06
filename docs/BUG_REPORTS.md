@@ -5,7 +5,7 @@ Writing up a failure is one of the most repeated chores in QA: copy the steps, d
 ## In the studio
 
 - After a failed run, **🐞 Write bug report** on the Results tab opens the report for that run.
-- Or open **🐞 Bug reports** in the header: every failed run of the last 30 days, from the studio and uploaded CI results.
+- Or open **🐞 Bug reports** in the sidebar: every failed run of the last 30 days, from the studio and uploaded CI results.
 
 Each report has:
 
