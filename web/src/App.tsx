@@ -11,6 +11,7 @@ import { TestsPage } from './pages/tests';
 import { RunsPage } from './pages/runs';
 import { GetStartedPage, setupSteps, useSetupProgress } from './pages/start';
 import { CiPage } from './pages/ci';
+import { PlannerPage } from './pages/planner';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
@@ -298,6 +299,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         items={{
           start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
+          planner: { hidden: !current },
           runs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current },
         }}
         extra={[
@@ -323,6 +325,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             onClone={async (id) => { await api.cloneTest(id); await refreshTests(); }}
             onDelete={async (id) => { if (draft.id === id) { if (sessionId) throw new Error('Stop the current recording first'); setDraft(EMPTY); } await api.deleteTest(id); await refreshTests(); }} />
         )}
+        {page === 'planner' && current && <PlannerPage workspace={current} canEdit={canEdit} onError={setError} onTestsChanged={() => void refreshTests()}
+          onOpenTest={(id) => { void refreshTests().then(() => openTest(id)); }} />}
         {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'))} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
         {page === 'dashboard' && current && (

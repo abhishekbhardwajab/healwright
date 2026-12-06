@@ -10,6 +10,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 
 | | Feature | In one line | Docs |
 |---|---|---|---|
+| 🧠 | [QA test planner](#qa-test-planner) | Requirements, dev notes and Confluence pages in; risk-based plan with sanity, smoke, E2E, regression and boundary cases out | [PLANNER.md](docs/PLANNER.md) |
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
 | 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
@@ -44,6 +45,10 @@ Alerts and Members open from the sidebar's Workspace section. Pages have their o
 | ![Recent runs](docs/screenshots/pages/runs.png) | ![CI setup](docs/screenshots/pages/ci.png) |
 
 Giving a demo? **[docs/DEMO.md](docs/DEMO.md)** is a 15-minute walkthrough with ready-made data, and `npm run demo:screenshots` rebuilds every picture below from made-up team data.
+
+### QA test planner
+
+Open **🧠 Test planner**, add the requirements (PDF, Confluence page or text) and the developers' implementation notes, pick what kind of system it is (inventory, billing, compliance, HR, CRM, e-commerce, banking, healthcare, or your own), and generate. You get a risk-based test plan like a QA lead would write: a scored risk matrix, sanity, smoke, end-to-end, functional, regression, boundary, negative, security and compliance cases with steps, test data and priority, a requirement-to-case traceability table, and questions about vague or missing requirements. One click turns cases into healwright tests; export to Markdown, CSV (TestRail, Xray, Zephyr) or a Playwright skeleton. With an Anthropic API key Claude writes the plan; without one you get a rule-based draft.
 
 ### Record and replay
 
@@ -144,6 +149,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 | [docs/API_STEPS.md](docs/API_STEPS.md) | API request steps: checks, cookies, secrets, saved values, generated code |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
+| [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -300,7 +306,7 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `ALLOWED_HOSTS` | loopback | Comma-separated extra hostnames accepted in the `Host` header (anti DNS-rebinding). Add your public hostname when exposing the studio. |
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
-| `ANTHROPIC_API_KEY` | unset | Enables AI self-healing and prompt editing with Claude |
+| `ANTHROPIC_API_KEY` | unset | Enables AI self-healing, prompt editing and AI-written test plans with Claude |
 | `AI_MODEL` | `claude-opus-5-5` | Claude model used for both features |
 | `AI_ENABLED` | auto | `false` turns AI off even when a key is set |
 | `AI_HEAL_MIN_CONFIDENCE` | `0.7` | Minimum model confidence for an AI heal to be used |
@@ -314,6 +320,9 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |
+| `PLANNER` | on | `off` turns the QA test planner off |
+| `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
+| `CONFLUENCE_ALLOWED_HOSTS` | `INTEGRATION_ALLOWED_HOSTS` | Private hosts the planner may read Confluence pages from (a self-hosted Confluence). See docs/PLANNER.md. |
 | `EXTENSION_ORIGINS` | bundled extension | Browser-extension origins allowed to call the API (`chrome-extension://<id>`, comma-separated). Replaces the default; empty turns extension access off. See docs/EXTENSION.md. |
 
 ### Docker

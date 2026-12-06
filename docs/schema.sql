@@ -326,6 +326,48 @@ CREATE TABLE integration_deliveries (
 CREATE INDEX ON integrations (tenant_id, project_id);
 CREATE INDEX ON integration_deliveries (tenant_id, integration_id, at DESC);
 
+-- QA test planner: source documents, custom knowledge packs, test plans (src/planner).
+CREATE TABLE planner_documents (
+  id          text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,
+  title       text NOT NULL,
+  kind        text NOT NULL CHECK (kind IN ('requirements','implementation','policy','other')),
+  origin      text NOT NULL CHECK (origin IN ('pdf','text','confluence')),
+  source_url  text,
+  file_name   text,
+  pages       integer,
+  text_ref    text NOT NULL,                        -- object storage key (tenant-encrypted); text is not kept in the row
+  chars       integer NOT NULL,
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL,
+  updated_at  timestamptz NOT NULL
+);
+CREATE TABLE planner_domain_packs (
+  id          text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,
+  name        text NOT NULL,
+  pack        jsonb NOT NULL,                       -- workflows, rules, regulations, risks, cases, keywords
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL
+);
+CREATE TABLE test_plans (
+  id          text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,
+  name        text NOT NULL,
+  generator   jsonb NOT NULL,                       -- {kind: ai|rules, model, ms}
+  inputs      jsonb NOT NULL,
+  plan        jsonb NOT NULL,                       -- summary, scope, strategy, requirements, limits, risks, cases, questions, notes
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL,
+  updated_at  timestamptz NOT NULL
+);
+CREATE INDEX ON planner_documents (tenant_id, project_id, created_at DESC);
+CREATE INDEX ON planner_domain_packs (tenant_id, project_id);
+CREATE INDEX ON test_plans (tenant_id, project_id, created_at DESC);
+
 CREATE INDEX ON test_cases (tenant_id, project_id);
 CREATE INDEX ON comments (tenant_id, test_id, created_at);
 CREATE INDEX ON activity_events (tenant_id, project_id, at DESC);
