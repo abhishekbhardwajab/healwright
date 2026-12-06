@@ -15,6 +15,7 @@ import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
 import type { HealProposal } from '../model/actions.js';
+import { installNetworkRules } from '../network/rules.js';
 
 export interface ReplayDeps {
   artifactsDir: string;
@@ -32,7 +33,7 @@ export interface ReplayDeps {
   fileRoots?: string[];
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'network'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -109,6 +110,12 @@ export class ReplayEngine extends EventEmitter {
         // The recorder script is loaded only for its selector engine (used by AI healing);
         // without the recording binding it captures nothing.
         if (this.aiHealing !== 'off') await this.context.addInitScript({ content: INJECTED });
+        // Network rules: the test's own, then this run's (later ones win for the same request).
+        const rules = [...(this.test.network ?? []), ...(this.options.network ?? [])];
+        if (rules.some((r) => !r.disabled)) {
+          ex.network = await installNetworkRules(this.context, rules, (r, req) => this.log('info', `Network rule "${r.url}" (${r.action}) matched ${req.method()} ${req.url().split('?')[0]}`));
+          this.log('info', `${ex.network.length} network rule(s) active`);
+        }
         const page = await this.context.newPage();
         this.attach('page', page);
         // Replay from a step (or a single step) starts at the URL the step was recorded on.
@@ -128,6 +135,13 @@ export class ReplayEngine extends EventEmitter {
         if (this.o.stepDelayMs > 0 && i !== indices[0]) await this.pause(this.o.stepDelayMs);
         const ok = await this.runStep(actions[i], step, dir);
         if (!ok && !actions[i].optional) failed = true;
+      }
+      // "Must be called" rules: the run fails when the expected request never happened.
+      for (const r of ex.network ?? []) {
+        if (r.expectCalled && r.hits === 0 && !this.stopped && this.options.onlyStep === undefined) {
+          failed = true;
+          this.log('error', `Expected a request matching "${r.url}" but none was made`);
+        }
       }
       this.emitUpdate();
       ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';

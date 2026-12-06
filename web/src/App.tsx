@@ -5,9 +5,10 @@ import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
+import { NetworkPage } from './network';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Pick<Partial<TestCase>, 'network' | 'updatedAt'> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -37,7 +38,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   // Deep link from the Chrome extension: ?workspace=<id>&test=<id> opens a saved recording.
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
-  const [view, setView] = useState<'studio' | 'dashboard'>(dashParam !== null ? 'dashboard' : 'studio');
+  const [view, setView] = useState<'studio' | 'dashboard' | 'network'>(dashParam !== null ? 'dashboard' : params.get('page') === 'network' ? 'network' : 'studio');
   const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
   const role = current?.role;
@@ -285,6 +286,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <div className="flex-1" />
         {error && <span className="text-xs text-red-700 max-w-md truncate" title={error}>⚠ {error}</span>}
         {current && <Btn data-testid="dashboard-btn" variant={view === 'dashboard' ? 'primary' : 'ghost'} onClick={() => setView(view === 'dashboard' ? 'studio' : 'dashboard')} title="Pass rates, flaky tests and self-heal history">📊 Dashboard</Btn>}
+        {current && <Btn data-testid="network-btn" variant={view === 'network' ? 'primary' : 'ghost'} onClick={() => setView(view === 'network' ? 'studio' : 'network')} title="Block, fake or slow down what the page talks to">🛰 Network</Btn>}
         {current && canEdit && <Btn data-testid="alerts-btn" onClick={() => setDialog('alerts')} title="Send failures, flaky tests and AI fixes to Slack, Teams or Jira">🔔 Alerts</Btn>}
         {me.mode !== 'none' && current && <Btn data-testid="members-btn" onClick={() => setDialog('team')} title="Workspace members">👥 Members</Btn>}
         <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
@@ -296,7 +298,12 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => setView('studio')}
           onOpenTest={(id) => { setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
       )}
-      <div className={view === 'dashboard' && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
+      {view === 'network' && current && (
+        <NetworkPage workspace={current} tests={tests} currentTestId={draft.id} onClose={() => setView('studio')}
+          onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
+          onOpenTest={(id) => { setView('studio'); loadTest(id); }} />
+      )}
+      <div className={(view === 'dashboard' || view === 'network') && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
         {/* browser preview */}
         <section className="flex-[3] min-w-0 flex flex-col gap-2 bg-white rounded-lg border border-slate-200 p-2">
           <div className="flex items-center gap-1">

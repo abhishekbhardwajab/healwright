@@ -154,3 +154,9 @@ export const integrationsApi = {
   test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
   deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
 };
+
+// --- network rules (block / mock / fail / delay / watch) -----------------------------
+export type NetworkPresets = Record<string, { label: string; description: string; rules: Array<Omit<import('@model/actions').NetworkRule, 'id'>> }>;
+export const networkApi = {
+  presets: () => call<NetworkPresets>('GET', '/api/network/presets'),
+};

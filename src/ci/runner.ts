@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { describeAction, type Action, type NetworkRule, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -35,6 +35,8 @@ export interface RunOptions {
   onResult?: (r: TestRunResult, index: number, total: number) => void;
   onStart?: (t: LoadedTest, attempt: number) => void;
   env?: NodeJS.ProcessEnv;
+  /** Network rules for every test of the run (e.g. --block), after each test's own. */
+  network?: NetworkRule[];
 }
 
 /** Origin a test was recorded against: startUrl, else the first navigate step. */
@@ -99,6 +101,7 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
       stepTimeoutMs: o.stepTimeoutMs,
       screenshots: o.screenshots ?? 'on-failure',
       variables: o.variables,
+      ...(o.network?.length ? { network: o.network } : {}),
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
     }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai });

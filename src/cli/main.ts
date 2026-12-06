@@ -10,6 +10,8 @@ import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/ru
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import type { RunReport } from '../ci/types.js';
+import type { NetworkRule } from '../model/actions.js';
+import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -42,6 +44,8 @@ Running:
   --test-timeout <sec>     Wall-clock limit per test attempt (default 300)
   --step-timeout <sec>     Wait limit per step (default 10)
   --screenshots <mode>     on-failure (default) | every-step | off
+  --block <url glob>       Block requests matching this pattern in every test (e.g. "**/*hotjar.com/**"),
+                           may repeat. "--block trackers" blocks common analytics, ads and chat widgets.
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
   --ai-healing <mode>      off (default) | suggest | auto. Needs ANTHROPIC_API_KEY.
                            suggest: heal the run and report the fix. auto: also write fixes that pass the
@@ -133,6 +137,7 @@ async function run(args: string[], io: Io): Promise<number> {
       'step-timeout': { type: 'string' },
       screenshots: { type: 'string' },
       var: { type: 'string', multiple: true },
+      block: { type: 'string', multiple: true },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -156,6 +161,12 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   const baseUrl = values['base-url'] ?? env.HEALWRIGHT_BASE_URL ?? undefined;
   if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
+  const network: NetworkRule[] = [];
+  for (const b of values.block ?? []) {
+    if (b === 'trackers') network.push(...NETWORK_PRESETS.trackers.rules.map((r, i) => ({ ...r, id: `cli-trackers-${i + 1}` })));
+    else network.push({ id: `cli-block-${network.length + 1}`, url: b, action: 'block' });
+  }
+  try { checkNetworkRules(network); } catch (e) { throw new ConfigError(`--block: ${(e as Error).message}`); }
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
@@ -192,7 +203,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, network,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
   const files = writeReports(report, reportDir, artifactsDir);

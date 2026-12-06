@@ -18,7 +18,7 @@ const re = (s: string) => `/${s.replace(/\//g, '\\/')}/`;
  * Generate a standalone @playwright/test spec from the action model.
  * Pure function: no browser needed, safe to call on every edit.
  */
-export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'>, opts: CodegenOptions = {}): string {
+export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'> & Pick<Partial<TestCase>, 'network'>, opts: CodegenOptions = {}): string {
   const o = { reuseLocators: true, fallbackComments: false, stepComments: true, ...opts };
   const actions = test.actions.filter((a) => !a.disabled);
   const lines: string[] = [];
@@ -64,6 +64,29 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     lines.push('');
   }
   lines.push(`test(${q(test.name || 'Recorded flow')}, async ({ page }) => {`);
+  const rules = (test.network ?? []).filter((r) => !r.disabled);
+  const counters: Array<{ name: string; url: string }> = [];
+  if (rules.length) {
+    out('// Network rules (healwright): fake, block or watch requests for every tab');
+    rules.forEach((r, i) => {
+      const matcher = /^\/.+\/[gimsuy]*$/.test(r.url) ? r.url : q(r.url);
+      const counter = r.expectCalled ? `calls${i + 1}` : '';
+      if (counter) { out(`let ${counter} = 0;`); counters.push({ name: counter, url: r.url }); }
+      const body: string[] = [];
+      if (r.method) body.push(`if (route.request().method() !== ${q(r.method)}) return route.fallback();`);
+      if (counter) body.push(`${counter}++;`);
+      switch (r.action) {
+        case 'block': body.push(`await route.abort('blockedbyclient');`); break;
+        case 'mock': case 'fail': body.push(`await route.fulfill({ status: ${r.status ?? (r.action === 'fail' ? 500 : 200)}${r.contentType ? `, contentType: ${q(r.contentType)}` : ''}, body: ${q(r.body ?? '')} });`); break;
+        case 'delay': body.push(`await new Promise((r) => setTimeout(r, ${r.delayMs ?? 2000}));`, 'await route.fallback();'); break;
+        case 'watch': body.push('await route.fallback();'); break;
+      }
+      out(`await page.context().route(${matcher}, async (route) => {${r.note ? ` // ${r.note.replace(/\n/g, ' ')}` : ''}`);
+      for (const l of body) out('  ' + l);
+      out('});');
+    });
+    out();
+  }
   if (hoisted.size) {
     for (const [code, name] of hoisted) out(`const ${name} = ${code};`);
     out();
@@ -102,6 +125,10 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     if (o.stepComments) out();
   }
   while (lines[lines.length - 1] === '') lines.pop();
+  if (counters.length) {
+    out();
+    for (const c of counters) out(`expect(${c.name}, ${q(`a request matching ${c.url}`)}).toBeGreaterThan(0);`);
+  }
   lines.push('});');
   if (secretNames.length) {
     lines.unshift(`// Secrets are never recorded. Provide them via environment variables: ${secretNames.join(', ')}`);

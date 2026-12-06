@@ -1,3 +1,4 @@
+import { NetworkRuleError, checkNetworkRules } from '../network/rules.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { TestCase } from '../model/actions.js';
@@ -42,6 +43,7 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     viewport: t.viewport ?? { width: 1280, height: 800 },
     variables: t.variables ?? {},
     actions: t.actions,
+    ...(t.network !== undefined ? { network: networkOrConfigError(t.network, fallbackId) } : {}),
   };
 }
 
@@ -155,4 +157,8 @@ export function filterTests(tests: LoadedTest[], f: Filter): LoadedTest[] {
     (!f.project || t.projectId === f.project)
     && (!g || g.test(t.name) || g.test(t.id))
     && (!v || !(v.test(t.name) || v.test(t.id))));
+}
+
+function networkOrConfigError(v: unknown, where: string) {
+  try { return checkNetworkRules(v); } catch (e) { if (e instanceof NetworkRuleError) throw new ConfigError(`${where}: ${e.message}`); throw e; }
 }

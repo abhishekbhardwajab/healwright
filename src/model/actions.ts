@@ -231,6 +231,41 @@ export type Action =
   | AssertAction
   | TabAction;
 
+/**
+ * A rule for the test browser's network traffic: block a third party, fake an
+ * API's answer (an error, an empty list, a slow reply), or just watch that a
+ * call happens. Applied to every tab of the run.
+ */
+export interface NetworkRule {
+  id: string;
+  /** Glob in Playwright route syntax ("**\/api/orders*", "https://*.hotjar.com/**"), or /regex/. */
+  url: string;
+  /** Only this HTTP method (GET, POST…). Empty = any. */
+  method?: string;
+  /** block: never reaches the server. mock: answered with status/body. fail: answered with an error status. delay: slowed down. watch: unchanged, only counted. */
+  action: 'block' | 'mock' | 'fail' | 'delay' | 'watch';
+  status?: number;
+  contentType?: string;
+  body?: string;
+  delayMs?: number;
+  /** The run fails when no request matched this rule ("the checkout must call the payment API"). */
+  expectCalled?: boolean;
+  disabled?: boolean;
+  /** Why the rule exists, shown in the list. */
+  note?: string;
+}
+
+/** What each rule did during a run. */
+export interface NetworkRuleResult {
+  ruleId: string;
+  url: string;
+  action: NetworkRule['action'];
+  hits: number;
+  /** First few matching requests ("POST https://…/api/orders"). */
+  examples: string[];
+  expectCalled?: boolean;
+}
+
 export interface TestCase {
   id: string;
   name: string;
@@ -243,6 +278,8 @@ export interface TestCase {
   /** Non-secret test data, referenced from fill values as ${name}. */
   variables: Record<string, string>;
   actions: Action[];
+  /** Network rules (block, mock, fail, delay, watch) applied while the test runs. */
+  network?: NetworkRule[];
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;
@@ -313,6 +350,8 @@ export interface ExecutionOptions {
    * Defaults to 'suggest' when an AI model is configured.
    */
   aiHealing?: 'off' | 'suggest' | 'auto';
+  /** Extra network rules for this run only (e.g. `healwright run --block`), after the test's own. */
+  network?: NetworkRule[];
 }
 
 export interface Execution {
@@ -328,6 +367,8 @@ export interface Execution {
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
+  /** Per network rule: how many requests it matched. */
+  network?: NetworkRuleResult[];
 }
 
 let counter = 0;
