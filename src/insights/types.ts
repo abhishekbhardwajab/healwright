@@ -1,4 +1,5 @@
 import type { CiMetadata } from '../ci/types.js';
+import type { BrowserName } from '../model/actions.js';
 
 /**
  * Run history: one record per test run, from the studio or from CI.
@@ -53,6 +54,8 @@ export interface RunRecord {
   testName: string;
   source: RunSource;
   outcome: RunOutcome;
+  /** Engine the run used. Absent on older records and means Chromium. */
+  browser?: BrowserName;
   startedAt: number;
   finishedAt: number;
   durationMs: number;
@@ -81,11 +84,15 @@ export interface RunBatch {
   finishedAt: number;
   ci: CiMetadata;
   environment?: string;
+  /** Engines the uploaded run covered (absent = chromium only). */
+  browsers?: BrowserName[];
   totals: { total: number; passed: number; failed: number; flaky: number; healedSteps: number };
 }
 
 export interface RunQuery {
   workspaceId: string;
+  /** Only runs in this browser (absent browser on a record counts as chromium). */
+  browser?: BrowserName;
   /** Only runs started at or after this time. */
   since?: number;
   testId?: string;

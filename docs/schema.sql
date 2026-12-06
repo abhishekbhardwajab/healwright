@@ -223,6 +223,7 @@ CREATE TABLE run_records (
   test_id     text NOT NULL,                        -- not a FK: CI tests may come from files
   test_name   text NOT NULL,
   source      text NOT NULL CHECK (source IN ('studio','ci')),
+  browser     text NOT NULL DEFAULT 'chromium' CHECK (browser IN ('chromium','firefox','webkit')),
   outcome     text NOT NULL CHECK (outcome IN ('passed','failed','flaky')),
   started_at  timestamptz NOT NULL,
   finished_at timestamptz NOT NULL,
@@ -258,6 +259,7 @@ CREATE TABLE heal_records (
 
 CREATE INDEX ON run_records (tenant_id, project_id, started_at DESC);
 CREATE INDEX ON run_records (tenant_id, project_id, test_id, started_at DESC);
+CREATE INDEX ON run_records (tenant_id, project_id, browser, started_at DESC);
 CREATE INDEX ON run_batches (tenant_id, project_id, started_at DESC);
 CREATE INDEX ON heal_records (tenant_id, project_id, decided_at DESC);
 

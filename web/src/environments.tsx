@@ -1,3 +1,4 @@
+import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import { envApi, type EnvColor, type EnvPreview, type Environment, type EnvironmentInput, type Role } from './api';
 import type { TestCase } from '@model/actions';
@@ -25,7 +26,7 @@ const fromLines = (t: string) => Object.fromEntries(t.split('\n').map((l) => l.t
  * URL replaces the site it was recorded on, variables fill ${name}, secrets
  * fill masked steps such as passwords.
  */
-export function EnvironmentsPage({ workspace, tests, onClose }: { workspace: { id: string; name: string; role: Role }; tests: TestCase[]; onClose: () => void }) {
+export function EnvironmentsPage({ workspace, tests }: { workspace: { id: string; name: string; role: Role }; tests: TestCase[] }) {
   const canEdit = workspace.role !== 'viewer';
   const owner = workspace.role === 'owner';
   const [items, setItems] = useState<Environment[]>([]);
@@ -46,15 +47,11 @@ export function EnvironmentsPage({ workspace, tests, onClose }: { workspace: { i
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto p-4" data-testid="environments-page">
+    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="environments-page">
       <div className="max-w-5xl mx-auto space-y-4">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Environments</h1>
-          <span className="text-sm text-slate-500">in {workspace.name}</span>
-          <div className="flex-1" />
+        <PageHeader page="environments">
           {canEdit && <Btn data-testid="env-export" onClick={() => void download()} title="healwright.environments.json for `healwright run --env <name>` in CI. Secret values are not included.">⬇ File for CI</Btn>}
-          <Btn onClick={onClose}>Back to tests</Btn>
-        </div>
+        </PageHeader>
         <p className="text-sm text-slate-600">
           Run the same recorded tests on dev, staging or production without re-recording. An environment swaps the site the test was recorded on
           for its <b>base URL</b>, fills <code>{'${name}'}</code> <b>variables</b>, and supplies <b>secrets</b> (like a staging password) to masked steps.

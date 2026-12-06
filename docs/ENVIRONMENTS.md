@@ -14,7 +14,7 @@ The saved test is never rewritten. Heals found while running on staging are appl
 
 ## In the studio
 
-1. Open **🌐 Environments** in the header and **+ Add environment**. Give it a name, a base URL, variables (`name=value`, one per line) and any secrets.
+1. Open **🌐 Environments** in the sidebar (under Workspace) and **+ Add environment**. Give it a name, a base URL, variables (`name=value`, one per line) and any secrets.
 2. Under **Check a test against …**, pick a test to see what changes: which URLs move, where each `${variable}` comes from, and which secrets are missing.
 3. Back on the test, pick the environment in the box next to **▶ Run test**. The run log starts with `Environment: staging (https://staging.example.com)`, and the dashboard's run history records the environment name.
 

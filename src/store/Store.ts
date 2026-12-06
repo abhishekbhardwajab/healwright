@@ -311,7 +311,7 @@ export class JsonFileStore implements Store {
   listRuns(q: RunQuery) {
     const limit = Math.min(Math.max(q.limit ?? 5000, 1), MAX_RUN_RECORDS);
     return Object.values(this.db.runs)
-      .filter((r) => r.workspaceId === q.workspaceId && (q.since === undefined || r.startedAt >= q.since) && (!q.testId || r.testId === q.testId) && (!q.source || r.source === q.source))
+      .filter((r) => r.workspaceId === q.workspaceId && (q.since === undefined || r.startedAt >= q.since) && (!q.testId || r.testId === q.testId) && (!q.source || r.source === q.source) && (!q.browser || (r.browser ?? 'chromium') === q.browser))
       .sort((a, b) => b.startedAt - a.startedAt)
       .slice(0, limit);
   }

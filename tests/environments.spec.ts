@@ -253,7 +253,7 @@ test('Environments page: add a profile, check a test against it, pick it next to
   const t = (await c.post('/api/tests', loginTest(`http://127.0.0.1:${server.port}`))).json as TestCase;
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(base + '/');
-  await page.getByTestId('environments-btn').click();
+  await page.getByTestId('nav-environments').click();
   await expect(page.getByTestId('environments-page')).toBeVisible();
   await page.getByTestId('env-add').click();
   await page.getByTestId('env-name').fill('staging');
@@ -270,7 +270,7 @@ test('Environments page: add a profile, check a test against it, pick it next to
   await expect(page.getByTestId('env-preview')).toContainText('Everything this test needs is set');
   await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/environments.png') });
 
-  await page.getByRole('button', { name: 'Back to tests' }).click();
+  await page.getByTestId('nav-studio').click();
   await page.getByTestId('test-select').selectOption(t.id);
   await page.getByTestId('run-env').selectOption({ label: 'staging' });
   await page.getByTestId('run').click();
