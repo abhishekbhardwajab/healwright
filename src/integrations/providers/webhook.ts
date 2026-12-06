@@ -21,7 +21,7 @@ export const webhookProvider: IntegrationProvider = {
     { key: 'url', label: 'Endpoint URL', secret: true, required: true, type: 'url', placeholder: 'https://alerts.example.com/healwright' },
     { key: 'signingSecret', label: 'Signing secret', secret: true, help: 'If set, each request carries X-Healwright-Signature: sha256=HMAC(secret, timestamp + "." + body).' },
   ],
-  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary'],
+  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed'],
   defaultEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary'],
 
   validate(_config, secrets, http) {

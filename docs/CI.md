@@ -38,6 +38,8 @@ npx healwright run healwright-tests --base-url http://localhost:3000
 | `--var name=value` | Non-secret test variables (`${name}` in step values). |
 | `--screenshots` | `on-failure` (default), `every-step` or `off`. |
 | `--ai-healing` | `off` (default), `suggest` or `auto`. See below. |
+| `--snapshot-dir <dir>` | Baselines for visual snapshot steps. Default: `__snapshots__/` next to the test files, or the studio's own with `--data-dir` / `--server`. See [VISUAL.md](VISUAL.md). |
+| `--update-snapshots` | Make this run's screenshots the baselines. Without it, a snapshot step with no baseline fails. |
 | `--report-dir <dir>` | Where reports go. Default `healwright-report/`. |
 
 Secrets are only ever read from environment variables, never from flags, and

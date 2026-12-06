@@ -155,6 +155,14 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
         </div>
       )}
       {a.type === 'assert' && <AssertionFields value={a.assertion} hasTarget={!!a.target} onChange={(assertion) => set({ assertion })} />}
+      {a.type === 'snapshot' && (
+        <div className="flex gap-3 items-end text-xs">
+          <Field label="Allowed difference (% of pixels)"><input data-testid="snapshot-max-diff" className="inp w-28" type="number" min={0} max={100} step={0.05} value={+(((a.maxDiffRatio ?? 0.001) * 100).toFixed(3))} onChange={(e) => set({ maxDiffRatio: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} /></Field>
+          <Field label="Colour tolerance (0-1)"><input className="inp w-24" type="number" min={0} max={1} step={0.05} value={a.colorThreshold ?? 0.1} onChange={(e) => set({ colorThreshold: Math.min(1, Math.max(0, Number(e.target.value))) })} /></Field>
+          {!a.target && <label className="flex items-center gap-1 mb-2"><input type="checkbox" checked={!!a.fullPage} onChange={(e) => set({ fullPage: e.target.checked || undefined })} /> Whole page (not just the viewport)</label>}
+          {!!a.masks?.length && <span className="mb-2 text-slate-500">{a.masks.length} masked area(s) <button className="text-red-600" onClick={() => set({ masks: undefined })}>clear</button></span>}
+        </div>
+      )}
       {t && (
         <Field label="Locator (first = primary; others are fallbacks used by self-healing replay)">
           <div className="space-y-1 max-h-48 overflow-auto">
@@ -250,7 +258,7 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 // ------------------------------------------------------------------------------------
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 
-export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void }) {
+export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onApproveSnapshot?: (stepIndex: number) => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
   const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
@@ -271,6 +279,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }
           {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded max-h-64" />}
         </div>
       )}
+      {execution.steps.some((s) => s.visual && s.visual.status !== 'match') && <VisualReviews execution={execution} actions={actions} onApprove={onApproveSnapshot} />}
       {!!execution.healProposals?.length && <HealProposals execution={execution} actions={actions} onDecide={onHeal} onAcceptAll={onAcceptAll} />}
       <table className="w-full text-xs">
         <tbody>
@@ -280,7 +289,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }
               <td className="pr-2"><StatusBadge status={s.status} /></td>
               <td className="pr-2 truncate max-w-[220px]">{actions[s.index] ? describeAction(actions[s.index]) : s.actionId}</td>
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
-              <td>{s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
+              <td>{s.visual && <VisualChip v={s.visual} />}{s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
                 : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}</td>
             </tr>
           ))}
@@ -297,6 +306,63 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }
 }
 
 // ------------------------------------------------------------------------------------
+const pctText = (r?: number) => (r === undefined ? '' : `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`);
+
+function VisualChip({ v }: { v: NonNullable<Execution['steps'][number]['visual']> }) {
+  const m = {
+    match: ['text-emerald-700', 'visual match'], new: ['text-sky-700', 'new baseline'], updated: ['text-sky-700', 'baseline updated'],
+    missing: ['text-red-700', 'no baseline'], changed: [v.passedAsNoise ? 'text-amber-700' : 'text-red-700', v.passedAsNoise ? 'noise (AI)' : `changed ${pctText(v.diffRatio)}`],
+  }[v.status];
+  return <span data-testid="visual-chip" className={`mr-1 ${m[0]}`}>{m[1]}</span>;
+}
+
+/**
+ * Side-by-side review of visual changes: baseline, new screenshot and diff, the
+ * AI's opinion, and one click to make the new screenshot the baseline.
+ */
+function VisualReviews({ execution, actions, onApprove }: { execution: Execution; actions: Action[]; onApprove?: (stepIndex: number) => void }) {
+  const steps = execution.steps.filter((s) => s.visual && s.visual.status !== 'match');
+  return (
+    <div className="border border-sky-200 bg-sky-50/50 rounded p-2 space-y-3" data-testid="visual-reviews">
+      <div className="font-medium text-sky-900">Visual snapshots</div>
+      {steps.map((s) => {
+        const v = s.visual!;
+        const img = (label: string, src?: string) => src && (
+          <figure className="flex-1 min-w-0">
+            <figcaption className="text-[11px] text-slate-500">{label}</figcaption>
+            <a href={`/artifacts/${src}`} target="_blank" rel="noreferrer"><img src={`/artifacts/${src}`} alt={`${label} for step ${s.index + 1}`} className="border rounded max-h-48 w-full object-contain bg-white" /></a>
+          </figure>
+        );
+        return (
+          <div key={s.actionId} data-testid="visual-review" className="space-y-1">
+            <div className="text-xs">
+              <b>Step {s.index + 1}</b> · {actions[s.index] ? describeAction(actions[s.index]) : ''} · <span className="text-slate-500">{v.browser}</span>
+              {' · '}
+              {v.status === 'new' && 'No baseline yet: this screenshot became the baseline.'}
+              {v.status === 'updated' && 'Baseline replaced with this screenshot.'}
+              {v.status === 'missing' && 'No baseline yet.'}
+              {v.status === 'changed' && (v.sizeChanged ? 'The size changed.' : `${pctText(v.diffRatio)} of pixels differ (limit ${pctText(v.maxDiffRatio)}).`)}
+            </div>
+            {v.ai && (
+              <div data-testid="visual-ai" className={`text-xs rounded px-2 py-1 ${v.ai.verdict === 'noise' ? 'bg-amber-50 text-amber-900' : 'bg-violet-50 text-violet-900'}`}>
+                <b>{v.ai.verdict === 'noise' ? 'AI: probably noise' : 'AI: real change'}</b> ({Math.round(v.ai.confidence * 100)}%, {v.ai.model}). {v.ai.reasoning}
+                {v.ai.changes.length > 0 && <ul className="list-disc ml-4">{v.ai.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>}
+                {v.passedAsNoise && <div>The step passed because auto mode accepts confident noise. The baseline was not changed.</div>}
+              </div>
+            )}
+            <div className="flex gap-2">{img('Baseline', v.baseline)}{img('This run', v.actual)}{img('Difference', v.diff)}</div>
+            {(v.status === 'changed' || v.status === 'missing') && (
+              v.approved
+                ? <div className="text-xs text-emerald-700" data-testid="visual-approved">✓ Approved as the new {v.browser} baseline</div>
+                : onApprove && <Btn data-testid="approve-snapshot" onClick={() => onApprove(s.index)}>Approve as new baseline</Btn>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function HealProposals({ execution, actions, onDecide, onAcceptAll }: { execution: Execution; actions: Action[]; onDecide?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void }) {
   const props = execution.healProposals ?? [];
   const pending = props.filter((p) => p.status === 'pending').length;
