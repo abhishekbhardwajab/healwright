@@ -14,7 +14,7 @@ Any rule can be limited to one HTTP method and can be marked **Must call**: the 
 
 ## In the studio
 
-Open **🛰 Network**, pick a test (the open one is preselected), and add rules, or start from a ready-made set:
+Open **🛰 Network** in the sidebar (under Workspace), pick a test (the open one is preselected), and add rules, or start from a ready-made set:
 
 - **Block analytics, ads and chat widgets** (Google Analytics / Tag Manager, DoubleClick, Meta pixel, Hotjar, Segment, Intercom, FullStory, Mixpanel)
 - **An API returns a server error**, **An API returns an empty list**, **Slow API (3 s)**: edit the URL to point at your API.

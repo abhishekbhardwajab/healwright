@@ -159,7 +159,7 @@ test('Network page: add a ready-made rule set and a fake answer, save, run, see 
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(base + '/');
   await page.getByTestId('test-select').selectOption(t.id);
-  await page.getByTestId('network-btn').click();
+  await page.getByTestId('nav-network').click();
   await expect(page.getByTestId('network-empty')).toBeVisible();
   await page.getByTestId('preset-trackers').click();
   await page.getByTestId('rule-add').click();
@@ -172,10 +172,10 @@ test('Network page: add a ready-made rule set and a fake answer, save, run, see 
   await expect(page.getByTestId('network-notice')).toContainText('Saved');
   expect((await api<TestCase>('GET', `/api/tests/${t.id}`)).json.network).toHaveLength(NETWORK_PRESETS.trackers.rules.length + 1);
 
-  await page.getByRole('button', { name: 'Back to tests' }).click();
+  await page.getByTestId('nav-studio').click();
   await page.getByTestId('run').click();
   await expect.poll(async () => server.store.listExecutions(t.id)[0]?.status, { timeout: 30_000 }).toBe('passed');
-  await page.getByTestId('network-btn').click();
+  await page.getByTestId('nav-network').click();
   await expect(page.getByTestId('network-rule').last().getByTestId('rule-hits')).toHaveText('1 request');
   await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/network.png') });
 });

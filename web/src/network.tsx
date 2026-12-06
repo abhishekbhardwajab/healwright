@@ -1,3 +1,4 @@
+import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import type { NetworkRule, NetworkRuleResult, TestCase } from '@model/actions';
 import { api, networkApi, type NetworkPresets, type Role } from './api';
@@ -15,13 +16,12 @@ const newRule = (r: Partial<NetworkRule> = {}): NetworkRule => ({ id: `rule-${Da
  * third parties, test error and empty states without a backend change, slow
  * an API down, or check that a call happens ("checkout must call /api/orders").
  */
-export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTest, onClose }: {
+export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTest }: {
   workspace: { id: string; name: string; role: Role };
   tests: TestCase[];
   currentTestId?: string;
   onSaved: (t: TestCase) => void;
   onOpenTest: (id: string) => void;
-  onClose: () => void;
 }) {
   const canEdit = workspace.role !== 'viewer';
   const [testId, setTestId] = useState(currentTestId ?? '');
@@ -45,14 +45,9 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
   const hitFor = (id: string) => hits?.find((h) => h.ruleId === id);
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto p-4" data-testid="network-page">
+    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="network-page">
       <div className="max-w-6xl mx-auto space-y-3">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Network</h1>
-          <span className="text-sm text-slate-500">in {workspace.name}</span>
-          <div className="flex-1" />
-          <Btn onClick={onClose}>Back to tests</Btn>
-        </div>
+        <PageHeader page="network" />
         <p className="text-sm text-slate-600">
           Control what the page under test talks to. <b>Block</b> analytics and chat widgets that make tests slow and flaky,
           <b> fake an answer</b> or <b>return an error</b> to test empty and error screens without touching the backend, <b>slow down</b> an API to check
