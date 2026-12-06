@@ -6,7 +6,7 @@ import type { RunBatch, RunRecord } from '../insights/types.js';
 import type { HttpClient } from './http.js';
 import { plural } from './format.js';
 import { openSecrets } from './secrets.js';
-import type { Alert, AlertHeal, AlertKind, AlertTest, Delivery, DeliveryResult, Integration, IntegrationProvider, PublicIntegration } from './types.js';
+import type { Alert, AlertHeal, AlertKind, AlertTest, AlertVisual, Delivery, DeliveryResult, Integration, IntegrationProvider, PublicIntegration } from './types.js';
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -36,12 +36,16 @@ interface Classified {
   passed: AlertTest[];
   review: AlertHeal[];
   applied: AlertHeal[];
+  visual: AlertVisual[];
 }
 
 const testOf = (r: RunRecord): AlertTest => ({
   testId: r.testId, testName: r.testName, outcome: r.outcome, ...(r.browser && r.browser !== 'chromium' ? { browser: r.browser } : {}), runId: r.id, source: r.source, attempts: r.attempts, durationMs: r.durationMs,
   error: r.error,
-  failedStep: r.failedStep !== undefined ? { index: r.failedStep, name: r.steps.find((s) => s.index === r.failedStep)?.name ?? `Step ${r.failedStep + 1}` } : undefined,
+  failedStep: r.failedStep !== undefined ? (() => {
+    const s = r.steps.find((x) => x.index === r.failedStep);
+    return { index: r.failedStep, name: s?.name ?? `Step ${r.failedStep + 1}`, ...(s?.visual ? { visual: s.visual } : {}) };
+  })() : undefined,
 });
 
 /** Alert state key for a test: per browser, so a Firefox failure is not "recovered" by a Chromium pass. */
@@ -71,7 +75,7 @@ export class AlertService {
 
   /** Classifies runs once for all of a workspace's integrations. */
   classify(workspaceId: string, runs: RunRecord[]): Classified {
-    const c: Classified = { failed: [], flaky: [], passed: [], review: [], applied: [] };
+    const c: Classified = { failed: [], flaky: [], passed: [], review: [], applied: [], visual: [] };
     const now = Date.now();
     for (const r of runs) {
       const t = testOf(r);
@@ -85,6 +89,9 @@ export class AlertService {
         const f = flakyRanking(recent.filter((x) => (x.browser ?? 'chromium') === (r.browser ?? 'chromium')))[0];
         if (f && f.score >= FLAKY_SCORE_THRESHOLD) c.flaky.push({ ...t, flaky: { score: f.score, retryPasses: f.retryPasses, flips: f.flips, recentRuns: f.runs } });
         else c.failed.push(t);
+      }
+      for (const s of r.steps) {
+        if (s.visual?.status === 'changed' && !s.visual.approved) c.visual.push({ testId: r.testId, testName: r.testName, runId: r.id, stepName: s.name, visual: s.visual });
       }
       for (const h of r.heals) {
         const ah: AlertHeal = { testId: r.testId, testName: r.testName, runId: r.id, stepName: h.stepName, source: h.source, status: h.status, confidence: h.confidence, locator: h.locator, riskFlags: h.riskFlags };
@@ -192,6 +199,14 @@ export class AlertService {
         : `${plural(fresh.length, 'fix', 'fixes')} applied automatically in ${ws}`;
       const d = await this.deliver(i, this.alert(i, kind, ctx, { tests: [], heals: fresh, title }));
       if (d.ok) markCool(kind, fresh.map((h) => `${h.testId}:${h.stepName}`));
+    }
+    if (wants('visual.changed')) {
+      const fresh = c.visual.filter((v) => cool('visual.changed', `${v.testId}:${v.stepName}`));
+      if (fresh.length) {
+        const title = fresh.length === 1 ? `Visual change in "${fresh[0].testName}" in ${ws}` : `${plural(fresh.length, 'visual change')} in ${ws}`;
+        const d = await this.deliver(i, this.alert(i, 'visual.changed', ctx, { tests: [], heals: [], visuals: fresh, title }));
+        if (d.ok) markCool('visual.changed', fresh.map((v) => `${v.testId}:${v.stepName}`));
+      }
     }
     if (wants('ci.summary') && ctx.batch) {
       const t = ctx.batch.totals;

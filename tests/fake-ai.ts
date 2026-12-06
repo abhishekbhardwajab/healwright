@@ -1,4 +1,4 @@
-import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse } from '../src/ai/types.js';
+import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse, VisualReviewRequest, VisualReviewResponse } from '../src/ai/types.js';
 
 /**
  * Deterministic stand-in for Claude. Tests script the answers, and every request
@@ -14,6 +14,8 @@ export class FakeAi implements AiModel {
   ) {}
   async heal(r: HealRequest) { this.healRequests.push(r); return this.onHeal(r); }
   async edit(r: EditRequest) { this.editRequests.push(r); return this.onEdit(r); }
+  /** Set by visual tests; left unset, the model behaves like one without vision. */
+  reviewVisual?: (r: VisualReviewRequest) => Promise<VisualReviewResponse>;
 }
 
 export const op = (o: Partial<import('../src/ai/types.js').EditOperation> & { op: any }) =>
