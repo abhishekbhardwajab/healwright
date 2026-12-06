@@ -11,6 +11,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | | Feature | In one line | Docs |
 |---|---|---|---|
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
+| 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
@@ -19,6 +20,27 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
 
+### Finding your way around
+
+The studio has one page per job, in the sidebar on the left. New here? Open **🚀 Get started**: it tracks how far your workspace is through setup (first test, a check, a run, CI, alerts, team) from real data, and links each step to the page that does it.
+
+| Page | What it is for |
+|---|---|
+| 🚀 Get started | The setup checklist, and which page solves which everyday QA problem |
+| 🗂️ Tests | Every test with its last result and a strip of its last 10 runs. Search, filter to failing, flaky or never run; run, clone, export or delete |
+| ⏺️ Recorder | Record, edit steps, replay, read the generated code, AI edits, comments and activity for one test |
+| ▶️ Runs | Recent studio and CI runs, newest first, with the failing step, branch and commit; last-24-hours counts |
+| 📊 Dashboard | Pass-rate trend, flaky ranking, slowest and most failing steps, self-heal timeline |
+| 🔁 Run in CI | Copy-paste setup for GitHub Actions, GitLab, Jenkins or the CLI, already filled in with this studio's address and workspace |
+
+Alerts and Members open from the sidebar's Workspace section. Pages have their own links (`/#/tests`, `/#/runs`, ...); `npm run demo:pages` rebuilds the pictures below.
+
+| Get started | Tests |
+|---|---|
+| ![Get started checklist](docs/screenshots/pages/start.png) | ![Test library](docs/screenshots/pages/tests.png) |
+| **Runs** | **Run in CI** |
+| ![Recent runs](docs/screenshots/pages/runs.png) | ![CI setup](docs/screenshots/pages/ci.png) |
+
 Giving a demo? **[docs/DEMO.md](docs/DEMO.md)** is a 15-minute walkthrough with ready-made data, and `npm run demo:screenshots` rebuilds every picture below from made-up team data.
 
 ### Record and replay
@@ -26,6 +48,10 @@ Giving a demo? **[docs/DEMO.md](docs/DEMO.md)** is a 15-minute walkthrough with 
 Press **● Record** and use the site in the live view (or tick *Live window* for a real Chromium window on your desktop). Each step stores ranked locators (test id → role → label → placeholder → text → CSS → XPath), each checked by Playwright at record time. Add assertions by clicking an element, edit, reorder or disable steps, and open **Code** for a standalone `@playwright/test` spec. **▶ Run test** replays the steps with fallback locators, screenshots and logs per step, and you can replay from any step.
 
 ![Generated Playwright code](docs/screenshots/studio-code.png)
+
+### Cross-browser replay
+
+Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
 
 ### AI self-healing and prompt editing
 
@@ -42,7 +68,7 @@ npx healwright export --data-dir ./data --out healwright-tests   # or Export JSO
 TEST_PASSWORD=... npx healwright run healwright-tests --base-url https://staging.example.com --retries 1
 ```
 
-The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), with ready-made [GitHub Actions](examples/ci/github-actions.yml), [nightly AI-fix](examples/ci/github-actions-ai-fix.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) pipelines. Add `--upload <studio url>` to send the results to the dashboard. See **[docs/CI.md](docs/CI.md)**.
+The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), with ready-made [GitHub Actions](examples/ci/github-actions.yml), [nightly AI-fix](examples/ci/github-actions-ai-fix.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) pipelines. Add `--upload <studio url>` to send the results to the dashboard. Big suite? Split it with `--shard 2/4` (balanced by earlier durations), combine the parts with `healwright merge`, and after a fix re-run just the failures with `--last-failed results.json`. See **[docs/CI.md](docs/CI.md)**.
 
 ![HTML report from a CI run](docs/screenshots/demo/ci-report.png)
 
@@ -102,6 +128,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 |---|---|
 | [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
+| [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -319,7 +346,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 166 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 174 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -334,6 +361,8 @@ npm test          # 166 tests: 20 recording/replay scenarios, generated specs ru
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
                   # 26 security-sweep tests (code-export injection, setup takeover, browser network guard,
                   # viewport limits, IPv6 SSRF forms),
+                  # 8 cross-browser tests (engine choice in the engine, API, CLI and UI; per-browser history,
+                  # flakiness and alerts; Firefox/WebKit parts skip when those engines are not installed),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run load-test # starts a throwaway studio and load-tests it (docs/LOAD_TEST.md)
@@ -372,8 +401,11 @@ src/server/integrations.ts    workspace integration endpoints
 extension/                    Chrome extension (MV3): bridge, service worker, popup, settings
 scripts/build-extension.ts    builds dist/extension (bundles the shared recorder code)
 web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
+web/src/nav.tsx               sidebar, hash routes (#/tests, #/runs, ...), menus
+web/src/pages/                Get started, Tests, Runs and Run in CI pages
 scripts/demo-dashboard.ts     studio with made-up history, for demos
 scripts/demo-screenshots.ts   README screenshots from made-up team data (docs/screenshots/demo)
+scripts/page-screenshots.ts   one screenshot per studio page (docs/screenshots/pages)
 src/ci/                       headless runner: test sources, base URL, retries/flaky, JUnit/HTML/JSON reports
 action.yml                    GitHub Action wrapping the CLI
 examples/                     example tests and CI pipelines (GitHub Actions, Jenkins, GitLab)

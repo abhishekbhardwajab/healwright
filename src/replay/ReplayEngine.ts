@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { expect } from '@playwright/test';
-import { getBrowser } from '../recorder/browser.js';
+import { browserLabel, getBrowser } from '../recorder/browser.js';
 import {
   newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions,
   type SelectorCandidate, type StepResult, type TestCase,
@@ -35,7 +35,7 @@ export interface ReplayDeps {
   network?: BrowserNetworkPolicy;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'browser'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -71,6 +71,7 @@ export class ReplayEngine extends EventEmitter {
       steps: test.actions.map((a, i) => ({ actionId: a.id, index: i, status: 'pending' })),
       logs: [],
       healProposals: [],
+      browser: deps.livePages ? 'chromium' : options.browser ?? 'chromium',
     };
   }
 
@@ -107,7 +108,10 @@ export class ReplayEngine extends EventEmitter {
         this.pages = new Map(this.deps.livePages);
       } else {
         const headed = this.o.headless === false;
-        const browser = await getBrowser({ headed });
+        const name = this.execution.browser!;
+        const browser = await getBrowser({ headed, browser: name });
+        this.execution.browserVersion = browser.version();
+        if (name !== 'chromium') this.log('info', `Replaying in ${browserLabel(name)} ${browser.version()}`);
         if (headed) this.log('info', 'Replaying in a live browser window');
         this.context = await browser.newContext({ viewport: this.test.viewport, acceptDownloads: true });
         this.context.setDefaultTimeout(this.o.stepTimeoutMs);
