@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
-import { api, connectWs, teamApi, type ActivityEvent, type Comment, type EditProposal, type Me } from './api';
+import { api, connectWs, teamApi, type ActivityEvent, type BrowserInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
+import { MenuButton, MenuItem, PAGE_INFO, Sidebar, useRoute } from './nav';
+import { TestsPage } from './pages/tests';
+import { RunsPage } from './pages/runs';
+import { GetStartedPage, setupSteps, useSetupProgress } from './pages/start';
+import { CiPage } from './pages/ci';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
@@ -38,7 +43,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   // Deep link from the Chrome extension: ?workspace=<id>&test=<id> opens a saved recording.
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
-  const [view, setView] = useState<'studio' | 'dashboard'>(dashParam !== null ? 'dashboard' : 'studio');
+  const [page, go] = useRoute();
   const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
   const role = current?.role;
@@ -61,6 +66,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [mode, setMode] = useState('off');
   // Live browser mode: record in a real, visible browser window instead of the streamed view.
   const [liveAvailable, setLiveAvailable] = useState(false);
+  const [browsers, setBrowsers] = useState<BrowserInfo[]>([]);
   const [liveWanted, setLiveWanted] = useState(() => localStorage.getItem('liveBrowser') === '1');
   const [sessionLive, setSessionLive] = useState(false);
   const [windowClosed, setWindowClosed] = useState(false);
@@ -79,6 +85,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [editing, setEditing] = useState<number | null>(null);
   const [pick, setPick] = useState<{ target: ElementTarget; snapshot: any; pageAlias: string; url: string; insertAt?: number } | null>(null);
   const [pageAssert, setPageAssert] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [selectOpen, setSelectOpen] = useState<{ target: ElementTarget; options: { value: string; label: string; selected: boolean; disabled: boolean }[]; multiple: boolean; pageAlias: string } | null>(null);
   const [chooser, setChooser] = useState<{ id: string; multiple: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -134,7 +141,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
     api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
@@ -208,7 +215,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const run = (extra: ExecutionOptions = {}) => guard(async () => {
     const id = await saveDraft();
     const live = sessionId && (extra.onlyStep !== undefined) ? sessionId : undefined;
-    const { executionId } = await api.run(id, { ...runOpts, ...extra }, live);
+    // A single step replays inside the recording session, which is always Chromium.
+    const { executionId } = await api.run(id, { ...runOpts, ...extra, ...(live ? { browser: undefined } : {}) }, live);
     setCurrentExec(executionId);
     if (extra.onlyStep === undefined) setPanel('results');
   })();
@@ -281,38 +289,81 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   const recording = !!sessionId;
   const isNative = draft.platform === 'android' || draft.platform === 'ios';
-  return (
-    <div className="h-full flex flex-col text-slate-800">
-      {/* header */}
-      <header className="flex items-center gap-3 px-4 py-2 bg-white border-b border-slate-200">
-        <span className="font-semibold text-indigo-700 whitespace-nowrap">● healwright</span>
-        <WorkspaceSwitcher workspaces={me.workspaces} current={current} onChange={switchWorkspace} onCreate={createWorkspace} />
-        <select data-testid="test-select" className="inp !w-48 min-w-0" value={draft.id ?? ''} onChange={(e) => loadTest(e.target.value)}>
-          <option value="">{canEdit ? '+ New test' : '(choose a test)'}</option>
-          {tests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select>
-        <input data-testid="test-name" className="inp !w-48 min-w-0" value={draft.name} readOnly={!canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Test name" />
-        <Btn disabled={!canEdit} onClick={guard(async () => { await saveDraft(); })}>Save</Btn>
-        <Btn disabled={!draft.id || !canEdit} onClick={guard(async () => { const c = await api.cloneTest(draft.id!); await refreshTests(); setDraft(c); })}>Clone</Btn>
-        <Btn disabled={!draft.id || recording || !canEdit} onClick={guard(async () => { await api.deleteTest(draft.id!); setDraft(EMPTY); await refreshTests(); })}>Delete</Btn>
-        <Btn data-testid="share" disabled={!draft.id || recording || !canEdit} onClick={() => setDialog('share')}>Share</Btn>
-        <Btn disabled={!draft.id} onClick={() => window.open(`/api/tests/${draft.id}/export?format=json`)}>Export JSON</Btn>
-        {canEdit && <label className="text-xs px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-100">Import<input type="file" accept=".json" className="hidden" onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0])} /></label>}
-        <div className="flex-1" />
-        {error && <span className="text-xs text-red-700 max-w-md truncate" title={error}>⚠ {error}</span>}
-        {current && <Btn data-testid="dashboard-btn" variant={view === 'dashboard' ? 'primary' : 'ghost'} onClick={() => setView(view === 'dashboard' ? 'studio' : 'dashboard')} title="Pass rates, flaky tests and self-heal history">📊 Dashboard</Btn>}
-        {current && canEdit && <Btn data-testid="alerts-btn" onClick={() => setDialog('alerts')} title="Send failures, flaky tests and AI fixes to Slack, Teams or Jira">🔔 Alerts</Btn>}
-        {me.mode !== 'none' && current && <Btn data-testid="members-btn" onClick={() => setDialog('team')} title="Workspace members">👥 Members</Btn>}
-        <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
-      </header>
-      {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}
-      {current && !canEdit && <div className="px-4 py-1.5 text-xs bg-slate-100 border-b border-slate-200" data-testid="view-only">View only: you are a viewer in {current.name}. You can read tests and runs, and comment.</div>}
+  const openTest = (id: string) => { go('studio'); loadTest(id); };
+  const newTest = () => {
+    if (sessionId) { go('studio'); setError('Stop the current recording first'); return; }
+    setDraft(EMPTY); setCurrentExec(null); setProposal(null); go('studio');
+    setTimeout(() => document.querySelector<HTMLInputElement>('[data-testid="url"]')?.select(), 50);
+  };
+  // Re-checked whenever Get started is opened, so finished steps are ticked off.
+  const [startVisits, setStartVisits] = useState(0);
+  useEffect(() => { if (page === 'start') setStartVisits((v) => v + 1); }, [page]);
+  const progress = useSetupProgress(me, current, tests, `${runsVersion}:${startVisits}`);
+  const steps = setupSteps(progress, me, current, go, setDialog, aiStatus.enabled);
+  const required = steps.filter((s) => !s.optional);
+  const setupLeft = required.filter((s) => !s.done).length;
 
-      {view === 'dashboard' && current && (
-        <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => setView('studio')}
-          onOpenTest={(id) => { setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
-      )}
-      <div className={view === 'dashboard' && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
+  return (
+    <div className="h-full flex text-slate-800">
+      <Sidebar page={page} go={go} recording={recording}
+        workspaceSlot={<WorkspaceSwitcher workspaces={me.workspaces} current={current} onChange={switchWorkspace} onCreate={createWorkspace} />}
+        items={{
+          start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
+          tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
+          runs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current },
+        }}
+        extra={[
+          ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
+          ...(me.mode !== 'none' && current ? [{ onClick: () => setDialog('team'), testid: 'members-btn', label: 'Members', icon: '👥', hint: 'Workspace members' }] : []),
+        ]} />
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* slim top bar: where you are, errors, the account menu */}
+        <header className="flex items-center gap-3 px-4 py-1.5 bg-white border-b border-slate-200 min-h-11">
+          <span className="text-sm text-slate-500 truncate" data-testid="breadcrumb">{current?.name}<span className="mx-1.5 text-slate-300">/</span><span className="text-slate-800 font-medium">{PAGE_INFO[page].label}</span></span>
+          <div className="flex-1" />
+          {error && <span role="alert" className="text-xs text-red-700 max-w-md truncate flex items-center gap-1" title={error}>⚠ {error}<button aria-label="Dismiss error" className="text-slate-400 hover:text-slate-700" onClick={() => setError(null)}>✕</button></span>}
+          <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
+        </header>
+        {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}
+        {current && !canEdit && <div className="px-4 py-1.5 text-xs bg-slate-100 border-b border-slate-200" data-testid="view-only">View only: you are a viewer in {current.name}. You can read tests and runs, and comment.</div>}
+
+        {page === 'start' && <GetStartedPage steps={steps} ai={aiStatus.enabled} go={go} />}
+        {page === 'tests' && current && (
+          <TestsPage workspace={current} tests={tests} canEdit={canEdit} refreshKey={runsVersion} onOpen={openTest} onNew={newTest}
+            onImport={(f) => { importJson(f); go('studio'); }} onError={setError}
+            onClone={async (id) => { await api.cloneTest(id); await refreshTests(); }}
+            onDelete={async (id) => { if (draft.id === id) { if (sessionId) throw new Error('Stop the current recording first'); setDraft(EMPTY); } await api.deleteTest(id); await refreshTests(); }} />
+        )}
+        {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'))} />}
+        {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
+        {page === 'dashboard' && current && (
+          <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => go('studio')}
+            onOpenTest={(id) => { if (tests.some((t) => t.id === id)) openTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
+        )}
+
+      {/* The recorder stays mounted on other pages, so a recording or a run keeps going while you look around. */}
+      <div className={page === 'studio' || !current ? 'flex-1 min-h-0 flex flex-col' : 'hidden'} data-testid="studio-page">
+        {/* test toolbar: which test, its name, and what you can do with it */}
+        <div className="flex items-center gap-2 px-3 pt-3">
+          <select data-testid="test-select" className="inp !w-56 min-w-0" value={draft.id ?? ''} onChange={(e) => loadTest(e.target.value)} aria-label="Open a test">
+            <option value="">{canEdit ? '+ New test' : '(choose a test)'}</option>
+            {tests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <input data-testid="test-name" className="inp !w-64 min-w-0" value={draft.name} readOnly={!canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Test name" />
+          <Btn disabled={!canEdit} onClick={guard(async () => { await saveDraft(); })} title="Save the test">Save</Btn>
+          <Btn data-testid="share" disabled={!draft.id || recording || !canEdit} onClick={() => setDialog('share')} title="Copy or move this test to another workspace">Share</Btn>
+          <MenuButton label="More ▾" testid="test-more">{(close) => <>
+            <MenuItem disabled={!draft.id || !canEdit} onClick={() => { close(); guard(async () => { const c = await api.cloneTest(draft.id!); await refreshTests(); setDraft(c); })(); }}>Clone</MenuItem>
+            <MenuItem disabled={!draft.id} onClick={() => { close(); window.open(`/api/tests/${draft.id}/export?format=json`); }}>Export JSON</MenuItem>
+            {canEdit && <label role="menuitem" className="block w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 cursor-pointer">Import JSON…<input type="file" accept=".json" className="hidden" onChange={(e) => { close(); if (e.target.files?.[0]) importJson(e.target.files[0]); }} /></label>}
+            <MenuItem testid="test-delete" danger disabled={!draft.id || recording || !canEdit} onClick={() => { close(); setConfirmDelete(true); }}>Delete test…</MenuItem>
+          </>}</MenuButton>
+          <div className="flex-1" />
+          <span className="text-xs text-slate-500 hidden xl:inline">{draft.id ? `${draft.actions.length} steps` : 'Not saved yet'}</span>
+          <Btn data-testid="run" variant="primary" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()} title="Save and replay the whole test">▶ Run test</Btn>
+        </div>
+      <div className="flex-1 min-h-0 flex gap-3 p-3">
         {/* browser preview */}
         <section className="flex-[3] min-w-0 flex flex-col gap-2 bg-white rounded-lg border border-slate-200 p-2">
           <div className="flex items-center gap-1">
@@ -354,13 +405,13 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {/* side panel */}
         <section className="flex-[2] min-w-[380px] flex flex-col bg-white rounded-lg border border-slate-200 overflow-hidden">
           <div className="flex items-center border-b border-slate-200">
-            {(['steps', 'code', 'results', 'ai', 'comments', 'activity'] as const).map((p) => (
-              <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} className={`px-3 py-2 text-sm capitalize ${panel === p ? 'border-b-2 border-indigo-600 font-medium' : 'text-slate-500'}`}>
+            {(['steps', 'results', 'code', 'ai', 'comments', 'activity'] as const).map((p) => (
+              <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} title={TAB_HINT[p]} aria-label={p === 'comments' ? 'Comments' : undefined}
+                className={`px-3 py-2 text-sm capitalize whitespace-nowrap ${panel === p ? 'border-b-2 border-indigo-600 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
                 {p === 'ai' ? '✨ AI' : p === 'comments' ? '💬' : p === 'activity' ? 'Activity' : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
+                {p === 'results' && exec?.testId === draft.id && exec?.status && exec.status !== 'running' && <span aria-hidden className={`ml-1 inline-block w-1.5 h-1.5 rounded-full align-middle ${exec.status === 'passed' ? 'bg-emerald-500' : 'bg-red-500'}`} />}
               </button>
             ))}
-            <div className="flex-1" />
-            <Btn data-testid="run" variant="primary" className="mr-2" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()}>▶ Run test</Btn>
           </div>
           <div className="flex-1 min-h-0 overflow-auto">
             {panel === 'steps' && (
@@ -377,16 +428,20 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   onReplay={(o) => run(o)}
                   onAssertOn={(i) => { const a = draft.actions[i]; setPick({ target: a.target!, snapshot: {}, pageAlias: a.pageAlias, url: a.metadata.url, insertAt: i + 1 }); }}
                 />
-                {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2">
-                  {!isNative && <Btn onClick={() => setPageAssert(true)}>+ Assert URL / title</Btn>}
-                  {!isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action])}>+ Wait for network idle</Btn>}
-                  {!isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action])}>+ Navigate</Btn>}
-                  {isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'press', key: 'Back', timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action])}>+ Back button</Btn>}
-                  {(isNative || draft.device) && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'swipe', direction: 'up', distance: 400, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action])}>+ Swipe up</Btn>}
-                  {isNative && <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'timeout', ms: 1000, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action])}>+ Wait 1s</Btn>}
+                {draft.actions.length === 0 && <EmptySteps canEdit={canEdit} recording={recording} />}
+                {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2 items-center">
+                  <MenuButton label="+ Add step ▾" testid="add-step">{(close) => <>
+                    {!isNative && <MenuItem onClick={() => { close(); setPageAssert(true); }}>Check the URL or page title</MenuItem>}
+                    {!isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action]); }}>Wait for the network to go quiet</MenuItem>}
+                    {!isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }}>Open the address in the URL bar</MenuItem>}
+                    {isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'press', key: 'Back', timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Press the Back button</MenuItem>}
+                    {(isNative || draft.device) && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'swipe', direction: 'up', distance: 400, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Swipe up</MenuItem>}
+                    {isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'timeout', ms: 1000, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Wait 1 second</MenuItem>}
+                  </>}</MenuButton>
+                  <span className="text-[11px] text-slate-500">Hover a step to edit, replay, add a check after it or comment.</span>
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
-                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} devices={draft.platform === 'android' || draft.platform === 'ios' ? undefined : devices} />
+                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} browsers={browsers} devices={draft.platform === 'android' || draft.platform === 'ios' ? undefined : devices} />
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
@@ -396,6 +451,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             {panel === 'ai' && <AiPanel enabled={aiStatus.enabled} model={aiStatus.model} busy={aiBusy} proposal={proposal} onAsk={askAi} onAccept={acceptAi} onReject={rejectAi} />}
           </div>
         </section>
+      </div>
+      </div>
       </div>
 
       {dialog === 'team' && current && <TeamModal workspace={current} me={me} onClose={() => setDialog(null)} onChanged={() => void refreshMe()} />}
@@ -410,6 +467,13 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <StepEditor action={draft.actions[editing]} onClose={() => setEditing(null)} onSave={(a) => { updateActions(draft.actions.map((x, i) => (i === editing ? a : x))); setEditing(null); }} />
       )}
       {pick && <PickAssertion pick={pick} onClose={() => { setPick(null); if (sessionId) void api.mode(sessionId, 'record'); }} onAdd={(as) => { void addAssertion(as, pick.target, pick.insertAt, pick.pageAlias); setPick(null); }} />}
+      {confirmDelete && draft.id && (
+        <Modal title={`Delete "${draft.name}"?`} onClose={() => setConfirmDelete(false)}>
+          <p className="text-sm text-slate-600">The test and its comments are removed for everyone in this workspace. Run history stays on the dashboard.</p>
+          <div className="flex justify-end gap-2"><Btn onClick={() => setConfirmDelete(false)}>Keep it</Btn>
+            <Btn variant="danger" data-testid="confirm-delete" onClick={() => { setConfirmDelete(false); guard(async () => { await api.deleteTest(draft.id!); setDraft(EMPTY); await refreshTests(); })(); }}>Delete test</Btn></div>
+        </Modal>
+      )}
       {pageAssert && <PageAssertion url={url} onClose={() => setPageAssert(false)} onAdd={(as) => { void addAssertion(as); setPageAssert(false); }} />}
       {selectOpen && sessionId && (
         <Modal title={`Choose an option: ${selectOpen.target.accessibleName ?? 'dropdown'}`} onClose={() => setSelectOpen(null)}>
@@ -421,6 +485,34 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         await api.fileChooser(sessionId, chooser.id, payload).catch((e) => setError(e.message));
         setChooser(null);
       }} />}
+    </div>
+  );
+}
+
+const TAB_HINT: Record<string, string> = {
+  steps: 'The recorded steps: edit, reorder, replay one step or add checks',
+  results: 'The last run: each step with its screenshot, and fixes to review',
+  code: 'The same test as Playwright code, to copy or download',
+  ai: 'Change the test by describing what you want',
+  comments: 'Comments on this test and its steps',
+  activity: 'Who changed what',
+};
+
+function EmptySteps({ canEdit, recording }: { canEdit: boolean; recording: boolean }) {
+  if (!canEdit) return <p className="p-4 text-sm text-slate-500">Choose a test above to see its steps.</p>;
+  return (
+    <div className="p-4 text-sm text-slate-600 space-y-2" data-testid="steps-empty">
+      {recording
+        ? <p>Recording. Use the page on the left like a user would: each click and keystroke appears here as a step.</p>
+        : <>
+          <p className="font-medium text-slate-800">Record a test in three steps</p>
+          <ol className="list-decimal pl-5 space-y-1 text-xs">
+            <li>Type the address of the page you want to test in the URL bar.</li>
+            <li>Press <b>● Record</b> and use the page like a user would.</li>
+            <li>Press <b>✔ Add assertion</b> and click what should be on screen, then <b>■ Stop</b>. The test is saved.</li>
+          </ol>
+          <p className="text-xs text-slate-500">Or open an existing test from the list above, or from the Tests page.</p>
+        </>}
     </div>
   );
 }
@@ -494,11 +586,18 @@ function targetOf(d: Draft): Target {
   return { platform: d.platform, app: d.app, device: d.device };
 }
 
-function RunOptions({ value, onChange, liveAvailable, devices }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; devices?: DeviceInfo[] }) {
+function RunOptions({ value, onChange, liveAvailable, browsers, devices }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; browsers: BrowserInfo[]; devices?: DeviceInfo[] }) {
   return (
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
       <div className="grid grid-cols-2 gap-2 mt-2">
+        <Field label="Browser">
+          <select data-testid="run-browser" className="inp" value={value.browser ?? 'chromium'} onChange={(e) => onChange({ ...value, browser: e.target.value === 'chromium' ? undefined : e.target.value as ExecutionOptions['browser'] })}>
+            {(browsers.length ? browsers : [{ name: 'chromium', label: 'Chromium', installed: true }]).map((b) => (
+              <option key={b.name} value={b.name} disabled={!b.installed}>{b.label}{b.installed ? '' : ' (not installed)'}</option>
+            ))}
+          </select>
+        </Field>
         <Field label="Step timeout (ms)"><input className="inp" type="number" value={value.stepTimeoutMs} onChange={(e) => onChange({ ...value, stepTimeoutMs: Number(e.target.value) })} /></Field>
         <Field label="Retries per step"><input className="inp" type="number" min={0} max={5} value={value.stepRetries} onChange={(e) => onChange({ ...value, stepRetries: Number(e.target.value) })} /></Field>
         <Field label="Screenshots"><select className="inp" value={value.screenshots} onChange={(e) => onChange({ ...value, screenshots: e.target.value as ExecutionOptions['screenshots'] })}><option>every-step</option><option>on-failure</option><option>off</option></select></Field>

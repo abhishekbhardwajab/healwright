@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describeAction, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { BROWSER_NAMES, describeAction, type BrowserName, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
 import type { RunReport, TestRunResult } from '../ci/types.js';
 import type { HealRecord, RunBatch, RunRecord, RunStepRecord } from './types.js';
@@ -53,6 +53,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     durationMs: Math.max(0, finishedAt - e.startedAt),
     attempts: 1,
     actorId: e.startedBy,
+    ...(e.browser ? { browser: e.browser } : {}),
     error: failed ? firstLine(failed.error) ?? 'Step failed' : undefined,
     failedStep: failed?.index,
     steps: e.steps.map((s) => ({
@@ -63,6 +64,8 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     ...(e.device ? { device: clip(e.device) } : {}),
   };
 }
+
+const isBrowserName = (v: unknown): v is BrowserName => (BROWSER_NAMES as readonly unknown[]).includes(v);
 
 export class UploadError extends Error {}
 
@@ -114,14 +117,17 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
     const heals = (Array.isArray(t.healProposals) ? t.healProposals : []).filter((h) => h && !seen.has(h.id) && seen.add(h.id)).slice(0, UPLOAD_LIMITS.healsPerTest)
       .map((h) => healRecord(h, stepNames[h.stepIndex] ?? '', h.status === 'accepted' ? { auto: true, decidedAt: finishedAt, decidedBy: uploadedBy } : {}));
     const firstStart = num((attempts[0] as Partial<Execution> | undefined)?.startedAt) ?? startedAt;
+    const browser = t.browser === undefined ? undefined : isBrowserName(t.browser) ? t.browser : (() => { throw new UploadError(`Unknown browser "${String(t.browser)}" for test ${t.testId}`); })();
     const duration = num(t.durationMs) ?? 0;
     runs.push({
-      id: `${batchId}:${t.testId}`.slice(0, 200),
+      // One record per test and browser; Chromium keeps the original id so older uploads still dedupe.
+      id: `${batchId}:${t.testId}${browser && browser !== 'chromium' ? `@${browser}` : ''}`.slice(0, 220),
       workspaceId,
       testId: clip(t.testId, 120)!,
       testName: clip(t.name) ?? t.testId,
       source: 'ci',
       outcome: t.outcome,
+      ...(browser ? { browser } : {}),
       startedAt: firstStart,
       finishedAt: firstStart + duration,
       durationMs: duration,
@@ -139,6 +145,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
   const count = (k: RunRecord['outcome']) => runs.filter((x) => x.outcome === k).length;
   const batch: RunBatch = {
     id: batchId, workspaceId, uploadedAt: Date.now(), uploadedBy, startedAt, finishedAt, ci,
+    ...(() => { const bs = [...new Set(runs.map((x) => x.browser ?? 'chromium'))]; return bs.length > 1 || bs[0] !== 'chromium' && bs.length ? { browsers: bs } : {}; })(),
     totals: { total: runs.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), healedSteps: runs.reduce((n, x) => n + x.steps.filter((s) => s.healed).length, 0) },
   };
   return { batch, runs };

@@ -118,5 +118,5 @@ Nothing leaves the machine.
 
 - healwright is a proof of concept: see the honest list of known limitations in
   [ARCHITECTURE.md](ARCHITECTURE.md#7-known-limitations-honest-list).
-- Recording and replay use Chromium; Firefox and WebKit are on the roadmap.
+- Recording uses Chromium; replay runs in Chromium, Firefox or WebKit (docs/CROSS_BROWSER.md). Real mobile devices are not covered.
 - The AI features are optional and each heal or edit is a paid Anthropic API call.

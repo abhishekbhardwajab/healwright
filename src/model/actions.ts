@@ -343,7 +343,13 @@ export interface HealProposal {
   status: 'pending' | 'accepted' | 'rejected';
 }
 
+/** Browser engines a test can be replayed in. Recording always uses Chromium. */
+export const BROWSER_NAMES = ['chromium', 'firefox', 'webkit'] as const;
+export type BrowserName = typeof BROWSER_NAMES[number];
+
 export interface ExecutionOptions {
+  /** Engine to replay in (default chromium). Live browser mode and live-session replays are Chromium only. */
+  browser?: BrowserName;
   /** Run only this one step index. */
   onlyStep?: number;
   /** Start from this step index (navigates to that step's recorded URL first). */
@@ -384,6 +390,10 @@ export interface Execution {
   steps: StepResult[];
   logs: Array<{ ts: number; level: 'info' | 'warn' | 'error'; message: string }>;
   healProposals?: HealProposal[];
+  /** Engine the run used (absent on runs made before cross-browser replay: Chromium). */
+  browser?: BrowserName;
+  /** Browser version string reported by Playwright, e.g. "155.0". */
+  browserVersion?: string;
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
