@@ -24,6 +24,19 @@ export interface RunStepRecord {
   healed?: boolean;
   /** First line of the error, for failed steps. */
   error?: string;
+  /** Visual snapshot steps: how the screenshot compared with the baseline. */
+  visual?: StepVisualRecord;
+}
+
+export interface StepVisualRecord {
+  status: 'match' | 'changed' | 'new' | 'updated' | 'missing';
+  browser?: string;
+  diffRatio?: number;
+  maxDiffRatio?: number;
+  sizeChanged?: boolean;
+  ai?: { verdict: 'noise' | 'change'; confidence: number };
+  passedAsNoise?: boolean;
+  approved?: boolean;
 }
 
 export type HealOutcome = 'pending' | 'accepted' | 'rejected';

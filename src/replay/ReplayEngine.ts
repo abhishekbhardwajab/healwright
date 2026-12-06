@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BrowserContext, Locator, Page } from 'playwright';
 import { expect } from '@playwright/test';
@@ -14,8 +14,25 @@ import type { SecretVault } from '../recorder/secrets.js';
 import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
-import type { HealProposal } from '../model/actions.js';
+import type { HealProposal, SnapshotAction, VisualResult } from '../model/actions.js';
 import { A11yCollector, a11ySummary } from '../a11y/scan.js';
+import type { SnapshotStore } from '../visual/store.js';
+import { changedRegions, comparePng } from '../visual/compare.js';
+
+/** Baselines for visual snapshot steps. */
+export interface SnapshotDeps {
+  store: SnapshotStore;
+  tenant: string;
+  /** No baseline yet: 'save' this screenshot as the baseline (studio default) or 'fail' the step (CI default). */
+  missing?: 'save' | 'fail';
+  /** Overwrite every baseline with this run's screenshots (CLI --update-snapshots). */
+  update?: boolean;
+  /** Recorded as the author of baselines this run writes. */
+  by?: string;
+}
+
+/** Auto mode lets the AI pass a visual difference as noise only up to this share of pixels (or 5x the step's limit, if larger). */
+export const AUTO_NOISE_MAX_RATIO = 0.005;
 
 export interface ReplayDeps {
   artifactsDir: string;
@@ -31,6 +48,8 @@ export interface ReplayDeps {
    * Unset = no restriction (local CLI runs of the user's own tests).
    */
   fileRoots?: string[];
+  /** Baseline store for visual snapshot steps. Without it, snapshot steps fail with an explanation. */
+  snapshots?: SnapshotDeps;
 }
 
 const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'browser'>> = {
@@ -77,6 +96,8 @@ export class ReplayEngine extends EventEmitter {
   private get aiHealing() { return this.deps.ai ? (this.options.aiHealing ?? 'suggest') : 'off'; }
   private healer?: AiHealer;
   private a11y?: A11yCollector;
+  /** False while a step still has retries left (expensive AI reviews wait for the last attempt). */
+  private finalAttempt = true;
 
   stop() {
     this.stopped = true;
@@ -204,6 +225,7 @@ export class ReplayEngine extends EventEmitter {
     this.emitUpdate();
     for (let attempt = 1; attempt <= attempts; attempt++) {
       step.attempts = attempt;
+      this.finalAttempt = attempt === attempts;
       try {
         await this.perform(a, step);
         step.status = 'passed';
@@ -412,6 +434,7 @@ export class ReplayEngine extends EventEmitter {
       case 'assert': await this.assert(a, page, step, timeout); break;
       case 'switchTab': await page.bringToFront(); break;
       case 'closeTab': await page.close(); this.pages.delete(a.pageAlias); break;
+      case 'snapshot': await this.snapshot(a, page, step, timeout); break;
     }
 
     if (popup) {
@@ -435,6 +458,82 @@ export class ReplayEngine extends EventEmitter {
     if (this.o.settle !== 'none' && (a.signals?.navigation || ['navigate', 'goBack', 'goForward', 'reload'].includes(a.type))) {
       await page.waitForLoadState(this.o.settle, { timeout }).catch(() => {});
     }
+  }
+
+  /**
+   * Visual snapshot: a stable screenshot (two identical in a row), compared with
+   * the baseline for this test, step and browser. Run-time copies of the
+   * screenshot, the baseline and the diff go to the run's artifacts.
+   */
+  private async snapshot(a: SnapshotAction, page: Page, step: StepResult, timeout: number) {
+    const cfg = this.deps.snapshots;
+    if (!cfg) throw new Error('Visual snapshots are not set up for this run (no baseline store).');
+    const browser = this.execution.browser ?? 'chromium';
+    const max = a.maxDiffRatio ?? 0.001;
+    const subject = a.target ? await this.resolve(page, a.target, step, timeout, a) : page;
+    const mask = (a.masks ?? []).filter((m) => m.selectors[0]).map((m) => buildLocator(frameRoot(page, m.framePath), m.selectors[0]));
+    // Focus rings come from whichever element an earlier step left focused, and
+    // whether they paint at all depends on window focus, so they are hidden too.
+    const style = ':focus, :focus-visible { outline: none !important; }';
+    const shot = () => subject.screenshot({ animations: 'disabled', caret: 'hide', style, mask, timeout, scale: 'css', ...(a.target ? {} : { fullPage: !!a.fullPage }) });
+    let png = await shot();
+    for (let i = 0; i < 3; i++) {
+      await page.waitForTimeout(150);
+      const next = await shot();
+      if (next.equals(png)) break;
+      png = next;
+    }
+    const n = step.index + 1;
+    const dir = path.join(this.deps.artifactsDir, this.execution.id);
+    const save = (name: string, data: Buffer) => { writeFileSync(path.join(dir, name), data); return `${this.execution.id}/${name}`; };
+    const v: VisualResult = { status: 'match', browser, actual: save(`${n}.actual.png`, png), maxDiffRatio: max };
+    step.visual = v;
+    const key = { tenant: cfg.tenant, testId: this.test.id, actionId: a.id, browser };
+    const base = await cfg.store.get(key);
+    if (!base || cfg.update) {
+      if (cfg.update || (cfg.missing ?? 'save') === 'save') {
+        await cfg.store.put(key, png, { by: cfg.by ?? 'auto', fromExecution: this.execution.id });
+        v.status = base ? 'updated' : 'new';
+        step.logs?.push(base ? `baseline updated (${browser})` : `no baseline yet: this screenshot is now the ${browser} baseline`);
+        return;
+      }
+      v.status = 'missing';
+      throw new Error(`No ${browser} baseline for this snapshot yet. Run it in the studio and approve the screenshot, or run healwright with --update-snapshots.`);
+    }
+    v.baseline = save(`${n}.baseline.png`, base);
+    const r = comparePng(base, png, { colorThreshold: a.colorThreshold });
+    v.diffPixels = r.diffPixels;
+    v.diffRatio = Math.round(r.ratio * 1e6) / 1e6;
+    if (r.sizeChanged) v.sizeChanged = true;
+    if (r.ratio <= max) { v.status = 'match'; return; }
+    v.status = 'changed';
+    v.diff = save(`${n}.diff.png`, r.diffPng);
+    v.regions = r.sizeChanged ? [] : changedRegions(r.diffPng);
+    const ai = this.deps.ai;
+    if (ai?.reviewVisual && this.aiHealing !== 'off' && this.finalAttempt) {
+      try {
+        this.log('info', `Step ${n}: asking ${ai.name} whether the visual difference is a real change`);
+        const res = await ai.reviewVisual({
+          step: describeAction(a), url: page.url(), diffRatio: v.diffRatio, maxDiffRatio: max, sizeChanged: r.sizeChanged, regions: v.regions,
+          images: { baseline: base.toString('base64'), actual: png.toString('base64'), diff: r.diffPng.toString('base64') },
+        });
+        const confidence = Math.min(1, Math.max(0, Number(res.confidence) || 0));
+        v.ai = { verdict: res.verdict === 'noise' ? 'noise' : 'change', confidence, reasoning: String(res.reasoning).slice(0, 1000), changes: (res.changes ?? []).slice(0, 10).map((c) => String(c).slice(0, 200)), model: ai.name };
+      } catch (e) {
+        step.logs?.push(`AI visual review failed: ${(e as Error).message}`);
+      }
+    }
+    // Auto mode may pass small, confidently-noise differences; a resized page or a big change always needs a person.
+    if (v.ai?.verdict === 'noise' && v.ai.confidence >= 0.85 && this.aiHealing === 'auto' && !r.sizeChanged && r.ratio <= Math.max(AUTO_NOISE_MAX_RATIO, max * 5)) {
+      v.passedAsNoise = true;
+      step.logs?.push(`visual difference ${pct(r.ratio)} passed as noise by ${v.ai.model}: ${v.ai.reasoning}`);
+      this.log('warn', `Step ${n}: visual difference of ${pct(r.ratio)} judged as noise by ${v.ai.model}; the baseline was not changed`);
+      return;
+    }
+    const why = v.ai ? ` AI review: ${v.ai.verdict === 'noise' ? 'probably noise' : 'real change'} (${Math.round(v.ai.confidence * 100)}%): ${v.ai.reasoning}` : '';
+    throw new Error(r.sizeChanged
+      ? `Visual change: the screenshot size changed from the baseline.${why}`
+      : `Visual change: ${pct(r.ratio)} of pixels differ (limit ${pct(max)}).${why}`);
   }
 
   private async assert(a: Extract<Action, { type: 'assert' }>, page: Page, step: StepResult, timeout: number) {
@@ -465,6 +564,8 @@ export class ReplayEngine extends EventEmitter {
     }
   }
 }
+
+const pct = (r: number) => `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`;
 
 function safeUrl(u: string): URL | null {
   try { return new URL(u); } catch { return null; }

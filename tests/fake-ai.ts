@@ -1,5 +1,5 @@
 import type { A11yAdviceRequest, A11yAdviceResponse } from '../src/a11y/advice.js';
-import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse } from '../src/ai/types.js';
+import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse, VisualReviewRequest, VisualReviewResponse } from '../src/ai/types.js';
 
 /**
  * Deterministic stand-in for Claude. Tests script the answers, and every request
@@ -21,6 +21,8 @@ export class FakeAi implements AiModel {
     codeExample: '<img src="x.gif" alt="Order summary">', falsePositive: '',
   });
   async adviseA11y(r: A11yAdviceRequest) { this.a11yRequests.push(r); return this.onA11y(r); }
+  /** Set by visual tests; left unset, the model behaves like one without vision. */
+  reviewVisual?: (r: VisualReviewRequest) => Promise<VisualReviewResponse>;
 }
 
 export const op = (o: Partial<import('../src/ai/types.js').EditOperation> & { op: any }) =>

@@ -99,9 +99,14 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
   const tests = [...r.tests].sort((a, b) => order(a) - order(b)).map((t) => {
     const last = t.attempts[t.attempts.length - 1];
     const steps = (last?.steps ?? []).map((s) => {
+      const v = s.visual;
+      const vimg = (label: string, p?: string) => (p ? `<figure><figcaption>${label}</figcaption><a href="${html(artifactsRel + '/' + p)}"><img loading="lazy" src="${html(artifactsRel + '/' + p)}" alt="${label} step ${s.index + 1}"></a></figure>` : '');
+      const visual = v && v.status !== 'match'
+        ? `<div class="vis"><b>${html({ changed: v.passedAsNoise ? 'Visual difference passed as noise' : 'Visual change', new: 'New baseline written', updated: 'Baseline updated', missing: 'No baseline', match: '' }[v.status])}</b>${v.diffRatio !== undefined ? ` · ${(v.diffRatio * 100).toFixed(2)}% of pixels (limit ${(v.maxDiffRatio * 100).toFixed(2)}%)` : ''}${v.ai ? ` · AI: ${html(v.ai.verdict === 'noise' ? 'probably noise' : 'real change')} (${Math.round(v.ai.confidence * 100)}%) ${html(v.ai.reasoning)}` : ''}<div class="imgs">${vimg('Baseline', v.baseline)}${vimg('This run', v.actual)}${vimg('Difference', v.diff)}</div></div>`
+        : '';
       const shot = s.screenshot ? `<a href="${html(artifactsRel + '/' + s.screenshot)}"><img loading="lazy" src="${html(artifactsRel + '/' + s.screenshot)}" alt="step ${s.index + 1}"></a>` : '';
       const extra = [s.healed ? badge('healed', s.ai ? 'AI healed' : 'healed') : '', s.usedSelector && s.healed ? `<code>${html(s.usedSelector.strategy)}=${html(s.usedSelector.value)}</code>` : ''].join(' ');
-      return `<tr class="${s.status}"><td>${s.index + 1}</td><td>${html(t.stepNames?.[s.index] ?? '')}</td><td>${badge(s.status === 'pending' ? 'skipped' : s.status, s.status)}</td><td>${html(s.error?.split('\n')[0] ?? '')} ${extra}</td><td>${s.durationMs ?? ''}</td><td>${shot}</td></tr>`;
+      return `<tr class="${s.status}"><td>${s.index + 1}</td><td>${html(t.stepNames?.[s.index] ?? '')}</td><td>${badge(s.status === 'pending' ? 'skipped' : s.status, s.status)}</td><td>${html(s.error?.split('\n')[0] ?? '')} ${extra}${visual}</td><td>${s.durationMs ?? ''}</td><td>${shot}</td></tr>`;
     }).join('');
     const heals = t.healProposals.length
       ? `<h4>Locator fixes for review</h4><ul>${t.healProposals.map((p) => `<li>Step ${p.stepIndex + 1}: ${html(p.source)} → <code>${html(p.selectors[0]?.strategy ?? '')}=${html(p.selectors[0]?.value ?? '')}</code>${p.confidence !== undefined ? ` (confidence ${p.confidence.toFixed(2)})` : ''}${p.riskFlags?.length ? ` <b>flags:</b> ${html(p.riskFlags.join(', '))}` : ''} — ${html(p.status)}${p.heldForReview ? ` (${html(p.heldForReview)})` : ''}</li>`).join('')}</ul>`
@@ -124,6 +129,7 @@ details.t{background:#fff;border:1px solid #e5e7eb;border-radius:8px;margin:8px 
 table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border-top:1px solid #f3f4f6;padding:4px 6px;text-align:left;vertical-align:top}
 tr.failed td{background:#fef2f2}img{max-width:160px;max-height:100px;border:1px solid #e5e7eb}.err{color:#b91c1c;font-weight:600}
 h3{font-size:16px;margin:16px 0 6px}.a11y{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px 12px;margin:8px 0}.a11y li{margin:4px 0}.ai{background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin:4px 0}
+.vis{margin-top:4px}.imgs{display:flex;gap:8px}figure{margin:0}figcaption{font-size:11px;color:#6b7280}
 pre{white-space:pre-wrap;background:#f3f4f6;padding:8px;border-radius:6px;font-size:12px}code{font-size:12px}
 </style></head><body>
 <h1>healwright test report</h1><div class="meta">${meta}</div>
