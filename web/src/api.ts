@@ -166,3 +166,41 @@ export const integrationsApi = {
   test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
   deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
 };
+
+// --- QA test planner ---------------------------------------------------------------
+export type { CaseCoverage, CaseType, DocKind, DomainPack, Limit, PlanCase, PlanRisk, Requirement, SourceDocSummary, TestPlan, TestPlanSummary } from '@planner/types';
+import type { CaseCoverage, CaseType, DocKind, DomainPack, Limit, PlanCase, Requirement, SourceDoc, SourceDocSummary, TestPlan, TestPlanSummary } from '@planner/types';
+
+export interface PlannerOverview { docs: SourceDocSummary[]; domains: DomainPack[]; plans: TestPlanSummary[]; ai: { enabled: boolean; model: string | null }; confluence: boolean }
+export type PlanWithCoverage = TestPlan & { coverage: CaseCoverage[] };
+export interface NewPlan { name?: string; focus?: string; release?: string; appUrl?: string; docIds: string[]; domainIds: string[]; types: CaseType[]; maxCases?: number; useAi: boolean }
+
+const pl = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/planner`;
+export const plannerApi = {
+  overview: (ws: string) => call<PlannerOverview>('GET', pl(ws)),
+  addText: (ws: string, title: string, kind: DocKind, text: string, fileName?: string) => call<SourceDocSummary>('POST', `${pl(ws)}/docs`, { title, kind, text, fileName }),
+  addPdf: (ws: string, fileName: string, kind: DocKind, pdfBase64: string, title?: string) => call<SourceDocSummary>('POST', `${pl(ws)}/docs`, { fileName, kind, pdfBase64, title }),
+  addConfluence: (ws: string, body: { url: string; email?: string; token?: string; kind: DocKind; title?: string }) => call<SourceDocSummary>('POST', `${pl(ws)}/docs/confluence`, body),
+  doc: (ws: string, id: string) => call<SourceDoc & { requirements: Requirement[]; limits: Limit[] }>('GET', `${pl(ws)}/docs/${id}`),
+  updateDoc: (ws: string, id: string, patch: { title?: string; kind?: DocKind }) => call<SourceDocSummary>('PATCH', `${pl(ws)}/docs/${id}`, patch),
+  deleteDoc: (ws: string, id: string) => call('DELETE', `${pl(ws)}/docs/${id}`),
+  suggest: (ws: string, docIds: string[]) => call<Array<{ id: string; name: string; score: number }>>('POST', `${pl(ws)}/suggest-domains`, { docIds }),
+  savePack: (ws: string, pack: Partial<DomainPack>, id?: string) => call<DomainPack>(id ? 'PUT' : 'POST', id ? `${pl(ws)}/domains/${id}` : `${pl(ws)}/domains`, pack),
+  deletePack: (ws: string, id: string) => call('DELETE', `${pl(ws)}/domains/${id}`),
+  generate: (ws: string, body: NewPlan) => call<PlanWithCoverage>('POST', `${pl(ws)}/plans`, body),
+  plan: (ws: string, id: string) => call<PlanWithCoverage>('GET', `${pl(ws)}/plans/${id}`),
+  renamePlan: (ws: string, id: string, name: string) => call<TestPlanSummary>('PATCH', `${pl(ws)}/plans/${id}`, { name }),
+  deletePlan: (ws: string, id: string) => call('DELETE', `${pl(ws)}/plans/${id}`),
+  updateCase: (ws: string, planId: string, caseId: string, patch: Partial<PlanCase>) => call<PlanCase>('PATCH', `${pl(ws)}/plans/${planId}/cases/${caseId}`, patch),
+  caseToTest: (ws: string, planId: string, caseId: string) => call<{ test: TestCase; case: PlanCase }>('POST', `${pl(ws)}/plans/${planId}/cases/${caseId}/test`),
+  makeTests: (ws: string, planId: string, caseIds?: string[]) => call<{ created: number; tests: Array<{ caseId: string; testId: string; name: string }> }>('POST', `${pl(ws)}/plans/${planId}/tests`, caseIds ? { caseIds } : {}),
+  /** Downloads an export (fetch + blob, so the API token header is sent). */
+  download: async (ws: string, planId: string, format: 'md' | 'csv' | 'spec' | 'json') => {
+    const res = await fetch(`${pl(ws)}/plans/${planId}/export?format=${format}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
+    const name = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? `test-plan.${format}`;
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+};

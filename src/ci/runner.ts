@@ -86,12 +86,16 @@ export function withBaseUrl(t: TestCase, baseUrl: string): TestCase {
 export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: SecretVault; missing: string[] } {
   const vault = new SecretVault();
   const missing = new Set<string>();
+  const need = (name: string) => {
+    const v = env[name];
+    if (v === undefined) missing.add(name);
+    else vault.set(name, v);
+  };
   for (const t of tests) for (const a of t.actions) {
-    if (a.type === 'fill' && a.secretVariable && !a.disabled) {
-      const v = env[a.secretVariable];
-      if (v === undefined) missing.add(a.secretVariable);
-      else vault.set(a.secretVariable, v);
-    }
+    if (a.disabled) continue;
+    if (a.type === 'fill' && a.secretVariable) need(a.secretVariable);
+    // API steps name secrets inline: ${secret.API_TOKEN}
+    if (a.type === 'api') for (const m of JSON.stringify(a.request).matchAll(/\$\{secret\.(\w+)\}/g)) need(m[1]);
   }
   return { vault, missing: [...missing].sort() };
 }
