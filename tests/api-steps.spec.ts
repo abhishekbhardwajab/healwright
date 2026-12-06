@@ -191,6 +191,7 @@ test('studio UI: add an API step, edit it, run it and read the response', async 
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`${base}/?test=${created.id}`);
   await expect(page.getByTestId('test-name')).toHaveValue('ui api');
+  await page.getByTestId('add-step').click();
   await page.getByTestId('add-api').click();
   const fields = page.getByTestId('api-fields');
   await expect(fields).toBeVisible();

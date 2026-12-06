@@ -91,7 +91,7 @@ This document describes what the studio does today, how it is built, and what co
 | Logs | Console errors, page errors and failed requests, with secrets masked |
 | Retries and timeouts | Done (per-step retries, timeouts, continue on failure) |
 | Self-healing | Done: ranked fallback locators, then an optional Claude stage with reasoning and reviewable fixes (section 8) |
-| Cross-browser and real devices | Chromium only (roadmap P2) |
+| Cross-browser and real devices | Replay in Chromium, Firefox and WebKit, in the studio and CI, with per-browser history ([CROSS_BROWSER.md](CROSS_BROWSER.md)). Recording is Chromium only. No real devices. |
 | Scheduling | Not built (runs are started from the studio or CI) |
 | Exporting code | Done: standalone `@playwright/test` spec, type-checked and run in tests |
 
@@ -214,7 +214,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 | P1 | Execution workers behind Redis/BullMQ, one container per run, CPU/memory/time limits | Isolation and scale; the PoC runs executions in-process |
 | P1 | Step thumbnails as element crops, and video recording of runs | Richer run reports |
 | P2 | Visual assertions (`toHaveScreenshot` with baselines), extract-value-to-variable, data-driven runs (CSV) | Missing assertion types |
-| P2 | Firefox and WebKit execution (the model and replay are browser-neutral; the recorder's CDP screencast is Chromium-only) | Cross-browser |
+| P2 ✅ | Firefox and WebKit replay in the studio and CI, per-browser history, dashboard and alerts (docs/CROSS_BROWSER.md); recording stays Chromium-only (CDP screencast) | Cross-browser |
 | P2 ✅ | AI stage for healing with explanation and one-click "accept healed locator"; prompt-driven test editing with a reviewable diff (section 8) | Reliability, faster maintenance |
 | P2 | Attribute-similarity scoring before the AI stage (cheaper, deterministic) | Reliability |
 | P3 ✅ | Headless CI runner (`healwright run`) with JUnit/HTML/JSON reports, exit codes, retries and flaky detection; GitHub Action; Jenkins and GitLab examples (docs/CI.md) | Run recorded tests on every change |
