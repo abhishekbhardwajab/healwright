@@ -269,6 +269,7 @@ test('studio UI: add a snapshot step, see the change side by side, approve it', 
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto(`http://localhost:${ctx.server.port}/?test=${t.id}`);
   await expect(page.getByTestId('test-name')).toHaveValue('Visual in the UI');
+  await page.getByTestId('add-step').click();
   await page.getByTestId('add-snapshot').click();
   await expect(page.getByTestId('step')).toHaveCount(2);
   await page.getByTestId('run').click();

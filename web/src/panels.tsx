@@ -26,7 +26,7 @@ export const selectorText = (s?: SelectorCandidate): string => {
 
 const STATUS_STYLE: Record<string, string> = {
   passed: 'bg-emerald-100 text-emerald-800', failed: 'bg-red-100 text-red-800', running: 'bg-blue-100 text-blue-800 animate-pulse',
-  skipped: 'bg-slate-100 text-slate-500', pending: 'bg-slate-100 text-slate-500',
+  skipped: 'bg-slate-100 text-slate-500', pending: 'bg-slate-100 text-slate-500', flaky: 'bg-amber-100 text-amber-800',
 };
 const TYPE_ICON: Record<string, string> = {
   navigate: '🌐', click: '👆', dblclick: '✌️', rightClick: '🖱️', fill: '⌨️', clear: '🧹', press: '⏎', select: '☰', check: '☑️', uncheck: '⬜',

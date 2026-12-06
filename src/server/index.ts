@@ -724,7 +724,11 @@ export async function startServer(cfg: ServerConfig) {
       store.flushNow();
       for (const c of clients.keys()) c.terminate();
       wss.close();
-      await new Promise((r) => server.close(r));
+      // close() alone waits for every keep-alive socket a browser still holds open;
+      // after WebSockets are gone nothing useful is left on them.
+      const closed = new Promise((r) => server.close(r));
+      server.closeAllConnections();
+      await closed;
     },
   };
 }
