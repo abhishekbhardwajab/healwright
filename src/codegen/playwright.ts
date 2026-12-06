@@ -184,8 +184,24 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     case 'assert': return assertionCode(a.assertion, p, a.target ? loc(p, a.target) : undefined);
     case 'switchTab': return `await ${p}.bringToFront();`;
     case 'closeTab': return `await ${p}.close();`;
+    case 'snapshot': {
+      // Playwright Test keeps its own baselines (<spec>-snapshots/), created by the first run with --update-snapshots.
+      const opts = [
+        `maxDiffPixelRatio: ${a.maxDiffRatio ?? 0.001}`,
+        ...(a.colorThreshold !== undefined ? [`threshold: ${a.colorThreshold}`] : []),
+        ...(a.fullPage && !a.target ? ['fullPage: true'] : []),
+        ...(a.masks?.length ? [`mask: [${a.masks.map((m) => targetCode(p, m)).join(', ')}]`] : []),
+      ].join(', ');
+      return `await expect(${a.target ? loc(p, a.target) : p}).toHaveScreenshot(${q(snapshotFile(a))}, { ${opts} });`;
+    }
   }
   return `// unsupported step ${comment((a as Action).type)}`;
+}
+
+/** File name of a snapshot step's screenshot in generated specs: readable and stable across renames of other steps. */
+export function snapshotFile(a: Pick<Action, 'id' | 'name'>): string {
+  const base = (a.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  return `${base ? base + '-' : ''}${a.id.replace(/[^\w-]/g, '').slice(-8)}.png`;
 }
 
 export function assertionCode(as: Assertion, p: string, l?: string): string {
