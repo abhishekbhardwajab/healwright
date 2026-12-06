@@ -13,7 +13,8 @@ import type { Action, Execution, TestCase } from '../src/model/actions.js';
 let ctx: Awaited<ReturnType<typeof bootServer>>;
 const fake = new FakeAi();
 test.beforeAll(async () => { ctx = await bootServer('ai', fake); });
-test.afterAll(async () => { await ctx.server.close(); });
+// loginTest() sets TEST_PASSWORD for replays; remove it so later spec files in this worker (ci.spec runs the CLI without it) start clean.
+test.afterAll(async () => { delete process.env.TEST_PASSWORD; await ctx.server.close(); });
 
 const failMsg = (ex: Execution) => ex.steps.filter((s) => s.status === 'failed').map((s) => `#${s.index + 1}: ${s.error}\n${s.logs?.join('\n')}`).join('\n');
 
