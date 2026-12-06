@@ -54,7 +54,7 @@ This document describes what the studio does today, how it is built, and what co
 |---|---|
 | Element present or visible | Done (visible, hidden, count) |
 | Text | Done (containsText, hasText, regex, negate) |
-| Visual (screenshot against a baseline) | **Not built** (roadmap P2) |
+| Visual (screenshot against a baseline) | Done: page or element snapshot steps, per-browser baselines in a pluggable store, masks, side-by-side review and approval, AI noise check ([VISUAL.md](VISUAL.md)) |
 | API request and response checks | Done: API steps with status/JSON/header/body/time checks, shared cookies, saved values, secrets ([API_STEPS.md](API_STEPS.md)) |
 | Extract value (into a variable) | Not built |
 | URL and title | Done |
@@ -213,7 +213,8 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 | P1 | PostgreSQL adapter, encrypted secret storage | Hosted, multi-tenant deployment |
 | P1 | Execution workers behind Redis/BullMQ, one container per run, CPU/memory/time limits | Isolation and scale; the PoC runs executions in-process |
 | P1 | Step thumbnails as element crops, and video recording of runs | Richer run reports |
-| P2 | Visual assertions (`toHaveScreenshot` with baselines), extract-value-to-variable, data-driven runs (CSV) | Missing assertion types |
+| P2 ✅ | Visual assertions with baselines, review and AI noise check (docs/VISUAL.md) | Missing assertion types |
+| P2 | Extract-value-to-variable, data-driven runs (CSV) | Missing step types |
 | P2 ✅ | Firefox and WebKit replay in the studio and CI, per-browser history, dashboard and alerts (docs/CROSS_BROWSER.md); recording stays Chromium-only (CDP screencast) | Cross-browser |
 | P2 ✅ | AI stage for healing with explanation and one-click "accept healed locator"; prompt-driven test editing with a reviewable diff (section 8) | Reliability, faster maintenance |
 | P2 | Attribute-similarity scoring before the AI stage (cheaper, deterministic) | Reliability |

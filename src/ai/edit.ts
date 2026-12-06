@@ -33,6 +33,7 @@ const ActionSchema = z.discriminatedUnion('type', [
   z.looseObject({ ...base, type: z.literal('scroll'), x: z.number(), y: z.number(), target: Target.optional() }),
   z.looseObject({ ...base, type: z.literal('dragTo'), target: Target, destination: Target }),
   z.looseObject({ ...base, type: z.literal('wait'), wait: z.enum(['timeout', 'loadState', 'elementVisible', 'elementHidden', 'url']), target: Target.optional() }),
+  z.looseObject({ ...base, type: z.literal('snapshot'), target: Target.optional(), fullPage: z.boolean().optional(), maxDiffRatio: z.number().min(0).max(1).optional(), colorThreshold: z.number().min(0).max(1).optional(), masks: z.array(Target).max(20).optional() }),
   z.looseObject({
     ...base, type: z.literal('api'),
     request: z.looseObject({ method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']), url: z.string().min(1), headers: z.record(z.string(), z.string()).optional(), body: z.string().optional(), bodyType: z.enum(['json', 'form', 'text']).optional(), withCookies: z.boolean().optional() }),

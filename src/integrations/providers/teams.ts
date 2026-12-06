@@ -5,7 +5,7 @@ import { checkWebhookUrl } from './slack.js';
 
 const COLOR: Record<Alert['kind'], string> = {
   'test.failed': 'attention', 'test.flaky': 'warning', 'test.recovered': 'good',
-  'heal.review': 'accent', 'heal.applied': 'good', 'ci.summary': 'default',
+  'heal.review': 'accent', 'heal.applied': 'good', 'ci.summary': 'default', 'visual.changed': 'warning',
 };
 
 const TEAMS_HOSTS = [/\.webhook\.office\.com$/, /\.logic\.azure\.com$/, /\.powerplatform\.com$/, /\.powerautomate\.com$/];
@@ -22,7 +22,7 @@ export const teamsProvider: IntegrationProvider = {
   fields: [
     { key: 'webhookUrl', label: 'Workflow webhook URL', secret: true, required: true, type: 'url', placeholder: 'https://….logic.azure.com/workflows/…', help: 'In Teams: channel → Workflows → "Post to a channel when a webhook request is received", then copy the URL.' },
   ],
-  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary'],
+  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed'],
   defaultEvents: ['test.failed', 'test.flaky', 'heal.review'],
 
   validate(_config, secrets, http) {

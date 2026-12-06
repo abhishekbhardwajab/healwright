@@ -89,7 +89,8 @@ export type ActionType =
   | 'assert'
   | 'switchTab'
   | 'closeTab'
-  | 'api';
+  | 'api'
+  | 'snapshot';
 
 export type AssertionKind =
   | 'visible'
@@ -215,6 +216,22 @@ export interface WaitAction extends ActionBase {
 }
 export interface AssertAction extends ActionBase { type: 'assert'; assertion: Assertion }
 export interface TabAction extends ActionBase { type: 'switchTab' | 'closeTab' }
+/**
+ * Visual check: a screenshot of the page or one element, compared with an
+ * approved baseline image (per browser). Masked areas are painted over first,
+ * for content that changes on every run (dates, ads, avatars).
+ */
+export interface SnapshotAction extends ActionBase {
+  type: 'snapshot';
+  /** Absent = the page (viewport, or the whole page with fullPage). */
+  target?: ElementTarget;
+  fullPage?: boolean;
+  /** Largest share of pixels that may differ, 0..1. Default 0.001 (0.1%). */
+  maxDiffRatio?: number;
+  /** Per-pixel colour tolerance, 0..1. Default 0.1. */
+  colorThreshold?: number;
+  masks?: ElementTarget[];
+}
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
 
@@ -280,7 +297,8 @@ export type Action =
   | WaitAction
   | AssertAction
   | TabAction
-  | ApiAction;
+  | ApiAction
+  | SnapshotAction;
 
 export interface TestCase {
   id: string;
@@ -318,6 +336,34 @@ export interface StepResult {
   ai?: { model: string; confidence: number; reasoning: string };
   /** API steps: what was sent and what came back (secrets masked, body clipped). */
   api?: ApiResult;
+  /** Outcome of a visual snapshot step. */
+  visual?: VisualResult;
+}
+
+/**
+ * What a snapshot step saw. Image paths are relative to the artifacts folder
+ * (the images as they were at run time, so the review does not change when the
+ * baseline is later replaced).
+ */
+export interface VisualResult {
+  /** match: within the limit. changed: over the limit. new: no baseline yet, this screenshot became it. updated: baseline overwritten on request. missing: no baseline and the run may not create one. */
+  status: 'match' | 'changed' | 'new' | 'updated' | 'missing';
+  browser: string;
+  actual?: string;
+  baseline?: string;
+  diff?: string;
+  diffPixels?: number;
+  diffRatio?: number;
+  maxDiffRatio: number;
+  sizeChanged?: boolean;
+  /** Changed areas, largest first, in screenshot pixels. */
+  regions?: Array<{ x: number; y: number; width: number; height: number }>;
+  /** The AI reviewer's opinion on a change. */
+  ai?: { verdict: 'noise' | 'change'; confidence: number; reasoning: string; changes: string[]; model: string };
+  /** Auto mode passed the step because the AI judged the difference to be noise. */
+  passedAsNoise?: boolean;
+  /** Someone made this run's screenshot the new baseline. */
+  approved?: { by: string; at: number };
 }
 
 export interface ApiResult {
@@ -443,6 +489,7 @@ export function describeAction(a: Action): string {
     case 'switchTab': return `Switch to tab ${a.pageAlias}`;
     case 'closeTab': return `Close tab ${a.pageAlias}`;
     case 'api': return `${a.request.method} ${shortUrl(a.request.url)}${a.asserts.length ? ` and check ${a.asserts.length === 1 ? apiAssertLabel(a.asserts[0]) : `${a.asserts.length} things`}` : ''}`;
+    case 'snapshot': return `Visual snapshot of ${t || (a.fullPage ? 'the full page' : 'the page')}`;
   }
 }
 
