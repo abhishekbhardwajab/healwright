@@ -1,4 +1,4 @@
-import type { Execution, HealProposal, TestCase } from '../model/actions.js';
+import type { BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
 
 /**
  * Result model for a headless (CI) run of saved tests.
@@ -29,6 +29,8 @@ export interface TestRunResult {
   projectId: string;
   /** Where the test came from: a file path, "store:<dir>" or "server:<url>". */
   source: string;
+  /** Engine this result is for. A test run in several browsers has one result per browser. Absent in older reports = chromium. */
+  browser?: BrowserName;
   outcome: TestOutcome;
   durationMs: number;
   /** Human description of each step ("Click button \"Login\""), for reports. */
@@ -65,6 +67,8 @@ export interface RunReport {
     failOnFlaky: boolean;
     /** Seed for generated test data; re-run with --seed to get the same values. */
     seed?: string;
+    /** Engines every test ran in (absent in older reports = ["chromium"]). */
+    browsers?: BrowserName[];
   };
   totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
   tests: TestRunResult[];
