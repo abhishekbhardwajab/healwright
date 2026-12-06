@@ -1,7 +1,7 @@
 /**
  * Network rules: block, fake, fail, slow down or watch the requests a page
  * makes, per test. Runs against fixtures/site/shop.html, which loads products
- * from api/products.json, posts api/orders on "Buy", and sends api/track
+ * from api/shop-products.json, posts api/orders on "Buy", and sends api/track
  * beacons.
  */
 import { test, expect } from '@playwright/test';
@@ -52,12 +52,12 @@ test('rule validation', () => {
 test('replay: fake answers, errors, blocked calls, method filters, delays and "must call" checks', async () => {
   // fake the product list
   const fake = await run(tc([open(), statusIs('2 products'), step({ type: 'assert', target: el('#products li:first-child', 'li'), assertion: { kind: 'hasText', expected: 'Mock hat – $1' } })],
-    [rule({ url: '**/api/products.json', action: 'mock', body: '[{"name":"Mock hat","price":1},{"name":"Mock shoe","price":2}]' })]));
+    [rule({ url: '**/api/shop-products.json', action: 'mock', body: '[{"name":"Mock hat","price":1},{"name":"Mock shoe","price":2}]' })]));
   expect(fake.status, JSON.stringify(fake.steps)).toBe('passed');
-  expect(fake.network).toEqual([expect.objectContaining({ action: 'mock', hits: 1, examples: [`GET ${base}/fixtures/api/products.json`] })]);
+  expect(fake.network).toEqual([expect.objectContaining({ action: 'mock', hits: 1, examples: [`GET ${base}/fixtures/api/shop-products.json`] })]);
 
   // the API returns an error: the page shows its error state
-  expect((await run(tc([open(), statusIs('Could not load products (status 503)')], [rule({ url: '**/api/products.json', action: 'fail', status: 503 })]))).status).toBe('passed');
+  expect((await run(tc([open(), statusIs('Could not load products (status 503)')], [rule({ url: '**/api/shop-products.json', action: 'fail', status: 503 })]))).status).toBe('passed');
 
   // checkout: blocked vs faked; a GET-only rule does not touch the POST
   expect((await run(tc([open(), buy(), orderIs('Payment failed (Failed to fetch)')], [rule({ url: '**/api/orders', action: 'block' })]))).status).toBe('passed');
@@ -79,13 +79,13 @@ test('replay: fake answers, errors, blocked calls, method filters, delays and "m
   expect(missing.logs.some((l) => l.message === 'Expected a request matching "**/api/orders" but none was made')).toBe(true);
 
   // slow API: the step waits it out
-  const slow = await run(tc([open(), statusIs('3 products')], [rule({ url: '**/api/products.json', action: 'delay', delayMs: 1200 })]));
+  const slow = await run(tc([open(), statusIs('3 products')], [rule({ url: '**/api/shop-products.json', action: 'delay', delayMs: 1200 })]));
   expect(slow.status).toBe('passed');
   expect(slow.steps[1].durationMs!).toBeGreaterThan(900);
 
   // run-level rules win over the test's own; disabled rules do nothing
-  const over = await run(tc([open(), statusIs('0 products')], [rule({ url: '**/api/products.json', action: 'fail' }), rule({ url: '**/api/products.json', action: 'block', disabled: true })]),
-    { network: [rule({ url: '**/api/products.json', action: 'mock', body: '[]' })] });
+  const over = await run(tc([open(), statusIs('0 products')], [rule({ url: '**/api/shop-products.json', action: 'fail' }), rule({ url: '**/api/shop-products.json', action: 'block', disabled: true })]),
+    { network: [rule({ url: '**/api/shop-products.json', action: 'mock', body: '[]' })] });
   expect(over.status, JSON.stringify(over.steps)).toBe('passed');
   expect(over.network).toHaveLength(2);
 });
@@ -115,8 +115,8 @@ test('studio API: rules are validated on save, applied on runs, and reported per
   const t = (await api<TestCase>('POST', '/api/tests', { name: 'Shop', actions: [open(), statusIs('0 products')] })).json;
   expect((await api('PUT', `/api/tests/${t.id}`, { network: [{ url: '', action: 'block' }] })).status).toBe(400);
   expect((await api('POST', '/api/tests', { name: 'x', network: [{ url: 'a', action: 'zap' }] })).status).toBe(400);
-  const saved = await api<TestCase>('PUT', `/api/tests/${t.id}`, { network: [{ id: 'empty', url: '**/api/products.json', action: 'mock', body: '[]' }] });
-  expect(saved.json.network).toEqual([{ id: 'empty', url: '**/api/products.json', action: 'mock', status: 200, body: '[]', contentType: 'application/json' }]);
+  const saved = await api<TestCase>('PUT', `/api/tests/${t.id}`, { network: [{ id: 'empty', url: '**/api/shop-products.json', action: 'mock', body: '[]' }] });
+  expect(saved.json.network).toEqual([{ id: 'empty', url: '**/api/shop-products.json', action: 'mock', status: 200, body: '[]', contentType: 'application/json' }]);
   const r = await api('POST', `/api/tests/${t.id}/run`, { options: { stepTimeoutMs: 3000, stepRetries: 0, screenshots: 'off' } });
   let e: Execution | undefined;
   for (let i = 0; i < 100; i++) { e = (await api<Execution>('GET', `/api/executions/${r.json.executionId}`)).json; if (e.status !== 'running' && e.status !== 'queued') break; await new Promise((x) => setTimeout(x, 100)); }
@@ -138,12 +138,12 @@ test('CI: --block for every test, rules from the test file, bad rules are config
     return { code, out: out.join('\n') };
   };
   const reportDir = path.join(dir, 'report');
-  const ok = await cli(['run', file, '--block', '**/api/products.json', '--block', 'trackers', '--report-dir', reportDir, '--step-timeout', '3']);
+  const ok = await cli(['run', file, '--block', '**/api/shop-products.json', '--block', 'trackers', '--report-dir', reportDir, '--step-timeout', '3']);
   expect(ok.code, ok.out).toBe(0);
   const res = JSON.parse(readFileSync(path.join(reportDir, 'results.json'), 'utf8')) as RunReport;
   const net = res.tests[0].attempts[0].network!;
   expect(net.find((n) => n.ruleId === 'watch')!.hits).toBe(1);
-  expect(net.find((n) => n.url === '**/api/products.json')!.hits).toBe(1);
+  expect(net.find((n) => n.url === '**/api/shop-products.json')!.hits).toBe(1);
   expect(net.length).toBe(2 + NETWORK_PRESETS.trackers.rules.length);
   expect((await cli(['run', file, '--block', '/[/'])).code).toBe(2);
   writeFileSync(path.join(dir, 'bad.json'), JSON.stringify({ ...tc([open()], [{ id: 'x', url: '', action: 'block' }]), id: 'bad' }));
@@ -164,7 +164,7 @@ test('Network page: add a ready-made rule set and a fake answer, save, run, see 
   await page.getByTestId('preset-trackers').click();
   await page.getByTestId('rule-add').click();
   const last = page.getByTestId('network-rule').last();
-  await last.getByTestId('rule-url').fill('**/api/products.json');
+  await last.getByTestId('rule-url').fill('**/api/shop-products.json');
   await last.getByTestId('rule-action').selectOption('mock');
   await last.getByTestId('rule-body').fill('[]');
   await last.getByTestId('rule-expect').check();

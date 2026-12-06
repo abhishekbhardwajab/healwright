@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { BrowserContext, Locator, Page } from 'playwright';
+import { request as playwrightRequest, type APIRequestContext, type BrowserContext, type Locator, type Page } from 'playwright';
 import { expect } from '@playwright/test';
 import { browserLabel, getBrowser } from '../recorder/browser.js';
 import {
@@ -10,7 +10,9 @@ import {
 } from '../model/actions.js';
 import { buildLocator, frameRoot, selectorLabel } from '../selectors/locator.js';
 import { assertNavigable } from '../net/navigation.js';
-import type { SecretVault } from '../recorder/secrets.js';
+import { SecretVault } from '../recorder/secrets.js';
+import { clip, evaluate, extractValue, type ApiResponseView } from '../api/checks.js';
+import type { ApiAction, ApiResult } from '../model/actions.js';
 import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
@@ -77,8 +79,13 @@ export class ReplayEngine extends EventEmitter {
   private pages = new Map<string, Page>();
   readonly execution: Execution;
 
+  /** Variables set by API steps during this run (extract rules), usable as ${name} in later steps. */
+  private runVars: Record<string, string> = {};
+
   constructor(private test: TestCase, private options: ExecutionOptions, private deps: ReplayDeps) {
     super();
+    // API steps can read secrets (${secret.NAME}); they are registered here so every log and result masks them.
+    this.deps = { ...deps, vault: deps.vault ?? new SecretVault() };
     this.execution = {
       id: newId('exec'),
       testId: test.id,
@@ -145,7 +152,7 @@ export class ReplayEngine extends EventEmitter {
         this.attach('page', page);
         // Replay from a step (or a single step) starts at the URL the step was recorded on.
         const first = actions[indices[0]];
-        if (first && first.type !== 'navigate' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
+        if (first && first.type !== 'navigate' && first.type !== 'api' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
           this.log('info', `Opening ${first.metadata.url} to start from step ${indices[0] + 1}`);
           assertNavigable(first.metadata.url);
           await page.goto(first.metadata.url, { waitUntil: 'domcontentloaded' });
@@ -335,8 +342,77 @@ export class ReplayEngine extends EventEmitter {
   }
 
   private value(v: string): string {
-    const vars = { ...this.test.variables, ...this.options.variables };
+    const vars = { ...this.test.variables, ...this.options.variables, ...this.runVars };
     return v.replace(/\$\{([\w.]+)\}/g, (m, n) => (n in vars ? vars[n] : m));
+  }
+
+  /** ${variables} plus ${secret.NAME} from the vault or environment (registered for masking). */
+  private valueWithSecrets(v: string): string {
+    return this.value(v.replace(/\$\{secret\.(\w+)\}/g, (_m, name: string) => {
+      const s = this.deps.vault!.get(name);
+      if (s === undefined) throw new Error(`Secret ${name} is not available. Set the environment variable ${name}.`);
+      this.deps.vault!.set(name, s);
+      return s;
+    }));
+  }
+
+  /**
+   * API step: one HTTP request in the test's browser context (sharing the
+   * page's cookies unless turned off), then the checks and extract rules.
+   * Without checks, a 4xx/5xx answer fails the step.
+   */
+  private async api(a: ApiAction, page: Page, step: StepResult, timeout: number) {
+    const mask = (s: string) => this.deps.vault!.mask(s);
+    const r = a.request;
+    const url = this.valueWithSecrets(r.url);
+    const result: ApiResult = { method: r.method, url: mask(url), checks: [] };
+    step.api = result;
+    assertNavigable(url);
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(r.headers ?? {})) if (k.trim()) headers[k.trim()] = this.valueWithSecrets(v);
+    const body = r.body !== undefined && r.body !== '' && !['GET', 'HEAD'].includes(r.method) ? this.valueWithSecrets(r.body) : undefined;
+    const type = r.bodyType ?? (body !== undefined && looksJson(body) ? 'json' : 'text');
+    const has = (h: string) => Object.keys(headers).some((k) => k.toLowerCase() === h);
+    let ctx: APIRequestContext = page.context().request;
+    let own: APIRequestContext | undefined;
+    if (r.withCookies === false) ctx = own = await playwrightRequest.newContext();
+    try {
+      if (type === 'json' && body !== undefined && !has('content-type')) headers['content-type'] = 'application/json';
+      const started = Date.now();
+      const res = await ctx.fetch(url, {
+        method: r.method, headers, timeout, failOnStatusCode: false, maxRedirects: 5,
+        ...(body === undefined ? {} : type === 'form' ? { form: Object.fromEntries(new URLSearchParams(body)) } : { data: body }),
+      });
+      const text = r.method === 'HEAD' ? '' : await res.text();
+      const durationMs = Date.now() - started;
+      const resHeaders: Record<string, string> = {};
+      for (const [k, v] of Object.entries(res.headers())) if (!['set-cookie', 'authorization', 'proxy-authorization'].includes(k.toLowerCase())) resHeaders[k.toLowerCase()] = mask(v);
+      const contentType = resHeaders['content-type'] ?? '';
+      let json: unknown;
+      let isJson = false;
+      if (/json/i.test(contentType) || looksJson(text)) { try { json = JSON.parse(text); isJson = true; } catch { /* not JSON */ } }
+      const view: ApiResponseView = { status: res.status(), headers: resHeaders, body: text, json, isJson, durationMs };
+      Object.assign(result, {
+        status: res.status(), statusText: res.statusText(), durationMs, headers: resHeaders, contentType,
+        body: mask(clip(text, 4096)), ...(text.length > 4096 ? { bodyTruncated: true } : {}),
+      });
+      for (const c of a.asserts) {
+        const e = evaluate(c, view, c.expected === undefined ? undefined : this.valueWithSecrets(c.expected));
+        result.checks.push({ label: mask(e.label), ok: e.ok, actual: mask(e.actual) });
+      }
+      if (!a.asserts.length) result.checks.push({ label: 'status < 400 (no checks set)', ok: res.status() < 400, actual: String(res.status()) });
+      for (const x of a.extract ?? []) {
+        const v = extractValue(x, view);
+        if (v === undefined) { result.checks.push({ label: `extract ${x.variable}`, ok: false, actual: `nothing at ${x.from}${x.path ? ` ${x.path}` : ''}` }); continue; }
+        this.runVars[x.variable] = v;
+        (result.extracted ??= {})[x.variable] = mask(clip(v, 200));
+      }
+      step.logs?.push(`${r.method} ${result.url} -> ${res.status()} in ${durationMs}ms`);
+      const failed = result.checks.filter((c) => !c.ok);
+      if (failed.length) throw new Error(`API check${failed.length > 1 ? 's' : ''} failed: ${failed.map((c) => `${c.label} (got ${c.actual})`).join('; ')}`);
+    } finally {
+      await own?.dispose().catch(() => {});
+    }
   }
 
   private async perform(a: Action, step: StepResult) {
@@ -409,6 +485,7 @@ export class ReplayEngine extends EventEmitter {
       case 'assert': await this.assert(a, page, step, timeout); break;
       case 'switchTab': await page.bringToFront(); break;
       case 'closeTab': await page.close(); this.pages.delete(a.pageAlias); break;
+      case 'api': await this.api(a, page, step, timeout); break;
       case 'snapshot': await this.snapshot(a, page, step, timeout); break;
     }
 
@@ -540,6 +617,7 @@ export class ReplayEngine extends EventEmitter {
   }
 }
 
+const looksJson = (s: string) => /^\s*[[{]/.test(s);
 const pct = (r: number) => `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`;
 
 function safeUrl(u: string): URL | null {

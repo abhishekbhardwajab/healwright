@@ -1,1 +1,7 @@
-[{"name":"Red shoe","price":40},{"name":"Blue shoe","price":42},{"name":"Green hat","price":15}]
+{
+  "products": [
+    { "id": 1, "name": "Trail boots", "price": 89.5, "inStock": true },
+    { "id": 2, "name": "Rain jacket", "price": 120, "inStock": false }
+  ],
+  "total": 2
+}

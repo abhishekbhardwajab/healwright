@@ -7,7 +7,7 @@
 <script>
 // Products come from an API; an analytics beacon fires on load and on purchase.
 const track = (event) => fetch('api/track?e=' + event, { method: 'POST' }).catch(() => {});
-fetch('api/products.json')
+fetch('api/shop-products.json')
   .then((r) => { if (!r.ok) throw new Error('status ' + r.status); return r.json(); })
   .then((items) => {
     document.getElementById('status').textContent = items.length + ' products';
