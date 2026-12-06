@@ -154,3 +154,32 @@ export const integrationsApi = {
   test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
   deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
 };
+
+// --- environments (dev / staging / production profiles) ------------------------------
+export type EnvColor = 'slate' | 'blue' | 'green' | 'amber' | 'red' | 'violet';
+export interface Environment {
+  id: string; workspaceId: string; name: string; baseUrl?: string; variables: Record<string, string>;
+  secretHints: Record<string, string>; color?: EnvColor; isDefault?: boolean; protected?: boolean;
+  createdAt: number; createdBy: string; updatedAt: number; updatedBy: string;
+}
+export interface EnvironmentInput {
+  name?: string; baseUrl?: string; variables?: Record<string, string>;
+  /** name -> new value; "" removes. Names left out are kept. */
+  secrets?: Record<string, string>;
+  color?: EnvColor; isDefault?: boolean; protected?: boolean;
+}
+export interface EnvPreview {
+  recordedOn: string | null; runsOn: string | null;
+  urls: Array<{ step: number; from: string; to: string }>;
+  variables: Array<{ name: string; value: string | null; from: 'environment' | 'test' | 'missing' }>;
+  missingSecrets: string[]; protected: boolean;
+}
+const envPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/environments`;
+export const envApi = {
+  list: (ws: string) => call<Environment[]>('GET', envPath(ws)),
+  create: (ws: string, body: EnvironmentInput) => call<Environment>('POST', envPath(ws), body),
+  update: (ws: string, id: string, body: EnvironmentInput) => call<Environment>('PATCH', `${envPath(ws)}/${id}`, body),
+  remove: (ws: string, id: string) => call('DELETE', `${envPath(ws)}/${id}`),
+  exportFile: (ws: string) => call<unknown>('GET', `${envPath(ws)}/export`),
+  preview: (testId: string, envId: string) => call<EnvPreview>('GET', `/api/tests/${encodeURIComponent(testId)}/environments/${encodeURIComponent(envId)}/preview`),
+};

@@ -31,6 +31,8 @@ import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
+import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
+import { applyEnvironment } from '../envs/apply.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
 import { BUILTIN_PROVIDERS } from '../integrations/providers/index.js';
@@ -310,6 +312,7 @@ export async function startServer(cfg: ServerConfig) {
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
+  mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
 
   // --- recording sessions -------------------------------------------------------
@@ -505,7 +508,16 @@ export async function startServer(cfg: ServerConfig) {
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
-    const engine = new ReplayEngine(t, options, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir] });
+    // A live replay runs in the recording browser, on whatever site it is on: no environment swap.
+    const env = live ? undefined : environmentForRun({ store, keys: secretKeys, tenant: cfg.tenant ?? 'default' }, t.projectId, options.environment, options.confirmProtected);
+    // Environment secrets win over ones remembered from recording: they are what that environment needs.
+    if (env) for (const [k, v] of Object.entries(env.secrets)) vault.set(k, v);
+    const { test: runTest, variables } = applyEnvironment(t, env, options.variables);
+    const engine = new ReplayEngine(runTest, { ...options, variables }, { artifactsDir, vault, livePages: live?.pages, ai, fileRoots: [uploadsDir] });
+    if (env) {
+      engine.execution.environment = { id: env.id, name: env.name, ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}) };
+      engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Environment: ${env.name}${env.baseUrl ? ` (${env.baseUrl})` : ''}` });
+    }
     engine.execution.workspaceId = t.projectId;
     engine.execution.startedBy = p.user.id;
     runs.set(engine.execution.id, engine);

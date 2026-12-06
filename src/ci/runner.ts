@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { describeAction, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -8,13 +8,17 @@ import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
+import type { ResolvedEnvironment } from '../envs/types.js';
+import { applyEnvironment } from '../envs/apply.js';
 
 export interface RunOptions {
   /** Folder for screenshots and other per-run artifacts. */
   artifactsDir: string;
   tenant?: string;
-  /** Replace the origin the tests were recorded on (e.g. http://localhost:3000) with this one. */
+  /** Replace the origin the tests were recorded on (e.g. http://localhost:3000) with this one. Wins over the environment's. */
   baseUrl?: string;
+  /** Environment profile (--env): base URL, variables and secrets. */
+  environment?: ResolvedEnvironment;
   workers?: number;
   /** Re-runs of a failed test. A test that passes on a re-run is reported as flaky. */
   retries?: number;
@@ -37,35 +41,8 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv;
 }
 
-/** Origin a test was recorded against: startUrl, else the first navigate step. */
-export function recordedOrigin(t: TestCase): string | undefined {
-  const first = t.startUrl ?? t.actions.find((a): a is Extract<Action, { type: 'navigate' }> => a.type === 'navigate')?.url ?? t.actions[0]?.metadata?.url;
-  try { const u = new URL(first ?? ''); return /^https?:$/.test(u.protocol) ? u.origin : undefined; } catch { return undefined; }
-}
-
-/**
- * Points a test at another environment: every URL on the recorded origin
- * (navigate steps, recorded page URLs, expected navigations, literal URL
- * assertions) is moved to `baseUrl`'s origin. URLs on other sites are left
- * alone, as are regex assertions. The original test is not modified.
- */
-export function withBaseUrl(t: TestCase, baseUrl: string): TestCase {
-  const from = recordedOrigin(t);
-  let to: string;
-  try { to = new URL(baseUrl).origin; } catch { throw new Error(`Invalid base URL: ${baseUrl}`); }
-  if (!from || from === to) return t;
-  const move = (u?: string) => (u && (u === from || u.startsWith(from + '/') || u.startsWith(from + '?') || u.startsWith(from + '#')) ? to + u.slice(from.length) : u);
-  const next = structuredClone(t);
-  next.startUrl = move(next.startUrl);
-  for (const a of next.actions) {
-    a.metadata.url = move(a.metadata.url) ?? a.metadata.url;
-    if (a.type === 'navigate') a.url = move(a.url)!;
-    if (a.signals?.navigation) a.signals.navigation.url = move(a.signals.navigation.url)!;
-    if (a.target?.framePath) for (const h of a.target.framePath) h.url = move(h.url);
-    if (a.type === 'assert' && a.assertion.kind === 'url' && !a.assertion.regex) a.assertion.expected = move(a.assertion.expected);
-  }
-  return next;
-}
+export { recordedOrigin, withBaseUrl } from '../envs/baseUrl.js';
+import { withBaseUrl } from '../envs/baseUrl.js';
 
 /** Secrets the tests need, read from the environment, so they are masked in logs and reports. */
 export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: SecretVault; missing: string[] } {
@@ -90,7 +67,8 @@ function firstFailure(e: Execution): { error?: string; failedStep?: number } {
 }
 
 async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
-  const test = o.baseUrl ? withBaseUrl(item.test, o.baseUrl) : item.test;
+  const inEnv = applyEnvironment(item.test, o.environment, o.variables);
+  const test = o.baseUrl ? withBaseUrl(inEnv.test, o.baseUrl) : inEnv.test;
   const attempts: Execution[] = [];
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
@@ -98,7 +76,7 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     const engine = new ReplayEngine(test, {
       stepTimeoutMs: o.stepTimeoutMs,
       screenshots: o.screenshots ?? 'on-failure',
-      variables: o.variables,
+      variables: inEnv.variables,
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
     }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai });
@@ -146,6 +124,8 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
   const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts };
   mkdirSync(o.artifactsDir, { recursive: true });
   const { vault } = vaultFor(tests.map((t) => t.test), env);
+  // Environment secrets (resolved from CI variables by the CLI) win over same-named process variables.
+  for (const [k, v] of Object.entries(o.environment?.secrets ?? {})) vault.set(k, v);
   const startedAt = Date.now();
   const results: TestRunResult[] = new Array(tests.length);
   let next = 0;
@@ -170,7 +150,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     startedAt,
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
-    options: { baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky },
+    options: { baseUrl: o.baseUrl ?? o.environment?.baseUrl, ...(o.environment ? { environment: o.environment.name } : {}), workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky },
     totals: {
       total: results.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
       healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),

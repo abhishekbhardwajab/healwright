@@ -313,6 +313,10 @@ export interface ExecutionOptions {
    * Defaults to 'suggest' when an AI model is configured.
    */
   aiHealing?: 'off' | 'suggest' | 'auto';
+  /** Environment profile (id or name) to run against; '' or 'none' = the recorded site. Unset = the workspace default. */
+  environment?: string;
+  /** Required to run against a protected (production-like) environment. */
+  confirmProtected?: boolean;
 }
 
 export interface Execution {
@@ -328,6 +332,8 @@ export interface Execution {
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
+  /** Environment the run used (dev, staging…), if any. */
+  environment?: { id?: string; name: string; baseUrl?: string };
 }
 
 let counter = 0;

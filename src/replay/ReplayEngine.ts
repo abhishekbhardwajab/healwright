@@ -32,7 +32,7 @@ export interface ReplayDeps {
   fileRoots?: string[];
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'environment' | 'confirmProtected'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,

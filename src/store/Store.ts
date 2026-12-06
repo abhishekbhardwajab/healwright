@@ -5,13 +5,22 @@ import { isSealed, seal, unseal, type KeyProvider } from './crypto.js';
 import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invite, Membership, User, Workspace } from '../team/types.js';
 import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
 import type { AlertState, Delivery, Integration } from '../integrations/types.js';
+import type { Environment } from '../envs/types.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore {}
+
+/** Environment profiles (dev, staging, production) per workspace. */
+export interface EnvironmentStore {
+  listEnvironments(workspaceId: string): Environment[];
+  getEnvironment(id: string): Environment | undefined;
+  saveEnvironment(e: Environment): Environment;
+  deleteEnvironment(id: string): boolean;
+}
 
 export interface TestStore {
   listTests(projectId?: string): TestCase[];
@@ -127,9 +136,10 @@ interface Db {
   /** key: `${integrationId}|${stateKey}` */
   alertState: Record<string, AlertState>;
   deliveries: Delivery[];
+  environments: Record<string, Environment>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [] });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -247,6 +257,7 @@ export class JsonFileStore implements Store {
     for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) delete this.db.comments[k];
     this.deleteRuns(id);
     for (const i of this.listIntegrations(id)) this.deleteIntegration(i.id);
+    for (const e of this.listEnvironments(id)) delete this.db.environments[e.id];
     this.flush();
     return had;
   }
@@ -362,4 +373,12 @@ export class JsonFileStore implements Store {
   listDeliveries(integrationId: string, limit = MAX_DELIVERIES_PER_INTEGRATION) {
     return this.db.deliveries.filter((d) => d.integrationId === integrationId).reverse().slice(0, limit);
   }
+
+  // --- environments ------------------------------------------------------------------
+  listEnvironments(workspaceId: string) {
+    return Object.values(this.db.environments).filter((e) => e.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  getEnvironment(id: string) { return this.db.environments[id]; }
+  saveEnvironment(e: Environment) { this.db.environments[e.id] = e; this.flush(); return e; }
+  deleteEnvironment(id: string) { const had = !!this.db.environments[id]; delete this.db.environments[id]; this.flush(); return had; }
 }

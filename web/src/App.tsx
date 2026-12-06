@@ -5,6 +5,7 @@ import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
+import { EnvRunPicker, EnvironmentsPage } from './environments';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
@@ -37,7 +38,10 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   // Deep link from the Chrome extension: ?workspace=<id>&test=<id> opens a saved recording.
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
-  const [view, setView] = useState<'studio' | 'dashboard'>(dashParam !== null ? 'dashboard' : 'studio');
+  const [view, setView] = useState<'studio' | 'dashboard' | 'environments'>(dashParam !== null ? 'dashboard' : params.get('page') === 'environments' ? 'environments' : 'studio');
+  const [envVersion, setEnvVersion] = useState(0);
+  // Environment for runs: undefined = workspace default, '' = recorded site.
+  const [runEnv, setRunEnv] = useState<{ id?: string; confirmed: boolean }>({ confirmed: false });
   const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
   const role = current?.role;
@@ -110,6 +114,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
     else if (m.t === 'members') void refreshMe();
     else if (m.t === 'runsChanged' && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
+    else if (m.t === 'environmentsChanged' && m.workspaceId === teamRef.current.workspaceId) setEnvVersion((v) => v + 1);
   }), []);
   useEffect(() => () => ws.close(), [ws]);
 
@@ -193,7 +198,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const run = (extra: ExecutionOptions = {}) => guard(async () => {
     const id = await saveDraft();
     const live = sessionId && (extra.onlyStep !== undefined) ? sessionId : undefined;
-    const { executionId } = await api.run(id, { ...runOpts, ...extra }, live);
+    const env = live ? {} : { ...(runEnv.id !== undefined ? { environment: runEnv.id } : {}), ...(runEnv.confirmed ? { confirmProtected: true } : {}) };
+    const { executionId } = await api.run(id, { ...runOpts, ...env, ...extra }, live);
     setCurrentExec(executionId);
     if (extra.onlyStep === undefined) setPanel('results');
   })();
@@ -246,7 +252,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   const switchWorkspace = (id: string) => guard(async () => {
     if (sessionId) throw new Error('Stop the current recording first');
-    setWorkspaceId(id); setDraft(EMPTY); setCurrentExec(null); setProposal(null);
+    setWorkspaceId(id); setDraft(EMPTY); setCurrentExec(null); setProposal(null); setRunEnv({ confirmed: false });
   })();
   const createWorkspace = (name: string) => guard(async () => {
     const w = await teamApi.createWorkspace(name);
@@ -285,6 +291,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <div className="flex-1" />
         {error && <span className="text-xs text-red-700 max-w-md truncate" title={error}>⚠ {error}</span>}
         {current && <Btn data-testid="dashboard-btn" variant={view === 'dashboard' ? 'primary' : 'ghost'} onClick={() => setView(view === 'dashboard' ? 'studio' : 'dashboard')} title="Pass rates, flaky tests and self-heal history">📊 Dashboard</Btn>}
+        {current && <Btn data-testid="environments-btn" variant={view === 'environments' ? 'primary' : 'ghost'} onClick={() => setView(view === 'environments' ? 'studio' : 'environments')} title="Run the same tests on dev, staging or production">🌐 Environments</Btn>}
         {current && canEdit && <Btn data-testid="alerts-btn" onClick={() => setDialog('alerts')} title="Send failures, flaky tests and AI fixes to Slack, Teams or Jira">🔔 Alerts</Btn>}
         {me.mode !== 'none' && current && <Btn data-testid="members-btn" onClick={() => setDialog('team')} title="Workspace members">👥 Members</Btn>}
         <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
@@ -296,7 +303,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => setView('studio')}
           onOpenTest={(id) => { setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
       )}
-      <div className={view === 'dashboard' && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
+      {view === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} onClose={() => setView('studio')} />}
+      <div className={(view === 'dashboard' || view === 'environments') && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
         {/* browser preview */}
         <section className="flex-[3] min-w-0 flex flex-col gap-2 bg-white rounded-lg border border-slate-200 p-2">
           <div className="flex items-center gap-1">
@@ -341,6 +349,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               </button>
             ))}
             <div className="flex-1" />
+            {current && <EnvRunPicker workspaceId={current.id} refreshKey={envVersion + (view === 'studio' ? 1 : 0)} value={runEnv.id} confirmed={runEnv.confirmed} onChange={(id, confirmed) => setRunEnv({ id, confirmed })} />}
             <Btn data-testid="run" variant="primary" className="mr-2" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()}>▶ Run test</Btn>
           </div>
           <div className="flex-1 min-h-0 overflow-auto">

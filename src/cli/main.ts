@@ -10,6 +10,9 @@ import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/ru
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import type { RunReport } from '../ci/types.js';
+import { existsSync } from 'node:fs';
+import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
+import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -35,6 +38,12 @@ Selecting tests:
   --list                   Print the selected tests and exit
 
 Running:
+  --env <name>             Environment profile (dev, staging…) from the environments file: base URL,
+                           variables, and secrets read from the CI variables it names (default: HEALWRIGHT_ENV,
+                           else the profile marked "default", else none)
+  --env-file <file>        Environment profiles (default: ./healwright.environments.json; export it from the
+                           studio's Environments page)
+  --confirm-protected      Allow running against a protected (production-like) environment
   --base-url <url>         Run against another environment: replaces the origin tests were recorded on
                            (default: HEALWRIGHT_BASE_URL)
   --workers <n>            Tests in parallel (default 1)
@@ -127,6 +136,9 @@ async function run(args: string[], io: Io): Promise<number> {
       ...common,
       list: { type: 'boolean' },
       'base-url': { type: 'string' },
+      env: { type: 'string' },
+      'env-file': { type: 'string' },
+      'confirm-protected': { type: 'boolean' },
       workers: { type: 'string' },
       retries: { type: 'string' },
       'test-timeout': { type: 'string' },
@@ -156,6 +168,21 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   const baseUrl = values['base-url'] ?? env.HEALWRIGHT_BASE_URL ?? undefined;
   if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
+  let environment: ResolvedEnvironment | undefined;
+  {
+    const envName = values.env ?? env.HEALWRIGHT_ENV ?? undefined;
+    const file = path.resolve(io.cwd, values['env-file'] ?? env.HEALWRIGHT_ENV_FILE ?? DEFAULT_ENV_FILE);
+    const explicitFile = values['env-file'] !== undefined || env.HEALWRIGHT_ENV_FILE !== undefined;
+    if (envName || explicitFile || existsSync(file)) {
+      try {
+        if (!existsSync(file) && envName) throw new ConfigError(`--env ${envName} needs an environments file: ${path.relative(io.cwd, file) || file} not found (export it from the studio's Environments page, or pass --env-file)`);
+        const picked = pickEnvironment(readEnvFile(file), envName, env);
+        environment = picked.env;
+        if (environment?.protected && !values['confirm-protected']) throw new ConfigError(`"${environment.name}" is a protected environment; add --confirm-protected to run against it`);
+        if (picked.missing.length) io.err(`healwright: warning: environment "${environment!.name}" needs CI variable(s) that are not set: ${picked.missing.join(', ')}`);
+      } catch (e) { if (e instanceof EnvironmentError) throw new ConfigError(e.message); throw e; }
+    }
+  }
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
@@ -181,16 +208,16 @@ async function run(args: string[], io: Io): Promise<number> {
     if (!ai) io.err('healwright: --ai-healing needs ANTHROPIC_API_KEY (or AI_ENABLED=true with other credentials); continuing without AI healing');
   }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
-  const { missing } = vaultFor(tests.map((t) => t.test), env);
+  const missing = vaultFor(tests.map((t) => t.test), env).missing.filter((n) => environment?.secrets[n] === undefined);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
 
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
-  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
+  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
+    artifactsDir, tenant, baseUrl, environment, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
