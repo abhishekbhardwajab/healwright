@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
-import type { Action, AssertionKind, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
+import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
 import type { EditProposal } from './api';
 import { describeAction } from '@model/actions';
 
@@ -156,6 +156,7 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
         </div>
       )}
       {a.type === 'assert' && <AssertionFields value={a.assertion} hasTarget={!!a.target} onChange={(assertion) => set({ assertion })} />}
+      {a.type === 'api' && <ApiFields value={a} onChange={(patch) => set(patch)} />}
       {a.type === 'snapshot' && (
         <div className="flex gap-3 items-end text-xs">
           <Field label="Allowed difference (% of pixels)"><input data-testid="snapshot-max-diff" className="inp w-28" type="number" min={0} max={100} step={0.05} value={+(((a.maxDiffRatio ?? 0.001) * 100).toFixed(3))} onChange={(e) => set({ maxDiffRatio: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} /></Field>
@@ -195,6 +196,71 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
         <Btn variant="primary" onClick={() => onSave(a)}>Save step</Btn>
       </div>
     </Modal>
+  );
+}
+
+const METHODS: HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+const API_KINDS: ApiAssertion['kind'][] = ['status', 'json', 'header', 'body', 'time'];
+const API_OPS: ApiAssertion['op'][] = ['equals', 'notEquals', 'contains', 'notContains', 'matches', 'exists', 'notExists', 'lessThan', 'greaterThan', 'length'];
+
+const parseHeaders = (text: string) => Object.fromEntries(text.split('\n').filter((l) => l.includes(':')).map((l) => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]).filter(([k]) => k));
+
+/** Request, checks and extract rules of an API step. */
+function ApiFields({ value: a, onChange }: { value: ApiAction; onChange: (patch: Partial<ApiAction>) => void }) {
+  const r = a.request;
+  const [headerText, setHeaderText] = useState(Object.entries(r.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'));
+  const setReq = (patch: Partial<ApiAction['request']>) => onChange({ request: { ...r, ...patch } });
+  const setAssert = (i: number, patch: Partial<ApiAssertion>) => onChange({ asserts: a.asserts.map((c, k) => (k === i ? { ...c, ...patch } : c)) });
+  const extract = a.extract ?? [];
+  const setExtract = (i: number, patch: Partial<ApiExtract>) => onChange({ extract: extract.map((x, k) => (k === i ? { ...x, ...patch } : x)) });
+  const needsPath = (k: string) => k === 'json' || k === 'header';
+  const noValue = (op: string) => op === 'exists' || op === 'notExists';
+  return (
+    <div className="space-y-2" data-testid="api-fields">
+      <div className="flex gap-1">
+        <select data-testid="api-method" className="inp !w-28" value={r.method} onChange={(e) => setReq({ method: e.target.value as HttpMethod })}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
+        <input data-testid="api-url" className="inp flex-1 font-mono text-xs" value={r.url} placeholder="https://app.example.com/api/orders/${orderId}" onChange={(e) => setReq({ url: e.target.value })} />
+      </div>
+      <Field label="Headers (one per line, Name: value). Use ${secret.NAME} for tokens: read from the environment, never saved.">
+        <textarea data-testid="api-headers" className="inp font-mono text-xs h-14" value={headerText} placeholder="Authorization: Bearer ${secret.API_TOKEN}"
+          onChange={(e) => { setHeaderText(e.target.value); setReq({ headers: parseHeaders(e.target.value) }); }} />
+      </Field>
+      {!['GET', 'HEAD'].includes(r.method) && (
+        <Field label="Body">
+          <div className="flex gap-2 mb-1 text-xs">{(['json', 'form', 'text'] as const).map((t) => <label key={t} className="flex items-center gap-1"><input type="radio" checked={(r.bodyType ?? 'json') === t} onChange={() => setReq({ bodyType: t })} />{t}</label>)}</div>
+          <textarea data-testid="api-body" className="inp font-mono text-xs h-20" value={r.body ?? ''} placeholder={'{"quantity": 2}'} onChange={(e) => setReq({ body: e.target.value || undefined })} />
+        </Field>
+      )}
+      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={r.withCookies !== false} onChange={(e) => setReq({ withCookies: e.target.checked ? undefined : false })} /> Send the page's cookies (call the API as the signed-in user)</label>
+      <Field label="Checks (no checks = any status under 400 passes)">
+        <div className="space-y-1">
+          {a.asserts.map((c, i) => (
+            <div key={i} className="flex gap-1 items-center" data-testid="api-check">
+              <select className="inp !w-24" value={c.kind} onChange={(e) => setAssert(i, { kind: e.target.value as ApiAssertion['kind'] })}>{API_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+              {needsPath(c.kind) && <input className="inp !w-40 font-mono text-xs" placeholder={c.kind === 'json' ? 'data.items[0].id' : 'content-type'} value={c.path ?? ''} onChange={(e) => setAssert(i, { path: e.target.value })} />}
+              <select className="inp !w-32" value={c.op} onChange={(e) => setAssert(i, { op: e.target.value as ApiAssertion['op'] })}>{API_OPS.map((k) => <option key={k}>{k}</option>)}</select>
+              {!noValue(c.op) && <input className="inp flex-1 font-mono text-xs" placeholder="expected" value={c.expected ?? ''} onChange={(e) => setAssert(i, { expected: e.target.value })} />}
+              <button className="text-red-600 text-xs" onClick={() => onChange({ asserts: a.asserts.filter((_, k) => k !== i) })}>✕</button>
+            </div>
+          ))}
+          <Btn data-testid="api-add-check" onClick={() => onChange({ asserts: [...a.asserts, { kind: 'json', path: '', op: 'exists' }] })}>+ Check</Btn>
+        </div>
+      </Field>
+      <Field label="Save values for later steps (use them as ${name})">
+        <div className="space-y-1">
+          {extract.map((x, i) => (
+            <div key={i} className="flex gap-1 items-center">
+              <input className="inp !w-32 font-mono text-xs" placeholder="orderId" value={x.variable} onChange={(e) => setExtract(i, { variable: e.target.value })} />
+              <span className="text-xs">from</span>
+              <select className="inp !w-24" value={x.from} onChange={(e) => setExtract(i, { from: e.target.value as ApiExtract['from'] })}>{['json', 'header', 'status', 'body'].map((k) => <option key={k}>{k}</option>)}</select>
+              {needsPath(x.from) && <input className="inp flex-1 font-mono text-xs" placeholder="data.id" value={x.path ?? ''} onChange={(e) => setExtract(i, { path: e.target.value })} />}
+              <button className="text-red-600 text-xs" onClick={() => onChange({ extract: extract.filter((_, k) => k !== i) })}>✕</button>
+            </div>
+          ))}
+          <Btn onClick={() => onChange({ extract: [...extract, { variable: '', from: 'json', path: '' }] })}>+ Save a value</Btn>
+        </div>
+      </Field>
+    </div>
   );
 }
 
@@ -280,6 +346,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
           {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded max-h-64" />}
         </div>
       )}
+      {execution.steps.some((s) => s.api) && <ApiResults execution={execution} actions={actions} />}
       {execution.steps.some((s) => s.visual && s.visual.status !== 'match') && <VisualReviews execution={execution} actions={actions} onApprove={onApproveSnapshot} />}
       {!!execution.healProposals?.length && <HealProposals execution={execution} actions={actions} onDecide={onHeal} onAcceptAll={onAcceptAll} />}
       <table className="w-full text-xs">
@@ -290,7 +357,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
               <td className="pr-2"><StatusBadge status={s.status} /></td>
               <td className="pr-2 truncate max-w-[220px]">{actions[s.index] ? describeAction(actions[s.index]) : s.actionId}</td>
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
-              <td>{s.visual && <VisualChip v={s.visual} />}{s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
+              <td>{s.visual && <VisualChip v={s.visual} />}{s.api?.status !== undefined && <span data-testid="api-status" className={`mr-1 ${s.status === 'failed' ? 'text-red-700' : 'text-emerald-700'}`}>HTTP {s.api.status}</span>}{s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
                 : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}</td>
             </tr>
           ))}
@@ -307,6 +374,29 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
 }
 
 // ------------------------------------------------------------------------------------
+/** Request, response and checks of each API step in a run. */
+function ApiResults({ execution, actions }: { execution: Execution; actions: Action[] }) {
+  return (
+    <div className="border border-slate-200 rounded p-2 space-y-2" data-testid="api-results">
+      <div className="font-medium text-slate-800">API calls</div>
+      {execution.steps.filter((s) => s.api).map((s) => {
+        const r = s.api!;
+        return (
+          <details key={s.actionId} open={s.status === 'failed'} data-testid="api-result" className="text-xs">
+            <summary className="cursor-pointer">
+              <b>Step {s.index + 1}</b> <code>{r.method} {r.url}</code> {r.status !== undefined && <span className={r.status < 400 ? 'text-emerald-700' : 'text-red-700'}>{r.status} {r.statusText}</span>} {r.durationMs !== undefined && <span className="text-slate-500">{r.durationMs} ms</span>}
+              {actions[s.index]?.name && <span className="text-slate-500"> · {actions[s.index].name}</span>}
+            </summary>
+            <ul className="ml-4 my-1">{r.checks.map((c, i) => <li key={i} className={c.ok ? 'text-emerald-700' : 'text-red-700'}>{c.ok ? '✓' : '✗'} {c.label}{!c.ok && c.actual !== undefined ? ` (got ${c.actual})` : ''}</li>)}</ul>
+            {r.extracted && <div className="ml-4">Saved: {Object.entries(r.extracted).map(([k, v]) => <code key={k} className="mr-2">{k} = {v}</code>)}</div>}
+            {r.body !== undefined && <pre className="bg-slate-50 border rounded p-1 max-h-40 overflow-auto whitespace-pre-wrap">{r.body}{r.bodyTruncated ? '\n…' : ''}</pre>}
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
 const pctText = (r?: number) => (r === undefined ? '' : `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`);
 
 function VisualChip({ v }: { v: NonNullable<Execution['steps'][number]['visual']> }) {

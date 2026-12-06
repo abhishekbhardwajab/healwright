@@ -9,8 +9,8 @@ import { useEffect, useState } from 'react';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci';
-const PAGES: Page[] = ['start', 'tests', 'studio', 'runs', 'dashboard', 'ci'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
@@ -35,6 +35,7 @@ export function useRoute(): [Page, (p: Page) => void] {
 
 export const PAGE_INFO: Record<Page, { label: string; icon: string; title: string; blurb: string }> = {
   start: { label: 'Get started', icon: '🚀', title: 'Get started', blurb: 'Set up a project in five steps' },
+  planner: { label: 'Test planner', icon: '🧠', title: 'Test planner', blurb: 'Turn requirements and dev notes into a risk-based test plan' },
   tests: { label: 'Tests', icon: '🗂️', title: 'Tests', blurb: 'Every test in this workspace, with its last result' },
   studio: { label: 'Recorder', icon: '⏺️', title: 'Recorder', blurb: 'Record in a browser, edit steps, replay' },
   runs: { label: 'Runs', icon: '▶️', title: 'Runs', blurb: 'Recent runs from the studio and CI' },
@@ -53,7 +54,7 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
   items?: Partial<Record<Page, { badge?: string; hidden?: boolean }>>;
   recording: boolean;
 }) {
-  const main: Page[] = ['start', 'tests', 'studio', 'runs', 'dashboard'];
+  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard'];
   const link = (it: NavItem, active: boolean) => (
     <button key={it.testid} data-testid={it.testid} title={it.hint} aria-current={active ? 'page' : undefined}
       onClick={() => (it.page ? go(it.page) : it.onClick?.())}
