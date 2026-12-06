@@ -246,6 +246,8 @@ export interface TestCase {
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;
+  /** The test plan case this test was made from (QA planner). */
+  plan?: { planId: string; caseId: string; key: string; type: string; priority: string };
 }
 
 export type StepStatus = 'pending' | 'running' | 'passed' | 'failed' | 'skipped';

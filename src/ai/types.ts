@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { CASE_TYPES, type CaseType } from '../planner/types.js';
 
 /**
  * The AI port. The studio depends on this interface only, so the model
@@ -90,10 +91,67 @@ export interface EditRequest {
   pageElements?: SnapshotElement[];
 }
 
+// ---------------------------------------------------------------------------
+// Test planning (QA planner)
+// ---------------------------------------------------------------------------
+
+/** What the planner sends: the goal, the documents, and what was already found in them. */
+export interface PlanRequest {
+  goal: { name: string; focus?: string; release?: string; appUrl?: string; types: CaseType[]; maxCases: number };
+  documents: Array<{ id: string; title: string; kind: string; text: string; truncated?: boolean }>;
+  /** Statements found in the documents; cases reference them by id for traceability. */
+  requirements: Array<{ id: string; text: string; doc: string; section?: string; vague?: string }>;
+  /** Limits found in the documents, for boundary cases. */
+  limits: Array<{ field: string; rule: string; sentence: string }>;
+  /** Standard knowledge for the kinds of system involved. */
+  domains: Array<{ name: string; summary: string; workflows: string[]; rules: string[]; regulations: string[]; risks: string[]; boundaries: string[]; standardCases: string[] }>;
+  /** Tests that already exist in the workspace (by name), so regression cases can point at them. */
+  existingTests: string[];
+}
+
+const PlanStepSchema = z.object({ action: z.string(), expected: z.string() });
+
+export const PlanResponseSchema = z.object({
+  /** Three to six sentences: what is being tested, why, and where the risk is. */
+  summary: z.string(),
+  inScope: z.array(z.string()),
+  outOfScope: z.array(z.string()),
+  approach: z.string(),
+  entryCriteria: z.array(z.string()),
+  exitCriteria: z.array(z.string()),
+  risks: z.array(z.object({
+    id: z.string(),
+    area: z.string(),
+    description: z.string(),
+    likelihood: z.number().int(),
+    impact: z.number().int(),
+    mitigation: z.string(),
+    requirementIds: z.array(z.string()),
+  })),
+  cases: z.array(z.object({
+    type: z.enum(CASE_TYPES),
+    title: z.string(),
+    objective: z.string(),
+    priority: z.enum(['P0', 'P1', 'P2', 'P3']),
+    riskIds: z.array(z.string()),
+    requirementIds: z.array(z.string()),
+    preconditions: z.array(z.string()),
+    steps: z.array(PlanStepSchema),
+    testData: z.string(),
+    tags: z.array(z.string()),
+    automation: z.enum(['automate', 'manual']),
+  })),
+  /** Ambiguities, gaps and contradictions to raise with the business or developers. */
+  questions: z.array(z.string()),
+});
+export type PlanResponse = z.infer<typeof PlanResponseSchema>;
+
 export interface AiModel {
   readonly name: string;
   heal(req: HealRequest): Promise<HealResponse>;
   edit(req: EditRequest): Promise<EditResponse>;
+  /** Writes a test plan. Optional so other model adapters can leave it out (the rule-based planner is used instead). */
+  plan?(req: PlanRequest): Promise<PlanResponse>;
 }
 
 export class AiUnavailableError extends Error {}
