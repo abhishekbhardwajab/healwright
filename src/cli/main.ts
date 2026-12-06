@@ -1,12 +1,13 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { cpSync, existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
 import type { AiModel } from '../ai/types.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
-import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { detectCi, exitCodeFor, exportBaselines, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { consoleLine, publishToGitHub, triageLines, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
@@ -59,6 +60,13 @@ Running:
                            safety gate back to the test files (with --update-tests).
   --update-tests           Allow --ai-healing auto to rewrite single-test JSON files
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
+
+Visual snapshots:
+  --snapshot-dir <dir>     Baseline images (default: __snapshots__ next to the test files, the studio's own
+                           baselines with --data-dir or --server)
+  --update-snapshots       Make this run's screenshots the baselines (new and changed). Review the images
+                           before committing them.
+  A snapshot step without a baseline fails, unless --update-snapshots is given.
 
 Output:
   --report-dir <dir>       junit.xml, index.html, results.json and screenshots (default: healwright-report)
@@ -149,6 +157,8 @@ async function run(args: string[], io: Io): Promise<number> {
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
+      'snapshot-dir': { type: 'string' },
+      'update-snapshots': { type: 'boolean' },
       'report-dir': { type: 'string' },
       'allow-no-tests': { type: 'boolean' },
       'last-failed': { type: 'string' },
@@ -221,6 +231,11 @@ async function run(args: string[], io: Io): Promise<number> {
   const { missing } = vaultFor(tests.map((t) => t.test), env);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
 
+  const snapshots = {
+    store: snapshotStoreFor(src, values['snapshot-dir'], positionals, io.cwd, tenant),
+    missing: 'fail' as const,
+    update: !!values['update-snapshots'],
+  };
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
@@ -229,7 +244,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
   const files = writeReports(report, reportDir, artifactsDir);
@@ -244,6 +259,17 @@ async function run(args: string[], io: Io): Promise<number> {
   return exitCodeFor(report);
 }
 
+/** Where visual baselines live for this run: --snapshot-dir, the source's own store, or __snapshots__ next to the tests. */
+function snapshotStoreFor(src: TestSource, dir: string | undefined, positionals: string[], cwd: string, tenant: string): SnapshotStore {
+  if (dir) return new FileSnapshotStore(path.resolve(cwd, dir), { tenantDirs: false });
+  const own = src.baselines?.(tenant);
+  if (own) return own;
+  const first = path.resolve(cwd, positionals[0] ?? '.');
+  let base = first;
+  try { if (!statSync(first).isDirectory()) base = path.dirname(first); } catch { base = cwd; }
+  return new FileSnapshotStore(path.join(base, '__snapshots__'), { tenantDirs: false });
+}
+
 async function exportCmd(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' } } });
   if (!values.out) throw new ConfigError('export needs --out <folder>');
@@ -253,6 +279,11 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   if (!tests.length) { io.err(`healwright: no tests found in ${src.describe()}`); return EXIT.CONFIG_ERROR; }
   const files = exportTests(tests, path.resolve(io.cwd, values.out));
   for (const f of files) io.out(path.relative(io.cwd, f) || f);
+  const own = src.baselines?.(tenant);
+  if (own && tests.some((t) => t.test.actions.some((a) => a.type === 'snapshot'))) {
+    const n = await exportBaselines(tests, own, path.resolve(io.cwd, values.out), tenant);
+    io.out(`Copied ${n} visual baseline image(s) to ${path.relative(io.cwd, path.join(path.resolve(io.cwd, values.out), '__snapshots__'))}`);
+  }
   const uploads = tests.filter((t) => t.test.actions.some((a) => a.type === 'setInputFiles'));
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);

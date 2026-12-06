@@ -135,6 +135,18 @@ export function triageExecution(input: TriageInput): Triage | undefined {
       'Report it to the developers with the console error and screenshot; the page threw before the test could continue.', 'developers', `js:${norm(pageErr.message)}`);
   }
 
+  // 5b. A visual snapshot step: the screen looks different from the approved baseline.
+  const vis = failed.visual;
+  if (vis && (vis.status === 'changed' || vis.status === 'missing')) {
+    if (vis.status === 'missing') {
+      return make('test-maintenance', 'high', `No approved baseline${at}`, [firstLine, `Browser: ${vis.browser}.`],
+        'Run once in the studio (or with --update-snapshots) and approve the screenshot as the baseline.', 'qa', `visual-missing:${norm(name(failed))}`);
+    }
+    const ai = vis.ai ? `The AI reviewer says ${vis.ai.verdict === 'noise' ? 'probably noise' : 'a real change'} (${Math.round(vis.ai.confidence * 100)}%): ${vis.ai.reasoning}` : '';
+    return make('assertion', vis.ai?.verdict === 'change' ? 'high' : 'medium', `Screen looks different${at}`, [firstLine, ai, ...extrasOf(evidence)].filter(Boolean),
+      'Compare the baseline, this run and the difference: approve it as the new baseline if the change is intended, otherwise report a bug.', 'qa', `visual:${norm(name(failed))}`);
+  }
+
   // 6. The test's own failure, read from the error.
   const notFound = http.find((e) => e.status === 404 && (e.resourceType === 'xhr' || e.resourceType === 'fetch' || e.resourceType === 'document'));
   const extras = describe(evidence).slice(0, 3);
@@ -183,6 +195,8 @@ function errorKind(error: string): 'locator' | 'assertion' | 'timeout' | 'other'
   if (/Timeout \d+ms exceeded|timed out/i.test(error)) return 'timeout';
   return 'other';
 }
+
+const extrasOf = (ev: StepEvidence[]) => describe(ev).slice(0, 3);
 
 function describe(ev: StepEvidence[]): string[] {
   return ev.slice(0, 4).map((e) => e.message);

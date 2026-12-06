@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { BROWSER_NAMES, describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -9,6 +9,7 @@ import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import { clusterFailures, triageExecution } from '../triage/classify.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
+import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
 export interface RunOptions {
   /** Folder for screenshots and other per-run artifacts. */
@@ -31,6 +32,8 @@ export interface RunOptions {
   /** Write fixes that pass the auto-heal gate back to single-test JSON files. */
   updateTests?: boolean;
   failOnFlaky?: boolean;
+  /** Baselines for visual snapshot steps. */
+  snapshots?: { store: SnapshotStore; missing: 'save' | 'fail'; update?: boolean };
   /** Run every test in each of these engines (default ["chromium"]). */
   browsers?: BrowserName[];
   ci?: CiMetadata;
@@ -105,7 +108,11 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       variables: o.variables,
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
-    }, { artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai });
+    }, {
+      artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai,
+      // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
+      snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
+    });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
     clearTimeout(timer);
@@ -239,6 +246,25 @@ export function detectCi(env: NodeJS.ProcessEnv = process.env): CiMetadata {
   }
   if (env.CI) return { provider: 'ci', commit: env.GIT_COMMIT ?? env.COMMIT_SHA, branch: env.BRANCH_NAME };
   return { provider: 'local' };
+}
+
+/**
+ * Copies the approved baselines of the given tests into `<outDir>/__snapshots__`,
+ * the folder `healwright run` reads next to exported tests.
+ */
+export async function exportBaselines(tests: LoadedTest[], from: SnapshotStore, outDir: string, tenant: string): Promise<number> {
+  const to = new FileSnapshotStore(path.join(outDir, '__snapshots__'), { tenantDirs: false });
+  let n = 0;
+  for (const { test } of tests) {
+    for (const a of test.actions) {
+      if (a.type !== 'snapshot') continue;
+      for (const browser of BROWSER_NAMES) {
+        const png = await from.get({ tenant, testId: test.id, actionId: a.id, browser });
+        if (png) { await to.put({ tenant, testId: test.id, actionId: a.id, browser }, png, { by: 'export' }); n++; }
+      }
+    }
+  }
+  return n;
 }
 
 /** Writes JSON for each test of a source to a folder: what teams commit next to their code. */

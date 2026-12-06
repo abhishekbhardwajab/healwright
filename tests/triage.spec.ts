@@ -67,6 +67,12 @@ test('rules: each typical failure gets the right category, owner and next step',
     .toMatchObject({ category: 'environment', headline: 'Secret TEST_PASSWORD is not set at step 1 (Open shop)', owner: 'devops' });
   expect(t(ex([{ status: 'failed', error: 'Something odd' }])).category).toBe('unknown');
 
+  // Visual snapshots: a changed screen is a behaviour change to review; no baseline is test upkeep.
+  const look = t(ex([{}, {}, { status: 'failed', error: 'Visual change: 4.0% of pixels differ (limit 0.10%).', visual: { status: 'changed', browser: 'chromium', diffRatio: 0.04, maxDiffRatio: 0.001, ai: { verdict: 'change', confidence: 0.9, reasoning: 'The total moved', changes: [], model: 'm' } } }]));
+  expect(look).toMatchObject({ category: 'assertion', confidence: 'high', headline: 'Screen looks different at step 3 (Check confirmation)' });
+  expect(look.reasons.join(' ')).toContain('real change');
+  expect(t(ex([{ status: 'failed', error: 'No baseline', visual: { status: 'missing', browser: 'firefox', maxDiffRatio: 0.001 } }])).category).toBe('test-maintenance');
+
   // Flaky: classified as flaky, explained by the first failure.
   const first = ex([{ status: 'failed', error: 'page.waitForURL: Timeout 5000ms exceeded.' }]);
   const flaky = triageExecution({ execution: ex([{}], { status: 'passed' }), outcome: 'flaky', earlier: [first], stepNames: names })!;

@@ -1,4 +1,5 @@
 import type { Alert, AlertTest, DeliveryResult } from './types.js';
+import type { StepVisualRecord } from '../insights/types.js';
 import type { HttpResponse } from './http.js';
 
 /** How many tests one message lists before "and N more". */
@@ -25,7 +26,17 @@ export function testLine(t0: AlertTest, kind: Alert['kind']): string {
     return `${t.testName}: failed${step}${why}`;
   }
   if (kind === 'test.recovered') return `${t.testName}: passing again`;
+  if (t.failedStep?.visual?.status === 'changed') return `${t.testName}: failed${step} · ${visualText(t.failedStep.visual)}`;
   return `${t.testName}: failed${step}${t.error ? ` · ${clip(t.error, 160)}` : ''}${t.cause ? ` · why: ${clip(t.cause, 140)}` : ''}`;
+}
+
+const pctText = (r: number) => `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`;
+
+/** "visual change, 2.3% of pixels (AI: real change, 92%)". */
+export function visualText(v: StepVisualRecord): string {
+  const size = v.sizeChanged ? 'visual change, the size changed' : `visual change, ${v.diffRatio !== undefined ? pctText(v.diffRatio) : '?'} of pixels`;
+  const ai = v.ai ? ` (AI: ${v.ai.verdict === 'noise' ? 'probably noise' : 'real change'}, ${Math.round(v.ai.confidence * 100)}%)` : '';
+  return `${size}${ai}${v.passedAsNoise ? ', passed as noise' : ''}${v.browser && v.browser !== 'chromium' ? ` in ${v.browser}` : ''}`;
 }
 
 /** Where the run happened, in one line: "CI · github-actions · main @ abc1234". */
@@ -42,6 +53,12 @@ export function bodyLines(a: Alert): string[] {
   if (a.kind === 'ci.summary' && a.totals) {
     const t = a.totals;
     return [`${t.total} tests: ${t.passed} passed, ${t.failed} failed, ${t.flaky} flaky${t.healedSteps ? `, ${plural(t.healedSteps, 'step')} self-healed` : ''}`];
+  }
+  if (a.kind === 'visual.changed') {
+    const vs = a.visuals ?? [];
+    const lines = vs.slice(0, MAX_LISTED).map((v) => `${v.testName} › ${v.stepName}: ${visualText(v.visual)}`);
+    if (vs.length > MAX_LISTED) lines.push(`and ${vs.length - MAX_LISTED} more`);
+    return lines;
   }
   if (a.kind === 'heal.review' || a.kind === 'heal.applied') {
     const lines = a.heals.slice(0, MAX_LISTED).map((h) => {
