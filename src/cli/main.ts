@@ -10,6 +10,8 @@ import { detectCi, exitCodeFor, exportTests, runSuite, vaultFor } from '../ci/ru
 import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import type { RunReport } from '../ci/types.js';
+import type { BrowserName } from '../model/actions.js';
+import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -35,6 +37,10 @@ Selecting tests:
   --list                   Print the selected tests and exit
 
 Running:
+  --browser <list>         Engines to run every test in: chromium (default), firefox, webkit, or "all".
+                           Comma-separated or repeated, e.g. --browser chromium,firefox. Each needs its
+                           Playwright build: npx playwright install --with-deps firefox webkit
+                           (default: HEALWRIGHT_BROWSERS)
   --base-url <url>         Run against another environment: replaces the origin tests were recorded on
                            (default: HEALWRIGHT_BASE_URL)
   --workers <n>            Tests in parallel (default 1)
@@ -127,6 +133,7 @@ async function run(args: string[], io: Io): Promise<number> {
       ...common,
       list: { type: 'boolean' },
       'base-url': { type: 'string' },
+      browser: { type: 'string', multiple: true },
       workers: { type: 'string' },
       retries: { type: 'string' },
       'test-timeout': { type: 'string' },
@@ -156,6 +163,10 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   const baseUrl = values['base-url'] ?? env.HEALWRIGHT_BASE_URL ?? undefined;
   if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
+  let browsers: BrowserName[];
+  try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
+  const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
+  if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
@@ -187,10 +198,10 @@ async function run(args: string[], io: Io): Promise<number> {
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
-  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
+  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
+    artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),

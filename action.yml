@@ -14,6 +14,10 @@ inputs:
     description: Run against this environment; replaces the origin the tests were recorded on (for example http://localhost:3000).
     required: false
     default: ''
+  browsers:
+    description: Engines to run every test in, comma separated - chromium, firefox, webkit, or all. Each is installed by the action.
+    required: false
+    default: chromium
   workers:
     description: Tests to run in parallel.
     required: false
@@ -117,12 +121,25 @@ runs:
       with:
         node-version: ${{ inputs.node-version }}
 
-    - name: Install healwright and Chromium
+    - name: Install healwright and browsers
       shell: bash
       working-directory: ${{ github.action_path }}
+      env:
+        HW_BROWSERS: ${{ inputs.browsers }}
       run: |
         npm ci --omit=dev --no-audit --no-fund
-        npx playwright install --with-deps chromium
+        list=$(echo "${HW_BROWSERS:-chromium}" | tr ',' ' ' | tr 'A-Z' 'a-z')
+        engines=()
+        for b in $list; do
+          case "$b" in
+            all) engines+=(chromium firefox webkit) ;;
+            chromium|chrome) engines+=(chromium) ;;
+            firefox) engines+=(firefox) ;;
+            webkit|safari) engines+=(webkit) ;;
+            *) echo "::error::Unknown browser \"$b\" (use chromium, firefox, webkit or all)"; exit 1 ;;
+          esac
+        done
+        npx playwright install --with-deps "${engines[@]}"
 
     - name: Run healwright tests
       id: run
@@ -133,6 +150,7 @@ runs:
         HW_TESTS: ${{ inputs.tests }}
         HW_BASE_URL: ${{ inputs.base-url }}
         HW_WORKERS: ${{ inputs.workers }}
+        HW_BROWSERS: ${{ inputs.browsers }}
         HW_RETRIES: ${{ inputs.retries }}
         HW_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
         HW_AI_HEALING: ${{ inputs.ai-healing }}
@@ -160,6 +178,7 @@ runs:
           args+=("${paths[@]}")
         fi
         [ -n "$HW_BASE_URL" ] && args+=(--base-url "$HW_BASE_URL")
+        [ -n "$HW_BROWSERS" ] && args+=(--browser "$HW_BROWSERS")
         if [ -n "$HW_UPLOAD_URL" ]; then
           args+=(--upload "$HW_UPLOAD_URL")
           [ -n "$HW_WORKSPACE" ] && args+=(--workspace "$HW_WORKSPACE")
