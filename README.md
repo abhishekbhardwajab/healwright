@@ -11,6 +11,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | | Feature | In one line | Docs |
 |---|---|---|---|
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
+| 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
 | 📸 | [Visual snapshots](#visual-snapshots) | Screenshot checks against approved baselines, side-by-side diff review, AI tells real changes from noise | [VISUAL.md](docs/VISUAL.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
@@ -56,8 +57,13 @@ Add a **📸 Snapshot** step to check how a page or element looks. Each run comp
 
 ![Reviewing a visual change](docs/screenshots/visual-review.png)
 
-### Cross-browser replay
+### API steps
 
+Mix API calls into a recorded test with **+ API request**: method, URL, headers and body (with `${variables}` and `${secret.NAME}` for tokens), then checks on the status, JSON paths, headers, body or response time. The call shares the page's cookies, so it runs as the signed-in user, and **Save values** passes an id from the response to later steps. Results show each check and the response; exported code uses Playwright's `page.request`. See **[docs/API_STEPS.md](docs/API_STEPS.md)**.
+
+![An API step in the results](docs/screenshots/api-step.png)
+
+### Cross-browser replay
 Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
 
 ### AI self-healing and prompt editing
@@ -135,6 +141,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 |---|---|
 | [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
+| [docs/API_STEPS.md](docs/API_STEPS.md) | API request steps: checks, cookies, secrets, saved values, generated code |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
@@ -349,7 +356,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 158 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 168 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -362,6 +369,8 @@ npm test          # 158 tests: 20 recording/replay scenarios, generated specs ru
                   # origin allow-list, roles, upload sanitizing, the recording state machine),
                   # 10 alert tests (SSRF guard, escaping, roles, sealed secrets, Slack/Teams/Jira/webhook
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
+                  # 7 API step tests (paths and checks, cookie session, saved values, secret masking,
+                  # generated code run by Playwright Test, CLI report, UI),
                   # 10 visual snapshot tests (pixel diff, baseline store, masks, AI noise check, approval API,
                   # codegen, CLI baselines, alerts, review UI),
                   # 8 cross-browser tests (engine choice in the engine, API, CLI and UI; per-browser history,
