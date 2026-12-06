@@ -26,7 +26,7 @@ export interface NetPolicy {
 export interface HttpResponse {
   status: number;
   headers: http.IncomingHttpHeaders;
-  /** Up to 64 KB of the body. */
+  /** Up to 64 KB of the body (or HttpRequest.maxBytes). */
   text: string;
 }
 
@@ -34,6 +34,8 @@ export interface HttpRequest {
   method?: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
   body?: string;
+  /** Read up to this many bytes of the reply (default 64 KB). */
+  maxBytes?: number;
 }
 
 export class NetworkError extends Error {}
@@ -92,8 +94,9 @@ export function createHttpClient(policy: NetPolicy = {}): HttpClient {
     }, (res) => {
       const chunks: Buffer[] = [];
       let size = 0;
-      res.on('data', (c: Buffer) => { if (size < MAX_BODY) { chunks.push(c); size += c.length; } });
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, text: Buffer.concat(chunks).toString('utf8').slice(0, MAX_BODY) }));
+      const limit = req.maxBytes ?? MAX_BODY;
+      res.on('data', (c: Buffer) => { if (size < limit) { chunks.push(c); size += c.length; } });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, text: Buffer.concat(chunks).subarray(0, limit).toString('utf8') }));
       res.on('error', (e) => reject(new NetworkError(`Reading the reply from ${u.host} failed: ${e.message}`)));
     });
     r.on('timeout', () => r.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));

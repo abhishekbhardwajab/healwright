@@ -18,7 +18,8 @@ import { generatePlaywrightTest } from '../src/codegen/playwright.js';
 import { startServer } from '../src/server/index.js';
 import { isPrivateAddress } from '../src/net/address.js';
 import { assertNavigable } from '../src/net/navigation.js';
-import { blockedReason, browserNetworkFromEnv, guardContext } from '../src/net/browserGuard.js';
+import { assertRequestAllowed, blockedReason, browserNetworkFromEnv, guardContext } from '../src/net/browserGuard.js';
+import { SecretVault } from '../src/recorder/secrets.js';
 import { ReplayEngine } from '../src/replay/ReplayEngine.js';
 import { TMP, toTest } from './helpers.js';
 import type { Action, TestCase } from '../src/model/actions.js';
@@ -178,6 +179,22 @@ test.describe('S3 browser network guard', () => {
     const e = await new ReplayEngine(t, { screenshots: 'off' }, { artifactsDir: dir('replay') }).run();
     expect(e.status).toBe('failed');
     expect(e.steps[0].error).toMatch(/metadata/);
+  });
+
+  test('API steps follow the same policy: metadata always refused, private hosts refused in public mode', async () => {
+    await expect(assertRequestAllowed('http://169.254.169.254/latest/meta-data/', { mode: 'default' })).rejects.toThrow(/metadata/);
+    await expect(assertRequestAllowed('http://127.0.0.1:1/', { mode: 'default' })).resolves.toBeUndefined();
+    await expect(assertRequestAllowed('http://10.0.0.5/api', { mode: 'public' })).rejects.toThrow(/private/);
+    await expect(assertRequestAllowed('http://localhost:3000/api', { mode: 'public' })).rejects.toThrow(/this server/);
+    await expect(assertRequestAllowed('http://10.0.0.5/api', { mode: 'public', allowedHosts: ['10.0.0.5'] })).resolves.toBeUndefined();
+    const server = await startServer({ port: 0, dataDir: dir('api-guard'), ai: null });
+    try {
+      const api = { id: 'a', type: 'api', request: { method: 'GET', url: `http://127.0.0.1:${server.port}/api/status` }, asserts: [], pageAlias: 'page', timestamp: 0, metadata: { url: '' } } as unknown as Action;
+      const t = toTest('api-guard', [api]);
+      const e = await new ReplayEngine(t, { screenshots: 'off' }, { artifactsDir: dir('api-guard-run'), vault: new SecretVault(), network: { mode: 'public' } }).run();
+      expect(e.status).toBe('failed');
+      expect(e.steps[0].error).toMatch(/Request blocked/);
+    } finally { await server.close(); }
   });
 });
 

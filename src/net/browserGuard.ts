@@ -97,3 +97,20 @@ export async function guardContext(context: BrowserContext, policy: BrowserNetwo
     return blocked ? route.abort('blockedbyclient') : route.continue();
   });
 }
+
+/**
+ * Server-side HTTP calls made for a test (API steps). They do not go through
+ * the browser, so guardContext never sees them: check the literal URL, and in
+ * "public" mode also where its host name resolves.
+ */
+export async function assertRequestAllowed(raw: string, policy: BrowserNetworkPolicy): Promise<void> {
+  const why = blockedReason(raw, policy);
+  if (why) throw new Error(`Request blocked: ${why}.${policy.mode === 'public' ? ' An administrator can allow a host with BROWSER_ALLOWED_HOSTS.' : ''}`);
+  if (policy.mode !== 'public') return;
+  const u = new URL(raw);
+  const host = bare(u.hostname);
+  if (allowed(u, policy) || isIP(host)) return;
+  let priv = false;
+  try { priv = (await lookup(host, { all: true })).some((a) => isPrivateAddress(a.address)); } catch { /* unresolvable: the request fails on its own */ }
+  if (priv) throw new Error(`Request blocked: ${host} resolves to a private address. An administrator can allow a host with BROWSER_ALLOWED_HOSTS.`);
+}

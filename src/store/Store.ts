@@ -5,13 +5,14 @@ import { isSealed, seal, unseal, type KeyProvider } from './crypto.js';
 import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invite, Membership, User, Workspace } from '../team/types.js';
 import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
 import type { AlertState, Delivery, Integration } from '../integrations/types.js';
+import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, PlannerStore {}
 
 export interface TestStore {
   listTests(projectId?: string): TestCase[];
@@ -111,6 +112,27 @@ export interface IntegrationStore {
   listDeliveries(integrationId: string, limit?: number): Delivery[];
 }
 
+/**
+ * QA planner: source documents, custom domain knowledge packs and test plans,
+ * each owned by one workspace. A database adapter keeps document text in
+ * object storage and the rest in tables keyed by (tenant, workspace).
+ */
+export interface PlannerStore {
+  listDocs(workspaceId: string): SourceDoc[];
+  getDoc(id: string): SourceDoc | undefined;
+  saveDoc(d: SourceDoc): SourceDoc;
+  deleteDoc(id: string): boolean;
+  listDomainPacks(workspaceId: string): DomainPack[];
+  getDomainPack(id: string): DomainPack | undefined;
+  saveDomainPack(p: DomainPack): DomainPack;
+  deleteDomainPack(id: string): boolean;
+  /** Newest first. */
+  listPlans(workspaceId: string): TestPlan[];
+  getPlan(id: string): TestPlan | undefined;
+  savePlan(p: TestPlan): TestPlan;
+  deletePlan(id: string): boolean;
+}
+
 interface Db {
   tests: Record<string, TestCase>;
   executions: Record<string, Execution>;
@@ -129,9 +151,12 @@ interface Db {
   /** key: `${integrationId}|${stateKey}` */
   alertState: Record<string, AlertState>;
   deliveries: Delivery[];
+  planDocs: Record<string, SourceDoc>;
+  domainPacks: Record<string, DomainPack>;
+  plans: Record<string, TestPlan>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [] });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], planDocs: {}, domainPacks: {}, plans: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -261,6 +286,9 @@ export class JsonFileStore implements Store {
     for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) delete this.db.comments[k];
     this.deleteRuns(id);
     for (const i of this.listIntegrations(id)) this.deleteIntegration(i.id);
+    for (const d of this.listDocs(id)) delete this.db.planDocs[d.id];
+    for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
+    for (const p of this.listPlans(id)) delete this.db.plans[p.id];
     this.flush();
     return had;
   }
@@ -387,4 +415,18 @@ export class JsonFileStore implements Store {
   listDeliveries(integrationId: string, limit = MAX_DELIVERIES_PER_INTEGRATION) {
     return this.db.deliveries.filter((d) => d.integrationId === integrationId).reverse().slice(0, limit);
   }
+
+  // --- QA planner ----------------------------------------------------------------------
+  listDocs(workspaceId: string) { return Object.values(this.db.planDocs).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getDoc(id: string) { return this.db.planDocs[id]; }
+  saveDoc(d: SourceDoc) { d.updatedAt = Date.now(); this.db.planDocs[d.id] = d; this.flush(); return d; }
+  deleteDoc(id: string) { const had = !!this.db.planDocs[id]; delete this.db.planDocs[id]; this.flush(); return had; }
+  listDomainPacks(workspaceId: string) { return Object.values(this.db.domainPacks).filter((p) => p.workspaceId === workspaceId).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)); }
+  getDomainPack(id: string) { return this.db.domainPacks[id]; }
+  saveDomainPack(p: DomainPack) { this.db.domainPacks[p.id] = p; this.flush(); return p; }
+  deleteDomainPack(id: string) { const had = !!this.db.domainPacks[id]; delete this.db.domainPacks[id]; this.flush(); return had; }
+  listPlans(workspaceId: string) { return Object.values(this.db.plans).filter((p) => p.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getPlan(id: string) { return this.db.plans[id]; }
+  savePlan(p: TestPlan) { p.updatedAt = Date.now(); this.db.plans[p.id] = p; this.flush(); return p; }
+  deletePlan(id: string) { const had = !!this.db.plans[id]; delete this.db.plans[id]; this.flush(); return had; }
 }
