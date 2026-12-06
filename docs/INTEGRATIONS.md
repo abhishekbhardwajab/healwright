@@ -28,6 +28,7 @@ Each integration picks its events:
 | AI fixes to review (`heal.review`) | A run produced AI or fallback locator fixes that are waiting for review. |
 | AI fixes applied automatically (`heal.applied`) | Fixes were saved without review (studio *auto* mode, or CI `--update-tests`). |
 | CI run summary (`ci.summary`) | One message per uploaded `results.json`, with totals. |
+| Visual changes (`visual.changed`) | Visual snapshot steps whose screenshot no longer matches the approved baseline, with the share of pixels and the AI verdict (Slack, Teams, webhooks). |
 
 Runs in Firefox or WebKit are named with their browser (`Checkout [WebKit]: failed at step 3`), and failure,
 recovery and cool-down state is kept per test and browser, so a Chromium pass never "recovers" a WebKit failure
