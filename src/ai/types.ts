@@ -145,6 +145,30 @@ export const PlanResponseSchema = z.object({
   questions: z.array(z.string()),
 });
 export type PlanResponse = z.infer<typeof PlanResponseSchema>;
+// Visual review: is a screenshot difference a real change or noise?
+// ---------------------------------------------------------------------------
+
+export interface VisualReviewRequest {
+  /** Plain-English step, e.g. 'Visual snapshot of the page'. */
+  step: string;
+  url: string;
+  diffRatio: number;
+  maxDiffRatio: number;
+  sizeChanged: boolean;
+  regions: Array<{ x: number; y: number; width: number; height: number }>;
+  /** PNG images, base64. */
+  images: { baseline: string; actual: string; diff: string };
+}
+
+export const VisualReviewResponseSchema = z.object({
+  /** noise: rendering jitter, anti-aliasing, a moving carousel, a timestamp, a shifted pixel. change: something a user would notice or a tester would want to know about. */
+  verdict: z.enum(['noise', 'change']),
+  confidence: z.number(),
+  reasoning: z.string(),
+  /** Short list of what changed, e.g. "Checkout button is now green". Empty for noise. */
+  changes: z.array(z.string()),
+});
+export type VisualReviewResponse = z.infer<typeof VisualReviewResponseSchema>;
 
 export interface AiModel {
   readonly name: string;
@@ -152,6 +176,8 @@ export interface AiModel {
   edit(req: EditRequest): Promise<EditResponse>;
   /** Writes a test plan. Optional so other model adapters can leave it out (the rule-based planner is used instead). */
   plan?(req: PlanRequest): Promise<PlanResponse>;
+  /** Optional: models without vision leave it out and visual changes are reported without an opinion. */
+  reviewVisual?(req: VisualReviewRequest): Promise<VisualReviewResponse>;
 }
 
 export class AiUnavailableError extends Error {}

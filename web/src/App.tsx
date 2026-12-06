@@ -186,8 +186,12 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   });
   const setRecMode = (m: string) => guard(async () => { if (sessionId) await api.mode(sessionId, m); })();
 
-  const addAssertion = async (assertion: Assertion, target?: ElementTarget, insertAt?: number, pageAlias = activeTab) => {
-    const a = { id: newStepId(), type: 'assert', assertion, target, timestamp: Date.now(), pageAlias, metadata: { url } } as Action;
+  const addAssertion = (assertion: Assertion, target?: ElementTarget, insertAt?: number, pageAlias = activeTab) =>
+    addStep({ id: newStepId(), type: 'assert', assertion, target, timestamp: Date.now(), pageAlias, metadata: { url } } as Action, insertAt);
+  /** Visual snapshot of the page (no target) or of a picked element. */
+  const addSnapshot = (target?: ElementTarget, insertAt?: number, pageAlias = activeTab) =>
+    addStep({ id: newStepId(), type: 'snapshot', target, timestamp: Date.now(), pageAlias, metadata: { url } } as Action, insertAt);
+  const addStep = async (a: Action, insertAt?: number) => {
     if (sessionId) {
       if (insertAt !== undefined) { const n = [...draft.actions]; n.splice(insertAt, 0, a); updateActions(n); }
       else await api.addSessionAction(sessionId, a);
@@ -370,6 +374,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             {!recording && <Btn data-testid="record" variant="danger" disabled={!canEdit} onClick={startRecording}>● Record</Btn>}
             {recording && mode === 'record' && <Btn onClick={() => setRecMode('paused')}>❚❚ Pause</Btn>}
             {recording && mode === 'paused' && <Btn onClick={() => setRecMode('record')}>● Resume</Btn>}
+            {recording && <Btn data-testid="snapshot-page" title="Compare the page with an approved screenshot when the test runs" onClick={() => guard(() => addSnapshot())()}>📸 Snapshot</Btn>}
             {recording && <Btn data-testid="assert-mode" onClick={() => setRecMode(mode === 'assert' ? 'record' : 'assert')}>{mode === 'assert' ? 'Cancel pick' : '✔ Add assertion'}</Btn>}
             {recording && <Btn data-testid="stop" variant="primary" onClick={stopRecording}>■ Stop</Btn>}
           </div>
@@ -417,6 +422,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2 items-center">
                   <MenuButton label="+ Add step ▾" testid="add-step">{(close) => <>
                     <MenuItem onClick={() => { close(); setPageAssert(true); }}>Check the URL or page title</MenuItem>
+                    <MenuItem testid="add-snapshot" onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'snapshot', timestamp: Date.now(), pageAlias: activeTab, metadata: { url: draft.actions.at(-1)?.metadata.url ?? url } } as Action]); }}>Compare with an approved screenshot</MenuItem>
                     <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action]); }}>Wait for the network to go quiet</MenuItem>
                     <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }}>Open the address in the URL bar</MenuItem>
                   </>}</MenuButton>
@@ -427,7 +433,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
-            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} />}
+            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals}
+              onApproveSnapshot={canEdit && exec ? (i) => guard(async () => { await api.approveSnapshot(exec.id, i); })() : undefined} />}
             {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
             {panel === 'activity' && <ActivityPanel events={activity} scope={activityScope} onScope={setActivityScope} hasTest={!!draft.id} />}
             {panel === 'ai' && <AiPanel enabled={aiStatus.enabled} model={aiStatus.model} busy={aiBusy} proposal={proposal} onAsk={askAi} onAccept={acceptAi} onReject={rejectAi} />}
@@ -445,7 +452,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
       {editing !== null && draft.actions[editing] && (
         <StepEditor action={draft.actions[editing]} onClose={() => setEditing(null)} onSave={(a) => { updateActions(draft.actions.map((x, i) => (i === editing ? a : x))); setEditing(null); }} />
       )}
-      {pick && <PickAssertion pick={pick} onClose={() => { setPick(null); if (sessionId) void api.mode(sessionId, 'record'); }} onAdd={(as) => { void addAssertion(as, pick.target, pick.insertAt, pick.pageAlias); setPick(null); }} />}
+      {pick && <PickAssertion pick={pick} onClose={() => { setPick(null); if (sessionId) void api.mode(sessionId, 'record'); }} onAdd={(as) => { void addAssertion(as, pick.target, pick.insertAt, pick.pageAlias); setPick(null); }}
+        onSnapshot={() => { void addSnapshot(pick.target, pick.insertAt, pick.pageAlias); setPick(null); }} />}
       {confirmDelete && draft.id && (
         <Modal title={`Delete "${draft.name}"?`} onClose={() => setConfirmDelete(false)}>
           <p className="text-sm text-slate-600">The test and its comments are removed for everyone in this workspace. Run history stays on the dashboard.</p>
@@ -517,14 +525,18 @@ function SelectOptions({ sel, onPick }: { sel: { options: { value: string; label
   );
 }
 
-function PickAssertion({ pick, onAdd, onClose }: { pick: { target: ElementTarget; snapshot: any }; onAdd: (a: Assertion) => void; onClose: () => void }) {
+function PickAssertion({ pick, onAdd, onClose, onSnapshot }: { pick: { target: ElementTarget; snapshot: any }; onAdd: (a: Assertion) => void; onClose: () => void; onSnapshot: () => void }) {
   const s = pick.snapshot ?? {};
   const initial: Assertion = s.value !== undefined && s.value !== '' ? { kind: 'value', expected: s.value } : s.text ? { kind: 'containsText', expected: s.text.slice(0, 80) } : { kind: 'visible' };
   const [as, setAs] = useState<Assertion>(initial);
   return (
     <Modal title={`Add assertion on ${pick.target.role ?? pick.target.tagName.toLowerCase()} "${pick.target.accessibleName ?? pick.target.text ?? ''}"`} onClose={onClose}>
       <AssertionFields value={as} hasTarget onChange={setAs} />
-      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn data-testid="assert-add" variant="primary" onClick={() => onAdd(as)}>Add assertion</Btn></div>
+      <div className="flex justify-end gap-2">
+        <Btn data-testid="snapshot-element" title="Compare this element with an approved screenshot instead" onClick={onSnapshot}>📸 Visual snapshot instead</Btn>
+        <div className="flex-1" />
+        <Btn onClick={onClose}>Cancel</Btn><Btn data-testid="assert-add" variant="primary" onClick={() => onAdd(as)}>Add assertion</Btn>
+      </div>
     </Modal>
   );
 }
