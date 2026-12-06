@@ -40,13 +40,16 @@ interface Classified {
 }
 
 const testOf = (r: RunRecord): AlertTest => ({
-  testId: r.testId, testName: r.testName, outcome: r.outcome, runId: r.id, source: r.source, attempts: r.attempts, durationMs: r.durationMs,
+  testId: r.testId, testName: r.testName, outcome: r.outcome, ...(r.browser && r.browser !== 'chromium' ? { browser: r.browser } : {}), runId: r.id, source: r.source, attempts: r.attempts, durationMs: r.durationMs,
   error: r.error,
   failedStep: r.failedStep !== undefined ? (() => {
     const s = r.steps.find((x) => x.index === r.failedStep);
     return { index: r.failedStep, name: s?.name ?? `Step ${r.failedStep + 1}`, ...(s?.visual ? { visual: s.visual } : {}) };
   })() : undefined,
 });
+
+/** Alert state key for a test: per browser, so a Firefox failure is not "recovered" by a Chromium pass. */
+export const alertKey = (t: Pick<AlertTest, 'testId' | 'browser'>) => (t.browser && t.browser !== 'chromium' ? `${t.testId}@${t.browser}` : t.testId);
 
 /** "release/*" style patterns; `*` matches any run of characters. */
 export function branchMatches(patterns: string[] | undefined, branch: string | undefined) {
@@ -82,7 +85,8 @@ export class AlertService {
         // A failure of a test that has been flip-flopping is flaky, not a real failure.
         const recent = this.o.store.listRuns({ workspaceId, testId: r.testId, since: now - FLAKY_LOOKBACK_DAYS * DAY, limit: 200 });
         if (!recent.some((x) => x.id === r.id)) recent.push(r);
-        const f = flakyRanking(recent)[0];
+        // Judged per browser: failing in WebKit while passing in Chromium is a browser bug, not flakiness.
+        const f = flakyRanking(recent.filter((x) => (x.browser ?? 'chromium') === (r.browser ?? 'chromium')))[0];
         if (f && f.score >= FLAKY_SCORE_THRESHOLD) c.flaky.push({ ...t, flaky: { score: f.score, retryPasses: f.retryPasses, flips: f.flips, recentRuns: f.runs } });
         else c.failed.push(t);
       }
@@ -154,26 +158,26 @@ export class AlertService {
     const wants = (k: AlertKind) => i.events.includes(k);
 
     if (wants('test.failed')) {
-      const tests = c.failed.filter((t) => cool('test.failed', t.testId));
+      const tests = c.failed.filter((t) => cool('test.failed', alertKey(t)));
       if (tests.length) {
         const title = tests.length === 1 ? `"${tests[0].testName}" failed in ${ws}` : `${plural(tests.length, 'test')} failed in ${ws}`;
         const d = await this.deliver(i, this.alert(i, 'test.failed', ctx, { tests, heals: [], title }));
-        if (d.ok) { markCool('test.failed', tests.map((t) => t.testId)); for (const t of tests) st.setAlertState(i.id, `failing:${t.testId}`, { at: now }); }
+        if (d.ok) { markCool('test.failed', tests.map((t) => alertKey(t))); for (const t of tests) st.setAlertState(i.id, `failing:${alertKey(t)}`, { at: now }); }
       }
     }
     if (wants('test.flaky')) {
-      const tests = c.flaky.filter((t) => cool('test.flaky', t.testId));
+      const tests = c.flaky.filter((t) => cool('test.flaky', alertKey(t)));
       if (tests.length) {
         const title = tests.length === 1 ? `"${tests[0].testName}" is flaky in ${ws}` : `${plural(tests.length, 'flaky test')} in ${ws}`;
         const d = await this.deliver(i, this.alert(i, 'test.flaky', ctx, { tests, heals: [], title }));
         if (d.ok) {
-          markCool('test.flaky', tests.map((t) => t.testId));
-          for (const t of tests) if (t.outcome === 'failed') st.setAlertState(i.id, `failing:${t.testId}`, { at: now });
+          markCool('test.flaky', tests.map((t) => alertKey(t)));
+          for (const t of tests) if (t.outcome === 'failed') st.setAlertState(i.id, `failing:${alertKey(t)}`, { at: now });
         }
       }
     }
     // A test we told someone was failing now passes.
-    const recovered = c.passed.filter((t) => st.getAlertState(i.id, `failing:${t.testId}`));
+    const recovered = c.passed.filter((t) => st.getAlertState(i.id, `failing:${alertKey(t)}`));
     if (recovered.length) {
       if (wants('test.recovered')) {
         const title = recovered.length === 1 ? `"${recovered[0].testName}" is passing again in ${ws}` : `${plural(recovered.length, 'test')} passing again in ${ws}`;
@@ -181,9 +185,9 @@ export class AlertService {
         if (!d.ok) return;
       }
       for (const t of recovered) {
-        st.setAlertState(i.id, `failing:${t.testId}`, undefined);
+        st.setAlertState(i.id, `failing:${alertKey(t)}`, undefined);
         // The failure cool-down ends too, so the next break is reported at once.
-        st.setAlertState(i.id, `cd:test.failed:${t.testId}`, undefined);
+        st.setAlertState(i.id, `cd:test.failed:${alertKey(t)}`, undefined);
       }
     }
     for (const [kind, heals] of [['heal.review', c.review], ['heal.applied', c.applied]] as const) {

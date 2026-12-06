@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
-import { api, connectWs, teamApi, type ActivityEvent, type Comment, type EditProposal, type Me } from './api';
+import { api, connectWs, teamApi, type ActivityEvent, type BrowserInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
@@ -56,6 +56,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [mode, setMode] = useState('off');
   // Live browser mode: record in a real, visible browser window instead of the streamed view.
   const [liveAvailable, setLiveAvailable] = useState(false);
+  const [browsers, setBrowsers] = useState<BrowserInfo[]>([]);
   const [liveWanted, setLiveWanted] = useState(() => localStorage.getItem('liveBrowser') === '1');
   const [sessionLive, setSessionLive] = useState(false);
   const [windowClosed, setWindowClosed] = useState(false);
@@ -127,7 +128,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
   useEffect(() => {
@@ -197,7 +198,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const run = (extra: ExecutionOptions = {}) => guard(async () => {
     const id = await saveDraft();
     const live = sessionId && (extra.onlyStep !== undefined) ? sessionId : undefined;
-    const { executionId } = await api.run(id, { ...runOpts, ...extra }, live);
+    // A single step replays inside the recording session, which is always Chromium.
+    const { executionId } = await api.run(id, { ...runOpts, ...extra, ...(live ? { browser: undefined } : {}) }, live);
     setCurrentExec(executionId);
     if (extra.onlyStep === undefined) setPanel('results');
   })();
@@ -370,7 +372,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   <Btn onClick={() => updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action])}>+ Navigate</Btn>
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
-                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} />
+                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} browsers={browsers} />
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
@@ -477,11 +479,18 @@ function VariablesEditor({ value, onChange }: { value: Record<string, string>; o
   );
 }
 
-function RunOptions({ value, onChange, liveAvailable }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean }) {
+function RunOptions({ value, onChange, liveAvailable, browsers }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; browsers: BrowserInfo[] }) {
   return (
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
       <div className="grid grid-cols-2 gap-2 mt-2">
+        <Field label="Browser">
+          <select data-testid="run-browser" className="inp" value={value.browser ?? 'chromium'} onChange={(e) => onChange({ ...value, browser: e.target.value === 'chromium' ? undefined : e.target.value as ExecutionOptions['browser'] })}>
+            {(browsers.length ? browsers : [{ name: 'chromium', label: 'Chromium', installed: true }]).map((b) => (
+              <option key={b.name} value={b.name} disabled={!b.installed}>{b.label}{b.installed ? '' : ' (not installed)'}</option>
+            ))}
+          </select>
+        </Field>
         <Field label="Step timeout (ms)"><input className="inp" type="number" value={value.stepTimeoutMs} onChange={(e) => onChange({ ...value, stepTimeoutMs: Number(e.target.value) })} /></Field>
         <Field label="Retries per step"><input className="inp" type="number" min={0} max={5} value={value.stepRetries} onChange={(e) => onChange({ ...value, stepRetries: Number(e.target.value) })} /></Field>
         <Field label="Screenshots"><select className="inp" value={value.screenshots} onChange={(e) => onChange({ ...value, screenshots: e.target.value as ExecutionOptions['screenshots'] })}><option>every-step</option><option>on-failure</option><option>off</option></select></Field>

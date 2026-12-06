@@ -11,6 +11,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | | Feature | In one line | Docs |
 |---|---|---|---|
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
+| 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
 | 📸 | [Visual snapshots](#visual-snapshots) | Screenshot checks against approved baselines, side-by-side diff review, AI tells real changes from noise | [VISUAL.md](docs/VISUAL.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
@@ -33,6 +34,10 @@ Press **● Record** and use the site in the live view (or tick *Live window* fo
 Add a **📸 Snapshot** step to check how a page or element looks. Each run compares a screenshot with the approved baseline (per browser), with masks for dynamic areas. A change shows the baseline, the new screenshot and a diff side by side, and **Approve as new baseline** takes one click. With AI on, Claude says whether the difference is a real change or noise; in auto mode small, confident noise passes. CI keeps baselines in `__snapshots__/` next to the exported tests (`--update-snapshots` to create them), and alerts can report visual changes. See **[docs/VISUAL.md](docs/VISUAL.md)**.
 
 ![Reviewing a visual change](docs/screenshots/visual-review.png)
+
+### Cross-browser replay
+
+Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
 
 ### AI self-healing and prompt editing
 
@@ -110,6 +115,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 | [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
+| [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -322,7 +328,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 150 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 158 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -337,6 +343,8 @@ npm test          # 150 tests: 20 recording/replay scenarios, generated specs ru
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
                   # 10 visual snapshot tests (pixel diff, baseline store, masks, AI noise check, approval API,
                   # codegen, CLI baselines, alerts, review UI),
+                  # 8 cross-browser tests (engine choice in the engine, API, CLI and UI; per-browser history,
+                  # flakiness and alerts; Firefox/WebKit parts skip when those engines are not installed),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
 npm run typecheck

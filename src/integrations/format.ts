@@ -15,7 +15,10 @@ export const mdEscape = (s: string) => s.replace(/([\\`*_{}[\]()#+!|>~-])/g, '\\
 
 export const clip = (s: string | undefined, n: number) => (!s ? '' : s.length > n ? s.slice(0, n - 1) + '…' : s);
 
-export function testLine(t: AlertTest, kind: Alert['kind']): string {
+const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
+
+export function testLine(t0: AlertTest, kind: Alert['kind']): string {
+  const t = t0.browser && t0.browser !== 'chromium' ? { ...t0, testName: `${t0.testName} [${BROWSER_LABEL[t0.browser]}]` } : t0;
   const step = t.failedStep ? ` at step ${t.failedStep.index + 1} (${t.failedStep.name})` : '';
   if (kind === 'test.flaky') {
     if (t.outcome === 'flaky') return `${t.testName}: passed on attempt ${t.attempts}`;

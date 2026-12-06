@@ -1,3 +1,4 @@
+import type { BrowserName } from '../model/actions.js';
 import type { HealRecord, RunBatch, RunRecord, RunSource } from './types.js';
 
 /**
@@ -13,6 +14,8 @@ export interface InsightsOptions {
   /** Minutes a person would spend diagnosing and fixing one broken locator by hand. */
   minutesPerHeal: number;
   source?: RunSource;
+  /** Only runs in this browser (records without one count as chromium). */
+  browser?: BrowserName;
   /** Day boundaries for the trend, as minutes east of UTC (the browser's -getTimezoneOffset()). */
   tzOffsetMinutes?: number;
 }
@@ -22,6 +25,8 @@ export interface DayBucket { day: string; runs: number; passed: number; failed: 
 export interface FlakyTest {
   testId: string;
   testName: string;
+  /** Flakiness is judged per browser; set when the history has runs in more than Chromium. */
+  browser?: BrowserName;
   runs: number;
   /** Passed only on a retry. */
   retryPasses: number;
@@ -61,8 +66,13 @@ export interface HealEvent extends HealRecord {
   ci?: RunRecord['ci'];
 }
 
+/** Pass rate per engine, to spot a test suite that only breaks in one browser. */
+export interface BrowserStat { browser: BrowserName; runs: number; passed: number; failed: number; flaky: number; passRate: number | null; testsRun: number }
+
 export interface Insights {
-  window: { days: number; from: number; to: number; source?: RunSource };
+  window: { days: number; from: number; to: number; source?: RunSource; browser?: BrowserName };
+  /** One row per browser seen in the window (Chromium first). */
+  browsers: BrowserStat[];
   summary: {
     runs: number; studioRuns: number; ciRuns: number;
     passed: number; failed: number; flaky: number;
@@ -101,10 +111,14 @@ function p95(xs: number[]) {
 
 /** Flaky behaviour per test, worst first. Only tests with at least one sign of flakiness and 2+ runs are listed. */
 export function flakyRanking(runs: RunRecord[]): FlakyTest[] {
+  // Grouped per test and browser: passing in Chromium but failing in WebKit is a browser bug, not a flip.
   const byTest = new Map<string, RunRecord[]>();
-  for (const r of runs) (byTest.get(r.testId) ?? byTest.set(r.testId, []).get(r.testId)!).push(r);
+  for (const r of runs) { const k = `${r.testId}\u0000${r.browser ?? 'chromium'}`; (byTest.get(k) ?? byTest.set(k, []).get(k)!).push(r); }
+  const multi = new Set(runs.map((r) => r.browser ?? 'chromium')).size > 1;
   const out: FlakyTest[] = [];
-  for (const [testId, rs] of byTest) {
+  for (const rs of byTest.values()) {
+    const testId = rs[0].testId;
+    const browser = rs[0].browser ?? 'chromium';
     rs.sort((a, b) => a.startedAt - b.startedAt);
     if (rs.length < 2 && rs[0].outcome !== 'flaky') continue;
     const retryPasses = rs.filter((r) => r.outcome === 'flaky').length;
@@ -124,13 +138,24 @@ export function flakyRanking(runs: RunRecord[]): FlakyTest[] {
     if (!signals) continue;
     const last = rs[rs.length - 1];
     out.push({
-      testId, testName: last.testName, runs: rs.length, retryPasses, flips, mixedCommits,
+      testId, testName: last.testName, ...(multi || browser !== 'chromium' ? { browser } : {}), runs: rs.length, retryPasses, flips, mixedCommits,
       score: round(Math.min(1, signals / rs.length)),
       passRate: round(rs.filter((r) => r.outcome !== 'failed').length / rs.length),
       lastOutcome: last.outcome, lastRunAt: last.startedAt,
     });
   }
   return out.sort((a, b) => b.score - a.score || b.runs - a.runs || a.testName.localeCompare(b.testName));
+}
+
+const BROWSER_ORDER: BrowserName[] = ['chromium', 'firefox', 'webkit'];
+
+export function browserStats(runs: RunRecord[]): BrowserStat[] {
+  const m = new Map<BrowserName, RunRecord[]>();
+  for (const r of runs) { const b = r.browser ?? 'chromium'; (m.get(b) ?? m.set(b, []).get(b)!).push(r); }
+  return [...m.entries()].sort((a, b) => BROWSER_ORDER.indexOf(a[0]) - BROWSER_ORDER.indexOf(b[0])).map(([browser, rs]) => {
+    const n = (k: RunRecord['outcome']) => rs.filter((r) => r.outcome === k).length;
+    return { browser, runs: rs.length, passed: n('passed'), failed: n('failed'), flaky: n('flaky'), passRate: rate(rs.length - n('failed'), rs.length), testsRun: new Set(rs.map((r) => r.testId)).size };
+  });
 }
 
 export function stepStats(runs: RunRecord[]): StepStat[] {
@@ -162,7 +187,7 @@ export function computeInsights(all: RunRecord[], batches: RunBatch[], o: Insigh
   const days = Math.min(Math.max(Math.round(o.days), 1), 365);
   const from = now - days * DAY;
   const tz = o.tzOffsetMinutes ?? 0;
-  const pick = (r: RunRecord) => !o.source || r.source === o.source;
+  const pick = (r: RunRecord) => (!o.source || r.source === o.source) && (!o.browser || (r.browser ?? 'chromium') === o.browser);
   const runs = all.filter((r) => pick(r) && r.startedAt >= from && r.startedAt <= now);
   const prev = all.filter((r) => pick(r) && r.startedAt >= from - days * DAY && r.startedAt < from);
   const passRate = (rs: RunRecord[]) => rate(rs.filter((r) => r.outcome !== 'failed').length, rs.length);
@@ -196,7 +221,8 @@ export function computeInsights(all: RunRecord[], batches: RunBatch[], o: Insigh
   const flaky = flakyRanking(runs);
 
   return {
-    window: { days, from, to: now, source: o.source },
+    window: { days, from, to: now, source: o.source, ...(o.browser ? { browser: o.browser } : {}) },
+    browsers: browserStats(runs),
     summary: {
       runs: runs.length,
       studioRuns: runs.filter((r) => r.source === 'studio').length,

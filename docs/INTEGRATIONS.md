@@ -30,6 +30,10 @@ Each integration picks its events:
 | CI run summary (`ci.summary`) | One message per uploaded `results.json`, with totals. |
 | Visual changes (`visual.changed`) | Visual snapshot steps whose screenshot no longer matches the approved baseline, with the share of pixels and the AI verdict (Slack, Teams, webhooks). |
 
+Runs in Firefox or WebKit are named with their browser (`Checkout [WebKit]: failed at step 3`), and failure,
+recovery and cool-down state is kept per test and browser, so a Chromium pass never "recovers" a WebKit failure
+([CROSS_BROWSER.md](CROSS_BROWSER.md)).
+
 Alerts are grouped: one CI upload with ten failures is one Slack message
 listing them, not ten (Jira files one issue per test, at most 20 per upload).
 

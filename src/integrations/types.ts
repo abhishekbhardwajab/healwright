@@ -1,3 +1,4 @@
+import type { BrowserName } from '../model/actions.js';
 import type { CiMetadata } from '../ci/types.js';
 import type { RunBatch, RunOutcome, RunSource, StepVisualRecord } from '../insights/types.js';
 import type { HttpClient } from './http.js';
@@ -50,6 +51,8 @@ export interface AlertTest {
   testId: string;
   testName: string;
   outcome: RunOutcome;
+  /** Engine the run used; absent = Chromium. */
+  browser?: BrowserName;
   runId: string;
   source: RunSource;
   attempts: number;

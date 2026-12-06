@@ -6,6 +6,7 @@ import type { Principal } from '../team/auth.js';
 import { computeInsights } from '../insights/analytics.js';
 import { runsFromReport, UploadError } from '../insights/history.js';
 import type { RunBatch, RunRecord, RunSource } from '../insights/types.js';
+import { BROWSER_NAMES, type BrowserName } from '../model/actions.js';
 
 type Handler = (req: express.Request, res: express.Response) => unknown;
 type Wrap = (fn: Handler) => express.RequestHandler;
@@ -39,6 +40,12 @@ const sourceParam = (v: unknown): RunSource | undefined => {
   throw new HttpError(400, 'source must be studio, ci or all');
 };
 
+const browserParam = (v: unknown): BrowserName | undefined => {
+  if (v === undefined || v === '' || v === 'all') return undefined;
+  if ((BROWSER_NAMES as readonly unknown[]).includes(v)) return v as BrowserName;
+  throw new HttpError(400, 'browser must be chromium, firefox, webkit or all');
+};
+
 /**
  * Run history and the flaky-test / AI-fix dashboard.
  *
@@ -58,11 +65,12 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
     workspace(req, 'viewer');
     const days = intParam(req.query.days, 1, 365, 30);
     const source = sourceParam(req.query.source);
+    const browser = browserParam(req.query.browser);
     const now = Date.now();
     // Two windows: the current one and the one before it, for the pass-rate change.
     const runs = store.listRuns({ workspaceId: req.params.id, since: now - 2 * days * 86_400_000, limit: 50_000 });
     return computeInsights(runs, store.listBatches(req.params.id, 50), {
-      days, now, source,
+      days, now, source, browser,
       minutesPerHeal: intParam(req.query.minutesPerHeal, 0, 480, d.minutesPerHeal),
       tzOffsetMinutes: intParam(req.query.tz, -840, 840, 0),
     });
@@ -74,6 +82,7 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
       workspaceId: req.params.id,
       testId: req.query.testId ? String(req.query.testId) : undefined,
       source: sourceParam(req.query.source),
+      browser: browserParam(req.query.browser),
       limit: intParam(req.query.limit, 1, 1000, 100),
     });
   }));
