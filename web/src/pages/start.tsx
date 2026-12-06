@@ -1,0 +1,125 @@
+import { useEffect, useState } from 'react';
+import type { TestCase } from '@model/actions';
+import { insightsApi, integrationsApi, teamApi, type Me, type RunRecord, type Workspace } from '../api';
+import { Btn } from '../panels';
+import { PageHeader, type Page } from '../nav';
+
+export interface SetupStep { id: string; title: string; why: string; done: boolean; action?: { label: string; run: () => void }; optional?: boolean }
+
+/**
+ * Works out how far a workspace is through setup, from real data: tests,
+ * assertions, runs, CI uploads, alerts and members. Used by the Get started
+ * page and by the progress badge in the navigation.
+ */
+export function useSetupProgress(me: Me, workspace: Workspace | undefined, tests: TestCase[], refreshKey: number) {
+  const [runs, setRuns] = useState<RunRecord[]>([]);
+  const [alerts, setAlerts] = useState<number | null>(null);
+  const [members, setMembers] = useState<number | null>(null);
+  const canEdit = workspace?.role === 'editor' || workspace?.role === 'owner';
+  useEffect(() => {
+    if (!workspace) return;
+    insightsApi.runs(workspace.id, { limit: 500 }).then(setRuns).catch(() => setRuns([]));
+    if (canEdit) integrationsApi.list(workspace.id).then((l) => setAlerts(l.length)).catch(() => setAlerts(null)); else setAlerts(null);
+    if (me.mode !== 'none') teamApi.members(workspace.id).then((m) => setMembers(m.length)).catch(() => setMembers(null)); else setMembers(null);
+  }, [workspace?.id, refreshKey, tests.length, canEdit, me.mode]);
+  return {
+    hasTests: tests.length > 0,
+    hasAssertions: tests.some((t) => t.actions.some((a) => a.type === 'assert')),
+    hasRuns: runs.length > 0,
+    hasCi: runs.some((r) => r.source === 'ci'),
+    alerts, members,
+  };
+}
+
+export function setupSteps(p: ReturnType<typeof useSetupProgress>, me: Me, workspace: Workspace | undefined, go: (pg: Page) => void, open: (d: 'alerts' | 'team') => void, ai: boolean): SetupStep[] {
+  const owner = workspace?.role === 'owner';
+  const steps: SetupStep[] = [
+    { id: 'record', title: 'Record your first test', done: p.hasTests,
+      why: 'Open the Recorder, type the address of the app you test and press Record. Click through it like a user would; every click and keystroke becomes a readable step.',
+      action: { label: 'Open the recorder', run: () => go('studio') } },
+    { id: 'assert', title: 'Add a check', done: p.hasAssertions,
+      why: 'A test without checks only proves the page did not crash. While recording, press "Add assertion" and click the text, field or button the user should see.',
+      action: { label: 'Add a check', run: () => go('studio') } },
+    { id: 'run', title: 'Run it and read the result', done: p.hasRuns,
+      why: 'Press Run test. Each step turns green or red with a screenshot. If a button moved or was renamed, self-healing finds it and asks you to accept the fix.',
+      action: { label: 'Go to Tests', run: () => go('tests') } },
+    { id: 'ci', title: 'Run your tests in CI', done: p.hasCi,
+      why: 'Add the healwright GitHub Action (or the CLI in Jenkins or GitLab) so the tests run on every push, and send results back here for the dashboard.',
+      action: { label: 'Set up CI', run: () => go('ci') } },
+  ];
+  if (p.alerts !== null) steps.push({ id: 'alerts', title: 'Get told when something breaks', done: p.alerts > 0, optional: !owner,
+    why: 'Send failures, flaky tests and AI fixes waiting for review to Slack, Microsoft Teams, Jira or a webhook.',
+    action: owner ? { label: 'Set up alerts', run: () => open('alerts') } : undefined });
+  if (me.mode !== 'none' && p.members !== null) steps.push({ id: 'team', title: 'Invite your team', done: p.members > 1, optional: true,
+    why: 'Viewers can read tests, runs and the dashboard and leave comments on steps; editors can record and run.',
+    action: { label: 'Open members', run: () => open('team') } });
+  steps.push({ id: 'ai', title: 'Turn on AI self-healing', done: ai, optional: true,
+    why: ai ? 'AI is on. Broken locators are repaired during replay, and you can edit a test by describing the change.' : 'Start the studio with ANTHROPIC_API_KEY set. Without it, healwright still heals with its own fallback locators.' });
+  return steps;
+}
+
+const PROBLEMS: { problem: string; answer: string; page: Page; cta: string }[] = [
+  { problem: 'Tests break every time the UI changes', answer: 'Each step keeps several ways to find its element. When the main one breaks, replay heals it and shows you the fix to accept.', page: 'studio', cta: 'Record a test' },
+  { problem: 'Nobody trusts the suite because of flaky tests', answer: 'The dashboard ranks tests by flakiness and shows the steps that fail most, so you fix the worst first.', page: 'dashboard', cta: 'Open the dashboard' },
+  { problem: '"What broke in last night\'s build?"', answer: 'Runs lists every studio and CI run with the failing step, branch and commit, and separates flaky passes from real failures.', page: 'runs', cta: 'See runs' },
+  { problem: 'Writing automation takes too long', answer: 'Record instead of coding, then export clean Playwright code when you need it. Manual testers can build tests too.', page: 'tests', cta: 'See your tests' },
+  { problem: 'Failures are noticed days later', answer: 'Run in CI on every push and send alerts to Slack, Teams or Jira the moment something fails.', page: 'ci', cta: 'Set up CI' },
+];
+
+export function GetStartedPage({ steps, ai, go }: { steps: SetupStep[]; ai: boolean; go: (p: Page) => void }) {
+  const required = steps.filter((s) => !s.optional);
+  const doneCount = required.filter((s) => s.done).length;
+  const next = steps.find((s) => !s.done && !s.optional) ?? steps.find((s) => !s.done);
+  return (
+    <div className="flex-1 min-h-0 overflow-auto bg-slate-50" data-testid="start-page">
+      <div className="max-w-4xl mx-auto p-4 space-y-5">
+        <PageHeader page="start" title="Welcome to healwright" />
+
+        <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-3" aria-labelledby="setup-h">
+          <div className="flex items-center gap-3">
+            <h2 id="setup-h" className="font-semibold">Set up your project</h2>
+            <span className="text-xs text-slate-500" data-testid="setup-progress">{doneCount} of {required.length} done</span>
+            <div className="flex-1 h-1.5 bg-slate-100 rounded" aria-hidden><div className="h-1.5 bg-emerald-500 rounded" style={{ width: `${(doneCount / Math.max(1, required.length)) * 100}%` }} /></div>
+          </div>
+          <ol className="space-y-2">
+            {steps.map((s, i) => (
+              <li key={s.id} data-testid={`setup-${s.id}`} data-done={s.done} className={`flex gap-3 items-start rounded border p-3 ${s === next ? 'border-indigo-300 bg-indigo-50/40' : 'border-slate-200'}`}>
+                <span aria-hidden className={`mt-0.5 w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs font-semibold ${s.done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-600'}`}>{s.done ? '✓' : i + 1}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium text-sm">{s.title}{s.optional && <span className="ml-2 text-[10px] uppercase text-slate-400">optional</span>}{s.done && <span className="sr-only"> (done)</span>}</div>
+                  <p className="text-xs text-slate-600 mt-0.5">{s.why}</p>
+                </div>
+                {s.action && !s.done && <Btn variant={s === next ? 'primary' : undefined} onClick={s.action.run}>{s.action.label}</Btn>}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="space-y-2" aria-labelledby="problems-h">
+          <h2 id="problems-h" className="font-semibold">What healwright helps with</h2>
+          <div className="grid md:grid-cols-2 gap-2">
+            {PROBLEMS.map((p) => (
+              <div key={p.problem} className="bg-white border border-slate-200 rounded-lg p-3 space-y-1">
+                <div className="font-medium text-sm">{p.problem}</div>
+                <p className="text-xs text-slate-600">{p.answer}</p>
+                <button className="text-xs text-indigo-700 hover:underline" onClick={() => go(p.page)}>{p.cta} →</button>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-lg p-4 space-y-2 text-sm" aria-labelledby="map-h">
+          <h2 id="map-h" className="font-semibold">Where things are</h2>
+          <dl className="grid grid-cols-[9rem_1fr] gap-x-3 gap-y-1.5 text-xs">
+            <dt className="font-medium">🗂️ Tests</dt><dd className="text-slate-600">All tests with their last result. Search, filter to failing or flaky, run, clone, export.</dd>
+            <dt className="font-medium">⏺️ Recorder</dt><dd className="text-slate-600">The recorder and step editor for one test: steps, results, generated code, AI edits, comments.</dd>
+            <dt className="font-medium">▶️ Runs</dt><dd className="text-slate-600">Recent runs from the studio and CI, with the failing step.</dd>
+            <dt className="font-medium">📊 Dashboard</dt><dd className="text-slate-600">Pass-rate trend, flaky ranking, slowest steps and self-heal history.</dd>
+            <dt className="font-medium">🔁 Run in CI</dt><dd className="text-slate-600">Copy-paste setup for GitHub Actions, Jenkins and GitLab, and API tokens.</dd>
+          </dl>
+          {!ai && <p className="text-xs text-slate-500">Tip: AI features are off. Start the studio with <code>ANTHROPIC_API_KEY</code> to turn on AI healing and "edit with a prompt".</p>}
+        </section>
+      </div>
+    </div>
+  );
+}

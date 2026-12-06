@@ -19,6 +19,27 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
 
+### Finding your way around
+
+The studio has one page per job, in the sidebar on the left. New here? Open **🚀 Get started**: it tracks how far your workspace is through setup (first test, a check, a run, CI, alerts, team) from real data, and links each step to the page that does it.
+
+| Page | What it is for |
+|---|---|
+| 🚀 Get started | The setup checklist, and which page solves which everyday QA problem |
+| 🗂️ Tests | Every test with its last result and a strip of its last 10 runs. Search, filter to failing, flaky or never run; run, clone, export or delete |
+| ⏺️ Recorder | Record, edit steps, replay, read the generated code, AI edits, comments and activity for one test |
+| ▶️ Runs | Recent studio and CI runs, newest first, with the failing step, branch and commit; last-24-hours counts |
+| 📊 Dashboard | Pass-rate trend, flaky ranking, slowest and most failing steps, self-heal timeline |
+| 🔁 Run in CI | Copy-paste setup for GitHub Actions, GitLab, Jenkins or the CLI, already filled in with this studio's address and workspace |
+
+Alerts and Members open from the sidebar's Workspace section. Pages have their own links (`/#/tests`, `/#/runs`, ...); `npm run demo:pages` rebuilds the pictures below.
+
+| Get started | Tests |
+|---|---|
+| ![Get started checklist](docs/screenshots/pages/start.png) | ![Test library](docs/screenshots/pages/tests.png) |
+| **Runs** | **Run in CI** |
+| ![Recent runs](docs/screenshots/pages/runs.png) | ![CI setup](docs/screenshots/pages/ci.png) |
+
 Giving a demo? **[docs/DEMO.md](docs/DEMO.md)** is a 15-minute walkthrough with ready-made data, and `npm run demo:screenshots` rebuilds every picture below from made-up team data.
 
 ### Record and replay
@@ -364,8 +385,11 @@ src/server/integrations.ts    workspace integration endpoints
 extension/                    Chrome extension (MV3): bridge, service worker, popup, settings
 scripts/build-extension.ts    builds dist/extension (bundles the shared recorder code)
 web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
+web/src/nav.tsx               sidebar, hash routes (#/tests, #/runs, ...), menus
+web/src/pages/                Get started, Tests, Runs and Run in CI pages
 scripts/demo-dashboard.ts     studio with made-up history, for demos
 scripts/demo-screenshots.ts   README screenshots from made-up team data (docs/screenshots/demo)
+scripts/page-screenshots.ts   one screenshot per studio page (docs/screenshots/pages)
 src/ci/                       headless runner: test sources, base URL, retries/flaky, JUnit/HTML/JSON reports
 action.yml                    GitHub Action wrapping the CLI
 examples/                     example tests and CI pipelines (GitHub Actions, Jenkins, GitLab)

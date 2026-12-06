@@ -125,6 +125,13 @@ export const insightsApi = {
     return call<Insights>('GET', `/api/workspaces/${encodeURIComponent(ws)}/insights?${p}`);
   },
   testRuns: (testId: string) => call<RunRecord[]>('GET', `/api/tests/${testId}/runs`),
+  /** Newest first. */
+  runs: (ws: string, q: { limit?: number; source?: 'studio' | 'ci'; testId?: string } = {}) => {
+    const p = new URLSearchParams({ limit: String(q.limit ?? 200) });
+    if (q.source) p.set('source', q.source);
+    if (q.testId) p.set('testId', q.testId);
+    return call<RunRecord[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/runs?${p}`);
+  },
   upload: (ws: string, report: unknown) => call<{ runs: number; duplicate: boolean }>('POST', `/api/workspaces/${encodeURIComponent(ws)}/runs`, report),
 };
 
