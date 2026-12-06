@@ -277,7 +277,10 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     setDraft(EMPTY); setCurrentExec(null); setProposal(null); go('studio');
     setTimeout(() => document.querySelector<HTMLInputElement>('[data-testid="url"]')?.select(), 50);
   };
-  const progress = useSetupProgress(me, current, tests, runsVersion);
+  // Re-checked whenever Get started is opened, so finished steps are ticked off.
+  const [startVisits, setStartVisits] = useState(0);
+  useEffect(() => { if (page === 'start') setStartVisits((v) => v + 1); }, [page]);
+  const progress = useSetupProgress(me, current, tests, `${runsVersion}:${startVisits}`);
   const steps = setupSteps(progress, me, current, go, setDialog, aiStatus.enabled);
   const required = steps.filter((s) => !s.optional);
   const setupLeft = required.filter((s) => !s.done).length;

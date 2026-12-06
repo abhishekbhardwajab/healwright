@@ -11,7 +11,7 @@ export interface SetupStep { id: string; title: string; why: string; done: boole
  * assertions, runs, CI uploads, alerts and members. Used by the Get started
  * page and by the progress badge in the navigation.
  */
-export function useSetupProgress(me: Me, workspace: Workspace | undefined, tests: TestCase[], refreshKey: number) {
+export function useSetupProgress(me: Me, workspace: Workspace | undefined, tests: TestCase[], refreshKey: number | string) {
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [alerts, setAlerts] = useState<number | null>(null);
   const [members, setMembers] = useState<number | null>(null);
