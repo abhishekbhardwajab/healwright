@@ -154,3 +154,18 @@ export const integrationsApi = {
   test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
   deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
 };
+
+// --- bug reports from failed runs ---------------------------------------------------
+export interface BugCandidate { runId: string; testId: string; testName: string; source: 'studio' | 'ci'; startedAt: number; error?: string; failedStep?: number; stepName?: string; branch?: string; environment?: string }
+export interface BugReport {
+  title: string; testId: string; testName: string; summary: string;
+  environment: Array<{ label: string; value: string }>; steps: string[]; failedStep?: number;
+  expected: string; actual: string; error?: string;
+  evidence: { screenshot?: string; consoleErrors: string[]; pageErrors: string[]; failedRequests: string[] };
+  history: string[]; runId: string; source: 'studio' | 'ci'; createdAt: number;
+}
+export const bugsApi = {
+  list: (ws: string) => call<BugCandidate[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/bugs`),
+  report: (runId: string) => call<{ report: BugReport; markdown: string; jira: Array<{ id: string; name: string }> }>('GET', `/api/runs/${encodeURIComponent(runId)}/bug-report`),
+  fileJira: (runId: string, integrationId: string, title: string) => call<{ key?: string; url?: string }>('POST', `/api/runs/${encodeURIComponent(runId)}/bug-report/jira`, { integrationId, title }),
+};

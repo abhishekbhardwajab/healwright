@@ -5,6 +5,7 @@ import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
+import { BugsPage } from './bugs';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & { id?: string };
@@ -37,7 +38,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   // Deep link from the Chrome extension: ?workspace=<id>&test=<id> opens a saved recording.
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
-  const [view, setView] = useState<'studio' | 'dashboard'>(dashParam !== null ? 'dashboard' : 'studio');
+  const [view, setView] = useState<'studio' | 'dashboard' | 'bugs'>(dashParam !== null ? 'dashboard' : params.get('page') === 'bugs' ? 'bugs' : 'studio');
+  const [bugRun, setBugRun] = useState<string | null>(params.get('run'));
   const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
   const role = current?.role;
@@ -285,6 +287,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <div className="flex-1" />
         {error && <span className="text-xs text-red-700 max-w-md truncate" title={error}>⚠ {error}</span>}
         {current && <Btn data-testid="dashboard-btn" variant={view === 'dashboard' ? 'primary' : 'ghost'} onClick={() => setView(view === 'dashboard' ? 'studio' : 'dashboard')} title="Pass rates, flaky tests and self-heal history">📊 Dashboard</Btn>}
+        {current && <Btn data-testid="bugs-btn" variant={view === 'bugs' ? 'primary' : 'ghost'} onClick={() => setView(view === 'bugs' ? 'studio' : 'bugs')} title="Ready-to-file bug reports from failed runs">🐞 Bug reports</Btn>}
         {current && canEdit && <Btn data-testid="alerts-btn" onClick={() => setDialog('alerts')} title="Send failures, flaky tests and AI fixes to Slack, Teams or Jira">🔔 Alerts</Btn>}
         {me.mode !== 'none' && current && <Btn data-testid="members-btn" onClick={() => setDialog('team')} title="Workspace members">👥 Members</Btn>}
         <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
@@ -296,7 +299,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => setView('studio')}
           onOpenTest={(id) => { setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
       )}
-      <div className={view === 'dashboard' && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
+      {view === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onClose={() => setView('studio')} onOpenTest={(id) => { setView('studio'); if (tests.some((t) => t.id === id)) loadTest(id); else setError('That test is not in this workspace (it may have run in CI from a file)'); }} />}
+      <div className={(view === 'dashboard' || view === 'bugs') && current ? 'hidden' : 'flex-1 min-h-0 flex gap-3 p-3'}>
         {/* browser preview */}
         <section className="flex-[3] min-w-0 flex flex-col gap-2 bg-white rounded-lg border border-slate-200 p-2">
           <div className="flex items-center gap-1">
@@ -368,7 +372,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               </>
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
-            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} />}
+            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} onBugReport={exec?.status === 'failed' ? () => { setBugRun(exec.id); setView('bugs'); } : undefined} />}
             {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
             {panel === 'activity' && <ActivityPanel events={activity} scope={activityScope} onScope={setActivityScope} hasTest={!!draft.id} />}
             {panel === 'ai' && <AiPanel enabled={aiStatus.enabled} model={aiStatus.model} busy={aiBusy} proposal={proposal} onAsk={askAi} onAccept={acceptAi} onReject={rejectAi} />}

@@ -200,6 +200,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const T = report.totals;
   io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
+  if (files.bugs?.length) io.out(`Bug reports (ready to file): ${path.relative(io.cwd, path.dirname(files.bugs[0])) || path.dirname(files.bugs[0])}/ (${files.bugs.length})`);
   const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;
   if (uploadTo) await sendReport(report, uploadTo, values.workspace ?? env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? env.STUDIO_TOKEN, io);
   return exitCodeFor(report);

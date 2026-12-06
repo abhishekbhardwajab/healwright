@@ -248,7 +248,7 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 }
 
 // ------------------------------------------------------------------------------------
-export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void }) {
+export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onBugReport }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onBugReport?: () => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
   const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
@@ -259,6 +259,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll }
         <StatusBadge status={execution.status} />
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
+        {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file">🐞 Write bug report</Btn>}
       </div>
       <div className="h-2 bg-slate-200 rounded"><div className={`h-2 rounded ${execution.status === 'failed' ? 'bg-red-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} /></div>
       {failed && (
