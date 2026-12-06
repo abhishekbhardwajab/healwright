@@ -13,6 +13,19 @@ const xml = (s: string) => s
 const html = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const secs = (ms: number) => (ms / 1000).toFixed(3);
 
+const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
+
+/** Whether results need a browser tag: more than one engine, or a non-Chromium one. */
+function multiBrowser(r: Pick<RunReport, 'options' | 'tests'>): boolean {
+  const b = r.options.browsers ?? [...new Set(r.tests.map((t) => t.browser ?? 'chromium'))];
+  return b.length > 1 || (b[0] ?? 'chromium') !== 'chromium';
+}
+
+/** Test name with its browser when the run covered several ("Checkout [Firefox]"). */
+export function resultName(t: TestRunResult, tagged: boolean): string {
+  return tagged ? `${t.name} [${BROWSER_LABEL[t.browser ?? 'chromium']}]` : t.name;
+}
+
 function stepLog(e: Execution): string {
   return e.logs.map((l) => `[${l.level}] ${l.message}`).join('\n');
 }
@@ -23,6 +36,7 @@ function stepLog(e: Execution): string {
  * "flaky" property and their earlier failure in <system-err>.
  */
 export function junitXml(r: RunReport): string {
+  const tagged = multiBrowser(r);
   const byProject = new Map<string, TestRunResult[]>();
   for (const t of r.tests) byProject.set(t.projectId, [...(byProject.get(t.projectId) ?? []), t]);
   const out: string[] = ['<?xml version="1.0" encoding="UTF-8"?>'];
@@ -36,9 +50,10 @@ export function junitXml(r: RunReport): string {
     out.push(`    <properties><property name="tenant" value="${xml(r.tenant)}"/>${r.ci.commit ? `<property name="commit" value="${xml(r.ci.commit)}"/>` : ''}</properties>`);
     for (const t of tests) {
       const last = t.attempts[t.attempts.length - 1];
-      out.push(`    <testcase classname="healwright.${xml(project)}" name="${xml(t.name)}" file="${xml(t.source)}" time="${secs(t.durationMs)}">`);
+      out.push(`    <testcase classname="healwright.${xml(project)}" name="${xml(resultName(t, tagged))}" file="${xml(t.source)}" time="${secs(t.durationMs)}">`);
       const props = [
         ['testId', t.testId],
+        ...(t.browser ? [['browser', t.browser]] : []),
         ['attempts', String(t.attempts.length)],
         ...(t.outcome === 'flaky' ? [['flaky', 'true']] : []),
         ...(t.healedSteps ? [['healedSteps', String(t.healedSteps)]] : []),
@@ -70,12 +85,14 @@ const BADGE: Record<string, string> = { passed: '#15803d', failed: '#b91c1c', fl
 export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
   const badge = (k: string, label = k) => `<span class="b" style="background:${BADGE[k] ?? '#374151'}">${html(label)}</span>`;
   const ci = r.ci;
+  const tagged = multiBrowser(r);
   const meta = [
     `Tenant <b>${html(r.tenant)}</b>`,
     ci.provider !== 'local' ? `CI <b>${html(ci.provider)}</b>` : '',
     ci.branch ? `Branch <b>${html(ci.branch)}</b>` : '',
     ci.commit ? `Commit <code>${html(ci.commit.slice(0, 12))}</code>` : '',
     ci.runUrl && /^https?:\/\//.test(ci.runUrl) ? `<a href="${html(ci.runUrl)}">CI run</a>` : '',
+    tagged ? `Browsers <b>${html((r.options.browsers ?? []).map((b) => BROWSER_LABEL[b]).join(', '))}</b>` : '',
     r.options.baseUrl ? `Base URL <code>${html(r.options.baseUrl)}</code>` : '',
     `${new Date(r.startedAt).toISOString()} · ${secs(r.finishedAt - r.startedAt)}s`,
   ].filter(Boolean).join(' · ');
@@ -91,7 +108,7 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
       : '';
     const a11y = t.accessibility ? a11yHtml(t.accessibility) : '';
     const logs = last ? `<details><summary>Log</summary><pre>${html(stepLog(last))}</pre></details>` : '';
-    return `<details class="t" ${t.outcome === 'failed' ? 'open' : ''}><summary>${badge(t.outcome)} <b>${html(t.name)}</b> <span class="m">${html(t.projectId)} · ${html(t.source)} · ${secs(t.durationMs)}s${t.attempts.length > 1 ? ` · ${t.attempts.length} attempts` : ''}${t.healedSteps ? ` · ${t.healedSteps} healed step(s)` : ''}${t.accessibility?.totals.nodes ? ` · ${t.accessibility.totals.nodes} a11y issue(s)` : ''}</span></summary>
+    return `<details class="t" ${t.outcome === 'failed' ? 'open' : ''}><summary>${badge(t.outcome)} <b>${html(resultName(t, tagged))}</b> <span class="m">${html(t.projectId)} · ${html(t.source)} · ${secs(t.durationMs)}s${t.attempts.length > 1 ? ` · ${t.attempts.length} attempts` : ''}${t.healedSteps ? ` · ${t.healedSteps} healed step(s)` : ''}${t.accessibility?.totals.nodes ? ` · ${t.accessibility.totals.nodes} a11y issue(s)` : ''}</span></summary>
 ${t.error ? `<p class="err">${html(t.error)}</p>` : ''}${t.updatedFile ? `<p>Fixes written to <code>${html(t.updatedFile)}</code></p>` : ''}
 <table><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Detail</th><th>ms</th><th>Screenshot</th></tr></thead><tbody>${steps}</tbody></table>${heals}${a11y}${logs}</details>`;
   }).join('\n');
@@ -154,6 +171,7 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
     `### ${icon} healwright: ${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky (${T.total} tests, ${secs(r.finishedAt - r.startedAt)}s)`,
     '',
   ];
+  const tagged = multiBrowser(r);
   if (r.accessibility) {
     const a = r.accessibility;
     lines.push(`**Accessibility (${a.standardLabel})**: ${a11ySummary(a)} on ${a.pagesScanned} page(s)`, '');
@@ -170,7 +188,7 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
     for (const t of notable.sort((a, b) => order(a) - order(b))) {
       const detail = [t.error, t.healedSteps ? `${t.healedSteps} healed step(s)` : '', t.healProposals.length ? `${t.healProposals.length} locator fix(es) to review` : '', t.updatedFile ? 'fixes written back' : '']
         .filter(Boolean).join('; ');
-      lines.push(`| ${md(t.name)} | ${t.outcome} | ${md(detail)} |`);
+      lines.push(`| ${md(resultName(t, tagged))} | ${t.outcome} | ${md(detail)} |`);
     }
     lines.push('');
   }
@@ -197,13 +215,14 @@ export function writeReports(r: RunReport, dir: string, artifactsDir: string): W
  */
 export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS.ProcessEnv = process.env, log: (s: string) => void = console.log) {
   if (env.GITHUB_ACTIONS !== 'true') return;
+  const tagged = multiBrowser(r);
   const esc = (s: string) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   const prop = (s: string) => esc(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
   for (const t of r.tests) {
     const file = t.source.endsWith('.json') && !t.source.startsWith('/') ? `file=${prop(t.source)},` : '';
-    if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${t.name}`)}::${esc(t.error ?? 'failed')}`);
-    else if (t.outcome === 'flaky') log(`::warning ${file}title=${prop(`healwright flaky: ${t.name}`)}::${esc(`Passed on attempt ${t.attempts.length} of ${t.attempts.length}`)}`);
-    if (t.outcome !== 'failed' && t.accessibility?.totals.nodes) log(`::warning ${file}title=${prop(`healwright a11y: ${t.name}`)}::${esc(`${a11ySummary(t.accessibility)}: ${t.accessibility.violations.slice(0, 3).map((v) => v.help).join('; ')}`)}`);
+    if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${resultName(t, tagged)}`)}::${esc(t.error ?? 'failed')}`);
+    else if (t.outcome === 'flaky') log(`::warning ${file}title=${prop(`healwright flaky: ${resultName(t, tagged)}`)}::${esc(`Passed on attempt ${t.attempts.length} of ${t.attempts.length}`)}`);
+    if (t.outcome !== 'failed' && t.accessibility?.totals.nodes) log(`::warning ${file}title=${prop(`healwright a11y: ${resultName(t, tagged)}`)}::${esc(`${a11ySummary(t.accessibility)}: ${t.accessibility.violations.slice(0, 3).map((v) => v.help).join('; ')}`)}`);
     if (t.outcome === 'failed' || t.outcome === 'flaky') continue;
     if (t.healProposals.some((p) => p.status === 'pending')) log(`::notice ${file}title=${prop(`healwright: ${t.name}`)}::${esc(`${t.healProposals.length} locator fix(es) found; review them in the report`)}`);
   }
@@ -219,6 +238,6 @@ export function consoleLine(t: TestRunResult, i: number, n: number, tty = !!proc
   const c = (code: number, s: string) => (tty ? `\u001b[${code}m${s}\u001b[0m` : s);
   const mark = { passed: c(32, 'PASS'), failed: c(31, 'FAIL'), flaky: c(33, 'FLAKY'), skipped: c(90, 'SKIP') }[t.outcome];
   const extra = [t.healedSteps ? `${t.healedSteps} healed` : '', t.attempts.length > 1 ? `${t.attempts.length} attempts` : '', t.accessibility?.totals.nodes ? `a11y: ${a11ySummary(t.accessibility)}` : ''].filter(Boolean).join(', ');
-  return `[${i}/${n}] ${mark} ${t.name} (${secs(t.durationMs)}s${extra ? `, ${extra}` : ''})${t.error ? `\n        ${t.error}` : ''}`;
+  return `[${i}/${n}] ${mark} ${t.browser && t.browser !== 'chromium' ? resultName(t, true) : t.name} (${secs(t.durationMs)}s${extra ? `, ${extra}` : ''})${t.error ? `\n        ${t.error}` : ''}`;
 }
 

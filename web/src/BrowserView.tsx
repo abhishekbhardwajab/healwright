@@ -33,8 +33,12 @@ export function BrowserView({ sessionId, viewport, send, registerFrameSink, mode
 
   if (!sessionId) {
     return (
-      <div className="flex-1 flex items-center justify-center text-slate-400 text-sm bg-slate-50 border border-dashed border-slate-300 rounded">
-        Enter any URL and press Record. Tick "Live window" to record in a real browser window instead of this view.
+      <div className="flex-1 flex items-center justify-center text-slate-500 text-sm bg-slate-50 border border-dashed border-slate-300 rounded p-6">
+        <div className="max-w-sm text-center space-y-1">
+          <div className="text-2xl" aria-hidden>⏺️</div>
+          <p className="font-medium text-slate-700">The browser opens here when you record</p>
+          <p className="text-xs">Enter any URL above and press Record. Tick "Live window" to record in a real browser window instead of this view.</p>
+        </div>
       </div>
     );
   }

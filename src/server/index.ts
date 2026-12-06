@@ -14,7 +14,7 @@ import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
 import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
 import type { IncomingMessage } from 'node:http';
 import { newId, type Action, type ExecutionOptions, type TestCase } from '../model/actions.js';
-import { closeBrowser, liveBrowserAvailable } from '../recorder/browser.js';
+import { browserInfo, browserInstalled, browserLabel, closeBrowser, isBrowserName, liveBrowserAvailable } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { AiUnavailableError } from '../ai/types.js';
 import { aiFromEnv } from '../ai/claude.js';
@@ -502,6 +502,11 @@ export async function startServer(cfg: ServerConfig) {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
     const { options = {}, liveSessionId } = req.body as { options?: ExecutionOptions; liveSessionId?: string };
+    if (options.browser !== undefined) {
+      if (!isBrowserName(options.browser)) throw new Error('browser must be chromium, firefox or webkit');
+      if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
+      if (!browserInstalled(options.browser)) throw new Error(`${browserLabel(options.browser)} is not installed on the studio's machine. Install it with "npx playwright install --with-deps ${options.browser}".`);
+    }
     const live = liveSessionId ? session(req, liveSessionId) : undefined;
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
@@ -575,7 +580,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), ai: { enabled: !!ai, model: ai?.name ?? null } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), ai: { enabled: !!ai, model: ai?.name ?? null } })));
   app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
     if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
@@ -671,7 +676,11 @@ export async function startServer(cfg: ServerConfig) {
       store.flushNow();
       for (const c of clients.keys()) c.terminate();
       wss.close();
-      await new Promise((r) => server.close(r));
+      // close() alone waits for every keep-alive socket a browser still holds open;
+      // after WebSockets are gone nothing useful is left on them.
+      const closed = new Promise((r) => server.close(r));
+      server.closeAllConnections();
+      await closed;
     },
   };
 }

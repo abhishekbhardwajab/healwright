@@ -29,6 +29,7 @@ npx healwright run healwright-tests --base-url http://localhost:3000
 | `--data-dir <dir>` | Read tests straight from a studio data folder instead (read-only; encrypted stores need `DATA_KEY`). |
 | `--server <url>` | Read tests from a running studio (`--token` or `STUDIO_TOKEN`). With sign-in on, use a personal API token: it sees the tests you can see (docs/TEAM.md). |
 | `--base-url <url>` | Run against another environment. Every URL on the origin a test was recorded on (say `http://localhost:3000`) moves to this origin; other sites are left alone. Also `HEALWRIGHT_BASE_URL`. |
+| `--browser <list>` | Run every test in each engine: `chromium` (default), `firefox`, `webkit`, or `all`; comma-separated or repeated. Each result is tagged with its browser. Also `HEALWRIGHT_BROWSERS`. See [CROSS_BROWSER.md](CROSS_BROWSER.md). |
 | `--project`, `--grep`, `--grep-invert` | Choose which tests run. `--list` prints the selection. |
 | `--tenant <id>` | The tenant (data scope) the tests belong to. Default `default`. |
 | `--workers <n>` | Tests in parallel, each in its own browser context. |
@@ -82,7 +83,7 @@ The repository is also a GitHub Action:
     TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
 ```
 
-It installs healwright and Chromium, runs the tests, uploads the report as an
+It installs healwright and the browsers in its `browsers` input (default `chromium`; for example `chromium,firefox,webkit`), runs the tests, uploads the report as an
 artifact (even when tests fail), and then fails the job if needed. All inputs are
 listed in [`action.yml`](../action.yml). Complete workflows:
 
@@ -124,6 +125,47 @@ npx healwright upload healwright-report/results.json --upload https://studio.exa
 `HEALWRIGHT_WORKSPACE`. The token needs the editor role in the workspace. A
 failed upload prints a warning and does not change the exit code. With the
 GitHub Action, set the `upload-url`, `workspace` and `token` inputs.
+
+## 7. Faster feedback: shards, last failed, merge
+
+**Split a big suite across machines.** Every machine gets the same test list and takes its part with `--shard i/n`. Pass an earlier `results.json` with `--durations` and the parts are balanced by how long each test took (longest first to the least-loaded shard), instead of by count.
+
+```yaml
+jobs:
+  e2e:
+    strategy: { matrix: { shard: [1, 2, 3] } }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: abhishekbhardwajab/healwright@main
+        with:
+          tests: healwright-tests
+          report-dir: healwright-report-${{ matrix.shard }}
+          artifact-name: healwright-${{ matrix.shard }}
+          args: --shard ${{ matrix.shard }}/3
+  report:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: npx healwright merge healwright-*/results.json --report-dir healwright-report
+```
+
+`healwright merge <results.json...>` combines the parts into one `index.html`, `junit.xml` and `results.json` (screenshots are copied along) and exits like a normal run. A test that appears in several inputs keeps its latest result, so merging a re-run on top of the original gives the final picture.
+
+**Re-run only what failed.** After a fix, `--last-failed healwright-report/results.json` runs just the tests that failed or were flaky in that report; nothing failed means nothing to run (exit 0).
+
+```bash
+npx healwright run healwright-tests --last-failed healwright-report/results.json --report-dir rerun
+npx healwright merge healwright-report/results.json rerun/results.json --report-dir final
+```
+
+| Option | |
+|---|---|
+| `--shard <i/n>` | Run part i of n (1-based). |
+| `--durations <results.json>` | Balance shards by earlier durations. |
+| `--last-failed <results.json>` | Only tests that failed or were flaky there. |
 
 ## Multi-tenant notes
 

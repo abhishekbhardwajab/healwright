@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -40,10 +40,12 @@ export interface RunOptions {
   a11yAdvice?: number;
   /** Model used for accessibility advice; independent of AI healing. */
   advisor?: AiModel;
+  /** Run every test in each of these engines (default ["chromium"]). */
+  browsers?: BrowserName[];
   ci?: CiMetadata;
   /** Progress callback, e.g. for console output. */
   onResult?: (r: TestRunResult, index: number, total: number) => void;
-  onStart?: (t: LoadedTest, attempt: number) => void;
+  onStart?: (t: LoadedTest, attempt: number, browser: BrowserName) => void;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -104,13 +106,14 @@ function firstFailure(e: Execution): { error?: string; failedStep?: number } {
   return { error: log?.message ?? `Execution ${e.status}` };
 }
 
-async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
+async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
   const test = o.baseUrl ? withBaseUrl(item.test, o.baseUrl) : item.test;
   const attempts: Execution[] = [];
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
-    o.onStart?.(item, attempt);
+    o.onStart?.(item, attempt, browser);
     const engine = new ReplayEngine(test, {
+      browser,
       stepTimeoutMs: o.stepTimeoutMs,
       screenshots: o.screenshots ?? 'on-failure',
       variables: o.variables,
@@ -134,6 +137,7 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     name: item.test.name,
     projectId: item.test.projectId,
     source: item.source,
+    browser,
     outcome,
     durationMs: Date.now() - started,
     stepNames: test.actions.map((a) => (a.name || describeAction(a)) + (a.disabled ? ' (disabled)' : '')),
@@ -148,7 +152,8 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     for (const e of errors.slice(0, 3)) last.logs.push({ ts: Date.now(), level: 'warn', message: `Accessibility advice skipped for ${e}` });
   }
 
-  if (o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
+  // With several browsers only the first one writes fixes back, so two engines never race on one file.
+  if (writeBack && o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
     // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
     const safe = selectAutoApplicable(last.healProposals, o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
     let cur = item.test; // write against the original (un-rebased) test so recorded URLs stay as they were
@@ -169,19 +174,22 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
   const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts };
   mkdirSync(o.artifactsDir, { recursive: true });
   const { vault } = vaultFor(tests.map((t) => t.test), env);
+  const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
   const startedAt = Date.now();
-  const results: TestRunResult[] = new Array(tests.length);
+  // Test-major order: every browser of the first test, then the next test, so results group by test.
+  const jobs = tests.flatMap((t) => browsers.map((b, k) => ({ t, b, writeBack: k === 0 })));
+  const results: TestRunResult[] = new Array(jobs.length);
   let next = 0;
   let done = 0;
   const worker = async () => {
-    while (next < tests.length) {
+    while (next < jobs.length) {
       const i = next++;
-      results[i] = await runOne(tests[i], o, vault);
-      o.onResult?.(results[i], ++done, tests.length);
+      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, o, vault);
+      o.onResult?.(results[i], ++done, jobs.length);
     }
   };
   try {
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(o.workers, tests.length)) }, worker));
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(o.workers, jobs.length)) }, worker));
   } finally {
     await closeBrowser();
   }
@@ -194,7 +202,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
     options: {
-      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky,
+      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, browsers,
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
     },
     totals: {

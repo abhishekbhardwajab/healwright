@@ -1,4 +1,4 @@
-import type { Execution, HealProposal, TestCase } from '../model/actions.js';
+import type { BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
 import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
 import type { A11ySuiteSummary } from '../a11y/report.js';
 import type { A11yStandard } from '../a11y/standards.js';
@@ -32,6 +32,8 @@ export interface TestRunResult {
   projectId: string;
   /** Where the test came from: a file path, "store:<dir>" or "server:<url>". */
   source: string;
+  /** Engine this result is for. A test run in several browsers has one result per browser. Absent in older reports = chromium. */
+  browser?: BrowserName;
   outcome: TestOutcome;
   durationMs: number;
   /** Human description of each step ("Click button \"Login\""), for reports. */
@@ -67,6 +69,8 @@ export interface RunReport {
     aiHealing: 'off' | 'suggest' | 'auto';
     failOnFlaky: boolean;
     accessibility?: { mode: A11yMode; standard: A11yStandard; failOn?: A11yImpact; ignoreRules?: string[] };
+    /** Engines every test ran in (absent in older reports = ["chromium"]). */
+    browsers?: BrowserName[];
   };
   totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
   /** Suite-wide accessibility roll-up (rules across all tests), when --a11y was on. */

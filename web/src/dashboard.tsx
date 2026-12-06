@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { insightsApi, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
+import { insightsApi, type BrowserStat, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
 import { Btn } from './panels';
 import { A11yCard } from './a11y-dashboard';
 
@@ -11,6 +11,7 @@ import { A11yCard } from './a11y-dashboard';
  */
 
 // Status colors (state, never series identity); always shown with a label.
+const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 const C = { passed: '#0aac23', flaky: '#fbb315', failed: '#dc3c3d', line: '#257de0', grid: '#e2e8f0', axis: '#64748b' };
 
 const pct = (n: number | null | undefined, d = 0) => (n === null || n === undefined ? '–' : `${(n * 100).toFixed(d)}%`);
@@ -39,14 +40,20 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
 }) {
   const [days, setDays] = useState(30);
   const [source, setSource] = useState<'all' | 'studio' | 'ci'>('all');
+  const [browser, setBrowser] = useState<'all' | BrowserStat['browser']>('all');
+  /** Browsers seen in this workspace, kept while a browser filter is on (the filtered data only has one). */
+  const [seenBrowsers, setSeenBrowsers] = useState<BrowserStat['browser'][]>([]);
   const [minutes, setMinutes] = useState<number | undefined>(() => { const v = localStorage.getItem('minutesPerHeal'); return v ? Number(v) : undefined; });
   const [data, setData] = useState<Insights | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const canUpload = workspace.role === 'editor' || workspace.role === 'owner';
 
-  const load = useCallback(() => insightsApi.get(workspace.id, { days, source: source === 'all' ? undefined : source, minutesPerHeal: minutes })
-    .then((d) => { setData(d); setError(null); }).catch((e) => setError(e.message)), [workspace.id, days, source, minutes]);
+  const load = useCallback(() => insightsApi.get(workspace.id, { days, source: source === 'all' ? undefined : source, browser: browser === 'all' ? undefined : browser, minutesPerHeal: minutes })
+    .then((d) => {
+      setData(d); setError(null);
+      if (browser === 'all') setSeenBrowsers((d.browsers ?? []).map((b) => b.browser));
+    }).catch((e) => setError(e.message)), [workspace.id, days, source, browser, minutes]);
   useEffect(() => { void load(); }, [load, refreshKey]);
 
   const upload = async (f: File) => {
@@ -65,6 +72,10 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
           <h1 className="text-lg font-semibold text-slate-800 mr-2">Test health · {workspace.name}</h1>
           <Segmented value={String(days)} onChange={(v) => setDays(Number(v))} options={[['7', '7 days'], ['30', '30 days'], ['90', '90 days']]} label="Time range" />
           <Segmented value={source} onChange={(v) => setSource(v as typeof source)} options={[['all', 'All runs'], ['studio', 'Studio'], ['ci', 'CI']]} label="Run source" />
+          {(seenBrowsers.length > 1 || browser !== 'all') && (
+            <Segmented value={browser} onChange={(v) => setBrowser(v as typeof browser)} label="Browser"
+              options={[['all', 'All browsers'], ...seenBrowsers.map((b) => [b, BROWSER_LABEL[b]] as [string, string])]} />
+          )}
           <div className="flex-1" />
           {canUpload && (
             <label className="text-xs px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-100" title="Add a CI run: the results.json written by healwright run">
@@ -98,14 +109,35 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               </Card>
             </div>
 
+            {data.browsers && data.browsers.length > 1 && (
+              <Card title="By browser" subtitle="Pass rate per engine. A test that fails in one browser only points at a browser-specific bug.">
+                <table className="w-full text-sm" data-testid="browser-table">
+                  <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Browser</th><th>Pass rate</th><th className="text-right">Runs</th><th className="text-right">Tests</th><th className="text-right">Passed</th><th className="text-right">Flaky</th><th className="text-right">Failed</th></tr></thead>
+                  <tbody>
+                    {data.browsers.map((b) => (
+                      <tr key={b.browser} className="border-b border-slate-100">
+                        <td className="py-1.5"><button className="text-blue-700 hover:underline" onClick={() => setBrowser(b.browser)}>{BROWSER_LABEL[b.browser]}</button></td>
+                        <td className="w-40"><Meter value={b.passRate ?? 0} good /></td>
+                        <td className="text-right tabular-nums">{b.runs}</td>
+                        <td className="text-right tabular-nums">{b.testsRun}</td>
+                        <td className="text-right tabular-nums">{b.passed}</td>
+                        <td className="text-right tabular-nums">{b.flaky}</td>
+                        <td className="text-right tabular-nums">{b.failed}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card>
+            )}
+
             <Card title="Flaky tests" subtitle="Tests that passed only on retry, flipped between pass and fail, or both passed and failed on the same commit">
               {data.flaky.length === 0 ? <p className="text-sm text-slate-500">No flaky behaviour in this period.</p> : (
                 <table className="w-full text-sm" data-testid="flaky-table">
                   <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Test</th><th>Flakiness</th><th className="text-right">Runs</th><th className="text-right">Retry passes</th><th className="text-right">Flips</th><th className="text-right">Mixed commits</th><th className="text-right">Pass rate</th><th className="text-right">Last run</th></tr></thead>
                   <tbody>
                     {data.flaky.map((f) => (
-                      <tr key={f.testId} className="border-b border-slate-100">
-                        <td className="py-1.5"><TestLink id={f.testId} name={f.testName} onOpen={onOpenTest} /></td>
+                      <tr key={`${f.testId}:${f.browser ?? ''}`} className="border-b border-slate-100">
+                        <td className="py-1.5"><TestLink id={f.testId} name={f.testName} onOpen={onOpenTest} />{f.browser && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-100 text-slate-600">{BROWSER_LABEL[f.browser]}</span>}</td>
                         <td className="w-40"><Meter value={f.score} /></td>
                         <td className="text-right tabular-nums">{f.runs}</td>
                         <td className="text-right tabular-nums">{f.retryPasses}</td>
@@ -143,7 +175,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                     {data.recentCiRuns.map((b) => (
                       <tr key={b.id} className="border-b border-slate-100">
                         <td className="py-1.5">{when(b.startedAt)}</td>
-                        <td>{b.ci.provider}</td>
+                        <td>{b.ci.provider}{b.browsers?.length ? <span className="block text-[11px] text-slate-500">{b.browsers.map((x) => BROWSER_LABEL[x]).join(' · ')}</span> : null}</td>
                         <td className="truncate max-w-48">{b.ci.branch ?? '–'}{b.ci.pullRequest ? ` (#${b.ci.pullRequest})` : ''}</td>
                         <td className="font-mono text-xs">{b.ci.commit?.slice(0, 7) ?? '–'}</td>
                         <td className="text-right tabular-nums">{b.totals.passed}</td>
@@ -207,10 +239,10 @@ function Card({ title, subtitle, children }: { title: string; subtitle?: string;
   );
 }
 
-function Meter({ value }: { value: number }) {
+function Meter({ value, good }: { value: number; good?: boolean }) {
   return (
-    <div className="flex items-center gap-2" title={`Flakiness ${pct(value)}`}>
-      <div className="h-1.5 flex-1 rounded bg-slate-100"><div className="h-1.5 rounded bg-slate-500" style={{ width: `${Math.max(4, value * 100)}%` }} /></div>
+    <div className="flex items-center gap-2" title={`${good ? 'Pass rate' : 'Flakiness'} ${pct(value)}`}>
+      <div className="h-1.5 flex-1 rounded bg-slate-100"><div className={`h-1.5 rounded ${good ? 'bg-emerald-600' : 'bg-slate-500'}`} style={{ width: `${Math.max(4, value * 100)}%` }} /></div>
       <span className="text-xs tabular-nums w-9 text-right">{pct(value)}</span>
     </div>
   );
