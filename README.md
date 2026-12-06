@@ -10,7 +10,9 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 
 | | Feature | In one line | Docs |
 |---|---|---|---|
+| 🧠 | [QA test planner](#qa-test-planner) | Requirements, dev notes and Confluence pages in; risk-based plan with sanity, smoke, E2E, regression and boundary cases out | [PLANNER.md](docs/PLANNER.md) |
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
+| 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
 | 📸 | [Visual snapshots](#visual-snapshots) | Screenshot checks against approved baselines, side-by-side diff review, AI tells real changes from noise | [VISUAL.md](docs/VISUAL.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
@@ -45,6 +47,10 @@ Alerts and Members open from the sidebar's Workspace section. Pages have their o
 
 Giving a demo? **[docs/DEMO.md](docs/DEMO.md)** is a 15-minute walkthrough with ready-made data, and `npm run demo:screenshots` rebuilds every picture below from made-up team data.
 
+### QA test planner
+
+Open **🧠 Test planner**, add the requirements (PDF, Confluence page or text) and the developers' implementation notes, pick what kind of system it is (inventory, billing, compliance, HR, CRM, e-commerce, banking, healthcare, or your own), and generate. You get a risk-based test plan like a QA lead would write: a scored risk matrix, sanity, smoke, end-to-end, functional, regression, boundary, negative, security and compliance cases with steps, test data and priority, a requirement-to-case traceability table, and questions about vague or missing requirements. One click turns cases into healwright tests; export to Markdown, CSV (TestRail, Xray, Zephyr) or a Playwright skeleton. With an Anthropic API key Claude writes the plan; without one you get a rule-based draft.
+
 ### Record and replay
 
 Press **● Record** and use the site in the live view (or tick *Live window* for a real Chromium window on your desktop). Each step stores ranked locators (test id → role → label → placeholder → text → CSS → XPath), each checked by Playwright at record time. Add assertions by clicking an element, edit, reorder or disable steps, and open **Code** for a standalone `@playwright/test` spec. **▶ Run test** replays the steps with fallback locators, screenshots and logs per step, and you can replay from any step.
@@ -57,8 +63,13 @@ Add a **📸 Snapshot** step to check how a page or element looks. Each run comp
 
 ![Reviewing a visual change](docs/screenshots/visual-review.png)
 
-### Cross-browser replay
+### API steps
 
+Mix API calls into a recorded test with **+ API request**: method, URL, headers and body (with `${variables}` and `${secret.NAME}` for tokens), then checks on the status, JSON paths, headers, body or response time. The call shares the page's cookies, so it runs as the signed-in user, and **Save values** passes an id from the response to later steps. Results show each check and the response; exported code uses Playwright's `page.request`. See **[docs/API_STEPS.md](docs/API_STEPS.md)**.
+
+![An API step in the results](docs/screenshots/api-step.png)
+
+### Cross-browser replay
 Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
 
 ### AI self-healing and prompt editing
@@ -142,8 +153,10 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 |---|---|
 | [docs/DEMO.md](docs/DEMO.md) | A demo walkthrough with ready-made data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
+| [docs/API_STEPS.md](docs/API_STEPS.md) | API request steps: checks, cookies, secrets, saved values, generated code |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
+| [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
@@ -301,7 +314,7 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `ALLOWED_HOSTS` | loopback | Comma-separated extra hostnames accepted in the `Host` header (anti DNS-rebinding). Add your public hostname when exposing the studio. |
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
-| `ANTHROPIC_API_KEY` | unset | Enables AI self-healing and prompt editing with Claude |
+| `ANTHROPIC_API_KEY` | unset | Enables AI self-healing, prompt editing and AI-written test plans with Claude |
 | `AI_MODEL` | `claude-opus-5-5` | Claude model used for both features |
 | `AI_ENABLED` | auto | `false` turns AI off even when a key is set |
 | `AI_HEAL_MIN_CONFIDENCE` | `0.7` | Minimum model confidence for an AI heal to be used |
@@ -315,6 +328,9 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |
+| `PLANNER` | on | `off` turns the QA test planner off |
+| `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
+| `CONFLUENCE_ALLOWED_HOSTS` | `INTEGRATION_ALLOWED_HOSTS` | Private hosts the planner may read Confluence pages from (a self-hosted Confluence). See docs/PLANNER.md. |
 | `EXTENSION_ORIGINS` | bundled extension | Browser-extension origins allowed to call the API (`chrome-extension://<id>`, comma-separated). Replaces the default; empty turns extension access off. See docs/EXTENSION.md. |
 
 ### Docker
@@ -357,7 +373,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 165 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 175 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -371,6 +387,8 @@ npm test          # 165 tests: 20 recording/replay scenarios, generated specs ru
                   # 10 alert tests (SSRF guard, escaping, roles, sealed secrets, Slack/Teams/Jira/webhook
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
+                  # 7 API step tests (paths and checks, cookie session, saved values, secret masking,
+                  # generated code run by Playwright Test, CLI report, UI),
                   # 10 visual snapshot tests (pixel diff, baseline store, masks, AI noise check, approval API,
                   # codegen, CLI baselines, alerts, review UI),
                   # 8 cross-browser tests (engine choice in the engine, API, CLI and UI; per-browser history,
