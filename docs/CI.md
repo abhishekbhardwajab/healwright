@@ -125,6 +125,47 @@ npx healwright upload healwright-report/results.json --upload https://studio.exa
 failed upload prints a warning and does not change the exit code. With the
 GitHub Action, set the `upload-url`, `workspace` and `token` inputs.
 
+## 7. Faster feedback: shards, last failed, merge
+
+**Split a big suite across machines.** Every machine gets the same test list and takes its part with `--shard i/n`. Pass an earlier `results.json` with `--durations` and the parts are balanced by how long each test took (longest first to the least-loaded shard), instead of by count.
+
+```yaml
+jobs:
+  e2e:
+    strategy: { matrix: { shard: [1, 2, 3] } }
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: abhishekbhardwajab/healwright@main
+        with:
+          tests: healwright-tests
+          report-dir: healwright-report-${{ matrix.shard }}
+          artifact-name: healwright-${{ matrix.shard }}
+          args: --shard ${{ matrix.shard }}/3
+  report:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - run: npx healwright merge healwright-*/results.json --report-dir healwright-report
+```
+
+`healwright merge <results.json...>` combines the parts into one `index.html`, `junit.xml` and `results.json` (screenshots are copied along) and exits like a normal run. A test that appears in several inputs keeps its latest result, so merging a re-run on top of the original gives the final picture.
+
+**Re-run only what failed.** After a fix, `--last-failed healwright-report/results.json` runs just the tests that failed or were flaky in that report; nothing failed means nothing to run (exit 0).
+
+```bash
+npx healwright run healwright-tests --last-failed healwright-report/results.json --report-dir rerun
+npx healwright merge healwright-report/results.json rerun/results.json --report-dir final
+```
+
+| Option | |
+|---|---|
+| `--shard <i/n>` | Run part i of n (1-based). |
+| `--durations <results.json>` | Balance shards by earlier durations. |
+| `--last-failed <results.json>` | Only tests that failed or were flaky there. |
+
 ## Multi-tenant notes
 
 Nothing in the runner assumes a single user. Tests reach it through the same
