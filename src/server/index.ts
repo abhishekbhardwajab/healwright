@@ -33,6 +33,7 @@ import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
+import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
 import { BUILTIN_PROVIDERS } from '../integrations/providers/index.js';
@@ -103,6 +104,19 @@ export interface ServerConfig {
   minutesPerHeal?: number;
   /** Alerts to Slack, Teams, Jira and webhooks. false turns the feature off. See docs/INTEGRATIONS.md. */
   integrations?: IntegrationsConfig | false;
+  /** QA test planner. false turns it off. */
+  planner?: PlannerConfig | false;
+}
+
+export interface PlannerConfig {
+  /**
+   * Hosts ("host" or "host:port") the Confluence import may reach on a private
+   * network (a self-hosted Confluence). Public https hosts need no entry.
+   * Default: the integrations allow-list.
+   */
+  allowedHosts?: string[];
+  /** Set false to turn Confluence import off (PDF and text still work). */
+  confluence?: boolean;
 }
 
 export interface IntegrationsConfig {
@@ -211,7 +225,7 @@ export async function startServer(cfg: ServerConfig) {
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
   const uploadJson = express.json({ limit: '15mb' });
-  const bigBody = (p: string) => /^\/api\/sessions\/[^/]+\/filechooser$/.test(p) || /^\/api\/workspaces\/[^/]+\/recordings$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p);
+  const bigBody = (p: string) => /^\/api\/sessions\/[^/]+\/filechooser$/.test(p) || /^\/api\/workspaces\/[^/]+\/planner\/docs$/.test(p) || /^\/api\/workspaces\/[^/]+\/recordings$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p);
   app.use((req, res, next) => (bigBody(req.path) ? uploadJson : smallJson)(req, res, next));
   app.use((err: { status?: number; type?: string }, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (err?.type === 'entity.too.large') return res.status(413).json({ error: 'Request body too large' });
@@ -317,6 +331,11 @@ export async function startServer(cfg: ServerConfig) {
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
+  if (cfg.planner !== false) {
+    const pc = cfg.planner ?? {};
+    const plannerHttp = pc.confluence === false ? undefined : createHttpClient({ allowedHosts: pc.allowedHosts ?? ic?.allowedHosts, timeoutMs: 20_000 });
+    mountPlannerRoutes(app, { store, access, wrap, who, ai, http: plannerHttp, broadcastTo });
+  }
 
   // --- recording sessions -------------------------------------------------------
   app.post('/api/sessions', wrap(async (req) => {
@@ -779,7 +798,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.INTEGRATION_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     publicUrl: process.env.PUBLIC_URL,
   };
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations }).then((s) => {
+  // QA planner: PLANNER=off turns it off; CONFLUENCE_ALLOWED_HOSTS lets it read a self-hosted Confluence on a private network.
+  const planner = process.env.PLANNER === 'off' ? false as const : {
+    allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
+    confluence: process.env.CONFLUENCE_IMPORT !== 'off',
+  };
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, planner }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
