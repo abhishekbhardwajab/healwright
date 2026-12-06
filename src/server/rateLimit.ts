@@ -96,5 +96,7 @@ export function isExpensive(method: string, p: string): boolean {
   if (/^\/api\/auth\/sso\/[^/]+\/(start|callback)$/.test(p)) return true; // each one calls out to an identity provider
   if (method !== 'POST') return false;
   if (p === '/api/auth/sso/token') return true;
-  return p === '/api/sessions' || p === '/api/auth/login' || p === '/api/auth/setup' || p === '/api/auth/accept-invite' || /^\/api\/tests\/[^/]+\/run$/.test(p) || /^\/api\/tests\/[^/]+\/ai\/edit$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p) || /^\/api\/workspaces\/[^/]+\/integrations\/[^/]+\/test$/.test(p);
+  return p === '/api/sessions' || p === '/api/auth/login' || p === '/api/auth/setup' || p === '/api/auth/accept-invite' || /^\/api\/tests\/[^/]+\/run$/.test(p) || /^\/api\/tests\/[^/]+\/ai\/edit$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p) || /^\/api\/workspaces\/[^/]+\/integrations\/[^/]+\/test$/.test(p)
+    // QA planner: generating a plan calls the AI; documents are parsed (PDF) or fetched (Confluence).
+    || /^\/api\/workspaces\/[^/]+\/planner\/(plans|docs|docs\/confluence)$/.test(p);
 }
