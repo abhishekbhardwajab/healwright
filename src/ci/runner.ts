@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
+import { describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
 import { ReplayEngine } from '../replay/ReplayEngine.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -32,10 +32,12 @@ export interface RunOptions {
   /** Write fixes that pass the auto-heal gate back to single-test JSON files. */
   updateTests?: boolean;
   failOnFlaky?: boolean;
+  /** Run every test in each of these engines (default ["chromium"]). */
+  browsers?: BrowserName[];
   ci?: CiMetadata;
   /** Progress callback, e.g. for console output. */
   onResult?: (r: TestRunResult, index: number, total: number) => void;
-  onStart?: (t: LoadedTest, attempt: number) => void;
+  onStart?: (t: LoadedTest, attempt: number, browser: BrowserName) => void;
   env?: NodeJS.ProcessEnv;
   /**
    * Where shared steps (flows) come from: by default the loaded tests marked
@@ -97,19 +99,20 @@ function firstFailure(e: Execution): { error?: string; failedStep?: number } {
   return { error: log?.message ?? `Execution ${e.status}` };
 }
 
-async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault, sessions: SessionCache): Promise<TestRunResult> {
+async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault, sessions: SessionCache): Promise<TestRunResult> {
   let resolved: TestCase;
   try { resolved = resolveFlows(item.test, o.flows ?? (() => undefined)); }
   catch (e) {
     if (!(e instanceof FlowError)) throw e;
-    return { testId: item.test.id, name: item.test.name, projectId: item.test.projectId, source: item.source, outcome: 'failed', durationMs: 0, stepNames: item.test.actions.map((a) => a.name || describeAction(a)), attempts: [], healedSteps: 0, healProposals: [], error: e.message };
+    return { testId: item.test.id, name: item.test.name, projectId: item.test.projectId, source: item.source, outcome: 'failed', durationMs: 0, stepNames: item.test.actions.map((a) => a.name || describeAction(a)), attempts: [], healedSteps: 0, healProposals: [], error: e.message, browser };
   }
   const test = o.baseUrl ? withBaseUrl(resolved, o.baseUrl) : resolved;
   const attempts: Execution[] = [];
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
-    o.onStart?.(item, attempt);
+    o.onStart?.(item, attempt, browser);
     const engine = new ReplayEngine(test, {
+      browser,
       stepTimeoutMs: o.stepTimeoutMs,
       screenshots: o.screenshots ?? 'on-failure',
       variables: o.variables,
@@ -130,6 +133,7 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     name: item.test.name,
     projectId: item.test.projectId,
     source: item.source,
+    browser,
     outcome,
     durationMs: Date.now() - started,
     stepNames: test.actions.map((a) => (a.name || describeAction(a)) + (a.disabled ? ' (disabled)' : '')),
@@ -139,7 +143,8 @@ async function runOne(item: LoadedTest, o: Required<Pick<RunOptions, 'retries' |
     ...(outcome === 'failed' ? firstFailure(last) : {}),
   };
 
-  if (o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
+  // With several browsers only the first one writes fixes back, so two engines never race on one file.
+  if (writeBack && o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
     // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
     // Fixes inside shared steps belong to the flow's own file; they are reported, not written here.
     const safe = selectAutoApplicable(last.healProposals.filter((h) => !h.flowId), o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
@@ -164,21 +169,26 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
   const library = new Map(tests.filter((t) => t.test.kind === 'flow').map((t) => [t.test.id, t.test]));
   const flowLookup: FlowLookup = (id) => opts.flows?.(id) ?? library.get(id);
   tests = tests.filter((t) => t.test.kind !== 'flow');
-  const sessions = new SessionCache();
+  // Saved sign-ins are kept per browser engine.
+  const sessionsByBrowser = new Map<BrowserName, SessionCache>();
+  const sessionsFor = (b: BrowserName) => { let c = sessionsByBrowser.get(b); if (!c) sessionsByBrowser.set(b, c = new SessionCache()); return c; };
   const { vault } = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flowLookup); } catch { return t.test; } }), env);
+  const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
   const startedAt = Date.now();
-  const results: TestRunResult[] = new Array(tests.length);
+  // Test-major order: every browser of the first test, then the next test, so results group by test.
+  const jobs = tests.flatMap((t) => browsers.map((b, k) => ({ t, b, writeBack: k === 0 })));
+  const results: TestRunResult[] = new Array(jobs.length);
   let next = 0;
   let done = 0;
   const worker = async () => {
-    while (next < tests.length) {
+    while (next < jobs.length) {
       const i = next++;
-      results[i] = await runOne(tests[i], { ...o, flows: flowLookup }, vault, sessions);
-      o.onResult?.(results[i], ++done, tests.length);
+      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, { ...o, flows: flowLookup }, vault, sessionsFor(jobs[i].b));
+      o.onResult?.(results[i], ++done, jobs.length);
     }
   };
   try {
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(o.workers, tests.length)) }, worker));
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(o.workers, jobs.length)) }, worker));
   } finally {
     await closeBrowser();
   }
@@ -190,7 +200,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     startedAt,
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
-    options: { baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky },
+    options: { baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, browsers },
     totals: {
       total: results.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
       healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),

@@ -1,3 +1,4 @@
+import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import type { Action, TestCase } from '@model/actions';
 import { describeAction } from '@model/actions';
@@ -9,7 +10,7 @@ import { Btn, Field } from './panels';
  * that many tests run in place. Fix the flow once and every test that uses it
  * is fixed. Flows can keep their sign-in, so later tests start signed in.
  */
-export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onUse, onChanged, onClose }: {
+export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onUse, onChanged }: {
   workspace: { id: string; name: string; role: Role };
   tests: TestCase[];
   /** The test open in the studio, if any (to insert a flow, or extract steps from). */
@@ -18,7 +19,6 @@ export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onU
   onOpenTest: (id: string) => void;
   onUse: (flow: FlowSummary, params: Record<string, string>) => void;
   onChanged: () => void;
-  onClose: () => void;
 }) {
   const canEdit = workspace.role !== 'viewer';
   const [data, setData] = useState<{ flows: FlowSummary[]; savedSessions: number } | null>(null);
@@ -33,15 +33,11 @@ export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onU
   const normal = tests.filter((t) => t.kind !== 'flow');
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto p-4" data-testid="flows-page">
+    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="flows-page">
       <div className="max-w-5xl mx-auto space-y-4">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Shared steps</h1>
-          <span className="text-sm text-slate-500">in {workspace.name}</span>
-          <div className="flex-1" />
+        <PageHeader page="flows">
           {canEdit && !!data?.savedSessions && <Btn data-testid="flows-forget" onClick={act(() => flowsApi.forgetSessions(workspace.id), 'Saved sign-ins forgotten: the next runs sign in again')} title="After a password change, or to test the sign-in itself">Forget {data.savedSessions} saved sign-in(s)</Btn>}
-          <Btn onClick={onClose}>Back to tests</Btn>
-        </div>
+        </PageHeader>
         <p className="text-sm text-slate-600">
           Record common steps once (<b>Log in</b>, <b>Add a product to the cart</b>) and use them in any test. When the sign-in page changes, fix
           the shared steps once and every test that uses them is fixed. Turn on <b>Reuse sign-in</b> and only the first test of a run signs in:

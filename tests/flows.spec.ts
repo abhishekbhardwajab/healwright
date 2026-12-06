@@ -243,7 +243,7 @@ test('Shared steps page: make shared steps from a test and add them to another',
   const other = (await api<TestCase>('POST', '/api/tests', { name: 'Profile', workspaceId: ws, actions: [] })).json;
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(`${base}/?workspace=${ws}`);
-  await page.getByTestId('flows-btn').click();
+  await page.getByTestId('nav-flows').click();
   await expect(page.getByTestId('flows-empty')).toBeVisible();
   await page.getByTestId('extract-test').selectOption({ label: 'Sign in then search' });
   await page.getByTestId('extract-from').fill('1');
@@ -255,9 +255,9 @@ test('Shared steps page: make shared steps from a test and add them to another',
   await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/shared-steps.png') });
 
   // open another test and add the shared steps to it from the page
-  await page.getByRole('button', { name: 'Back to tests' }).click();
+  await page.getByTestId('nav-studio').click();
   await page.getByTestId('test-select').selectOption(other.id);
-  await page.getByTestId('flows-btn').click();
+  await page.getByTestId('nav-flows').click();
   await page.getByTestId('flow-use').click();
   await page.locator('input[placeholder^="user"]').fill('test-user');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
