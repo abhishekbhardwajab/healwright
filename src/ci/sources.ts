@@ -4,6 +4,7 @@ import type { TestCase } from '../model/actions.js';
 import { JsonFileStore, type Store } from '../store/Store.js';
 import { LocalKeyProvider, isSealed } from '../store/crypto.js';
 import type { LoadedTest } from './types.js';
+import { FileSnapshotStore, type BaselineMeta, type SnapshotKey, type SnapshotStore } from '../visual/store.js';
 
 /**
  * Where a CI run gets its tests from. Three adapters ship:
@@ -18,6 +19,8 @@ import type { LoadedTest } from './types.js';
 export interface TestSource {
   describe(): string;
   load(): Promise<LoadedTest[]>;
+  /** Where this source keeps visual snapshot baselines, if it has its own. */
+  baselines?(tenant: string): SnapshotStore;
 }
 
 export class ConfigError extends Error {}
@@ -81,7 +84,8 @@ export class FileSource implements TestSource {
 function walk(dir: string): string[] {
   const out: string[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.name.startsWith('.') || e.name === 'node_modules') continue;
+    // __snapshots__ holds visual baselines (PNG + JSON metadata), not tests.
+    if (e.name.startsWith('.') || e.name === 'node_modules' || e.name === '__snapshots__') continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...walk(p));
     else if (e.isFile() && e.name.endsWith('.json')) out.push(p);
@@ -97,6 +101,8 @@ function walk(dir: string): string[] {
 export class StoreSource implements TestSource {
   constructor(private dataDir: string, private tenant = 'default') {}
   describe() { return `store:${this.dataDir}`; }
+  /** The studio's own baselines (<data-dir>/snapshots). Written only with --update-snapshots. */
+  baselines() { return new FileSnapshotStore(path.join(this.dataDir, 'snapshots')); }
 
   open(): Store {
     const db = path.join(this.dataDir, 'db.json');
@@ -124,6 +130,7 @@ export class StoreSource implements TestSource {
 export class ServerSource implements TestSource {
   constructor(private baseUrl: string, private token?: string, private fetchImpl: typeof fetch = fetch) {}
   describe() { return `server:${this.baseUrl}`; }
+  baselines(): SnapshotStore { return new ServerSnapshotStore(this.baseUrl, this.token, this.fetchImpl); }
 
   async load(): Promise<LoadedTest[]> {
     const url = new URL('/api/tests', this.baseUrl);
@@ -138,6 +145,37 @@ export class ServerSource implements TestSource {
     const src = this.describe();
     return list.map((r, i) => ({ test: toTestCase(r, `test-${i + 1}`), source: src }));
   }
+}
+
+/**
+ * Reads a studio's approved baselines over its API (viewer role). Read-only:
+ * new baselines are approved in the studio, or written to a local folder with
+ * --snapshot-dir and --update-snapshots.
+ */
+export class ServerSnapshotStore implements SnapshotStore {
+  constructor(private baseUrl: string, private token?: string, private fetchImpl: typeof fetch = fetch) {}
+  private url(k: SnapshotKey, meta = false) {
+    const u = new URL(`/api/tests/${encodeURIComponent(k.testId)}/snapshots/${encodeURIComponent(k.actionId)}`, this.baseUrl);
+    u.searchParams.set('browser', k.browser);
+    if (meta) u.searchParams.set('meta', '1');
+    return u;
+  }
+  private headers() { return this.token ? { authorization: `Bearer ${this.token}` } : undefined; }
+  async get(k: SnapshotKey) {
+    const res = await this.fetchImpl(this.url(k), { headers: this.headers() });
+    if (res.status === 404) return undefined;
+    if (!res.ok) throw new Error(`Could not read the baseline from ${this.baseUrl}: HTTP ${res.status}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+  async meta(k: SnapshotKey) {
+    const res = await this.fetchImpl(this.url(k, true), { headers: this.headers() });
+    return res.ok ? ((await res.json()) as BaselineMeta | null) ?? undefined : undefined;
+  }
+  private readOnly(): never { throw new Error('Baselines in a studio are approved in the studio. To write baselines from the command line, export the tests and use --snapshot-dir.'); }
+  async put(): Promise<BaselineMeta> { this.readOnly(); }
+  async delete() { this.readOnly(); }
+  async deleteTest() { this.readOnly(); }
+  async copyTest(): Promise<number> { this.readOnly(); }
 }
 
 export interface Filter {
