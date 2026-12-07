@@ -43,10 +43,13 @@ export function junitXml(r: RunReport): string {
   for (const t of r.tests) byProject.set(t.projectId, [...(byProject.get(t.projectId) ?? []), t]);
   const out: string[] = ['<?xml version="1.0" encoding="UTF-8"?>'];
   const total = (r.finishedAt - r.startedAt);
-  out.push(`<testsuites name="healwright" tests="${r.totals.total}" failures="${r.totals.failed}" errors="0" skipped="${r.totals.skipped}" time="${secs(total)}">`);
+  // A quarantined failure is written as skipped (with the failure in its message), so CI tools do not mark the build red.
+  const isFailure = (t: TestRunResult) => t.outcome === 'failed' && !t.quarantined;
+  const isSkip = (t: TestRunResult) => t.outcome === 'skipped' || (t.outcome === 'failed' && !!t.quarantined);
+  out.push(`<testsuites name="healwright" tests="${r.totals.total}" failures="${r.tests.filter(isFailure).length}" errors="0" skipped="${r.tests.filter(isSkip).length}" time="${secs(total)}">`);
   for (const [project, tests] of byProject) {
-    const failures = tests.filter((t) => t.outcome === 'failed').length;
-    const skipped = tests.filter((t) => t.outcome === 'skipped').length;
+    const failures = tests.filter(isFailure).length;
+    const skipped = tests.filter(isSkip).length;
     const time = tests.reduce((n, t) => n + t.durationMs, 0);
     out.push(`  <testsuite name="${xml(project)}" tests="${tests.length}" failures="${failures}" errors="0" skipped="${skipped}" time="${secs(time)}" timestamp="${new Date(r.startedAt).toISOString()}">`);
     out.push(`    <properties><property name="tenant" value="${xml(r.tenant)}"/>${r.ci.commit ? `<property name="commit" value="${xml(r.ci.commit)}"/>` : ''}</properties>`);
@@ -62,14 +65,18 @@ export function junitXml(r: RunReport): string {
         ...(t.healProposals.length ? [['healProposals', String(t.healProposals.length)]] : []),
         ...(t.accessibility ? [['a11yViolations', String(t.accessibility.totals.nodes)], ['a11yRules', t.accessibility.violations.map((v) => v.id).join(',')]] : []),
         ...(t.triage ? [['triage', t.triage.category], ['triageHeadline', t.triage.headline]] : []),
+        ...(t.retryNote ? [['retry', t.retryNote]] : []),
+        ...(t.quarantined ? [['quarantined', 'true'], ...(t.quarantined.reason ? [['quarantineReason', t.quarantined.reason]] : [])] : []),
       ];
       out.push(`      <properties>${props.map(([k, v]) => `<property name="${k}" value="${xml(v)}"/>`).join('')}</properties>`);
-      if (t.outcome === 'failed') {
+      if (t.outcome === 'failed' && t.quarantined) {
+        out.push(`      <skipped message="${xml(`Quarantined${t.quarantined.reason ? ` (${t.quarantined.reason})` : ''}; failure not counted: ${t.error ?? 'failed'}`)}"/>`);
+      } else if (t.outcome === 'failed') {
         const s = t.failedStep !== undefined ? last?.steps[t.failedStep] : undefined;
         const why = t.triage ? `[${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\nNext: ${t.triage.nextStep}\n\n` : '';
         out.push(`      <failure message="${xml(t.error ?? 'failed')}" type="${s ? 'StepFailed' : 'ExecutionFailed'}">${xml(why + (s?.error ?? t.error ?? ''))}</failure>`);
       }
-      if (t.outcome === 'skipped') out.push('      <skipped/>');
+      if (t.outcome === 'skipped') out.push(t.quarantined ? `      <skipped message="${xml(`Quarantined${t.quarantined.reason ? ` (${t.quarantined.reason})` : ''}; not run`)}"/>` : '      <skipped/>');
       if (last) out.push(`      <system-out>${xml(stepLog(last))}</system-out>`);
       if (t.outcome === 'flaky') {
         const earlier = t.attempts.slice(0, -1).map((e, i) => `--- attempt ${i + 1} (${e.status}) ---\n${stepLog(e)}`).join('\n');
@@ -83,7 +90,7 @@ export function junitXml(r: RunReport): string {
   return out.join('\n') + '\n';
 }
 
-const BADGE: Record<string, string> = { passed: '#15803d', failed: '#b91c1c', flaky: '#b45309', skipped: '#6b7280', healed: '#7c3aed' };
+const BADGE: Record<string, string> = { passed: '#15803d', failed: '#b91c1c', flaky: '#b45309', skipped: '#6b7280', healed: '#7c3aed', quarantined: '#475569' };
 
 /** One self-contained HTML file. Screenshots are linked relative to the report folder. */
 export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
@@ -119,8 +126,8 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
       : '';
     const a11y = t.accessibility ? a11yHtml(t.accessibility) : '';
     const logs = last ? `<details><summary>Log</summary><pre>${html(stepLog(last))}</pre></details>` : '';
-    return `<details class="t" ${t.outcome === 'failed' ? 'open' : ''}><summary>${badge(t.outcome)} <b>${html(resultName(t, tagged))}</b> <span class="m">${html(t.projectId)} · ${html(t.source)} · ${secs(t.durationMs)}s${t.attempts.length > 1 ? ` · ${t.attempts.length} attempts` : ''}${t.healedSteps ? ` · ${t.healedSteps} healed step(s)` : ''}${t.accessibility?.totals.nodes ? ` · ${t.accessibility.totals.nodes} a11y issue(s)` : ''}</span></summary>
-${t.error ? `<p class="err">${html(t.error)}</p>` : ''}${t.triage ? triageHtml(t.triage) : ''}${t.updatedFile ? `<p>Fixes written to <code>${html(t.updatedFile)}</code></p>` : ''}
+    return `<details class="t" ${t.outcome === 'failed' && !t.quarantined ? 'open' : ''}><summary>${badge(t.outcome)}${t.quarantined ? ` ${badge('quarantined')}` : ''} <b>${html(resultName(t, tagged))}</b> <span class="m">${html(t.projectId)} · ${html(t.source)} · ${secs(t.durationMs)}s${t.attempts.length > 1 ? ` · ${t.attempts.length} attempts` : ''}${t.healedSteps ? ` · ${t.healedSteps} healed step(s)` : ''}${t.accessibility?.totals.nodes ? ` · ${t.accessibility.totals.nodes} a11y issue(s)` : ''}</span></summary>
+${t.error ? `<p class="err">${html(t.error)}</p>` : ''}${t.quarantined ? `<p>Quarantined${t.quarantined.reason ? `: ${html(t.quarantined.reason)}` : ''}. Its result is reported but does not fail the build.</p>` : ''}${t.retryNote ? `<p>${html(t.retryNote)}</p>` : ''}${t.triage ? triageHtml(t.triage) : ''}${t.updatedFile ? `<p>Fixes written to <code>${html(t.updatedFile)}</code></p>` : ''}
 <table><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Detail</th><th>ms</th><th>Screenshot</th></tr></thead><tbody>${steps}</tbody></table>${heals}${a11y}${logs}</details>`;
   }).join('\n');
   const T = r.totals;
@@ -200,11 +207,13 @@ const order = (t: TestRunResult) => ({ failed: 0, flaky: 1, passed: 2, skipped: 
 /** Markdown summary: GitHub job summary, PR comments, chat notifications. */
 export function markdownSummary(r: RunReport, reportUrl?: string): string {
   const T = r.totals;
-  const icon = T.failed ? '❌' : T.flaky ? '⚠️' : '✅';
+  const blocking = r.tests.filter((t) => !t.quarantined);
+  const icon = blocking.some((t) => t.outcome === 'failed') ? '❌' : blocking.some((t) => t.outcome === 'flaky') ? '⚠️' : '✅';
   const lines = [
-    `### ${icon} healwright: ${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky (${T.total} tests, ${secs(r.finishedAt - r.startedAt)}s)`,
+    `### ${icon} healwright: ${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky${T.quarantined ? `, ${T.quarantined} quarantined` : ''} (${T.total} tests, ${secs(r.finishedAt - r.startedAt)}s)`,
     '',
   ];
+  if (T.quarantined) lines.push(`_Quarantined tests still run and are listed below, but they do not fail the build._`, '');
   if (r.triage?.length) {
     lines.push('**Why tests failed**', '');
     for (const c of r.triage) lines.push(`- **${CATEGORY_LABEL[c.category]}** (${c.tests.length} test${c.tests.length > 1 ? 's' : ''}): ${md(c.headline)}. _${md(c.nextStep)}_`);
@@ -225,7 +234,7 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
   if (notable.length) {
     lines.push('| Test | Result | Detail |', '| --- | --- | --- |');
     for (const t of notable.sort((a, b) => order(a) - order(b))) {
-      const detail = [t.triage ? `[${CATEGORY_LABEL[t.triage.category]}]` : '', t.error, t.healedSteps ? `${t.healedSteps} healed step(s)` : '', t.healProposals.length ? `${t.healProposals.length} locator fix(es) to review` : '', t.updatedFile ? 'fixes written back' : '']
+      const detail = [t.quarantined ? 'quarantined' : '', t.triage ? `[${CATEGORY_LABEL[t.triage.category]}]` : '', t.error, t.retryNote ?? '', t.healedSteps ? `${t.healedSteps} healed step(s)` : '', t.healProposals.length ? `${t.healProposals.length} locator fix(es) to review` : '', t.updatedFile ? 'fixes written back' : '']
         .filter(Boolean).join('; ');
       lines.push(`| ${md(resultName(t, tagged))} | ${t.outcome} | ${md(detail)} |`);
     }
@@ -286,7 +295,8 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
   for (const t of r.tests) {
     // Annotations want a repo-relative path with forward slashes (sources use backslashes on Windows runners).
     const file = t.source.endsWith('.json') && !t.source.startsWith('/') && !path.isAbsolute(t.source) ? `file=${prop(t.source.replace(/\\/g, '/'))},` : '';
-    if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${resultName(t, tagged)}`)}::${esc((t.error ?? 'failed') + (t.triage ? `\nWhy: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\nNext: ${t.triage.nextStep}` : ''))}`);
+    if (t.outcome === 'failed' && t.quarantined) log(`::warning ${file}title=${prop(`healwright quarantined: ${resultName(t, tagged)}`)}::${esc(`Failed, but the test is quarantined so the build stays green: ${t.error ?? 'failed'}`)}`);
+    else if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${resultName(t, tagged)}`)}::${esc((t.error ?? 'failed') + (t.triage ? `\nWhy: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\nNext: ${t.triage.nextStep}` : ''))}`);
     else if (t.outcome === 'flaky') log(`::warning ${file}title=${prop(`healwright flaky: ${resultName(t, tagged)}`)}::${esc(`Passed on attempt ${t.attempts.length} of ${t.attempts.length}`)}`);
     if (t.outcome !== 'failed' && t.accessibility?.totals.nodes) log(`::warning ${file}title=${prop(`healwright a11y: ${resultName(t, tagged)}`)}::${esc(`${a11ySummary(t.accessibility)}: ${t.accessibility.violations.slice(0, 3).map((v) => v.help).join('; ')}`)}`);
     if (t.outcome === 'failed' || t.outcome === 'flaky') continue;
@@ -295,7 +305,7 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, markdownSummary(r) + '\n');
   if (env.GITHUB_OUTPUT) {
     const T = r.totals;
-    appendFileSync(env.GITHUB_OUTPUT, [`total=${T.total}`, `passed=${T.passed}`, `failed=${T.failed}`, `flaky=${T.flaky}`, `healed-steps=${T.healedSteps}`, `a11y-violations=${r.accessibility?.totals.nodes ?? 0}`, `report-dir=${files.dir}`, `junit=${files.junit}`, `html=${files.html}`, `results=${files.json}`].join('\n') + '\n');
+    appendFileSync(env.GITHUB_OUTPUT, [`total=${T.total}`, `passed=${T.passed}`, `failed=${T.failed}`, `flaky=${T.flaky}`, `quarantined=${T.quarantined ?? 0}`, `healed-steps=${T.healedSteps}`, `a11y-violations=${r.accessibility?.totals.nodes ?? 0}`, `report-dir=${files.dir}`, `junit=${files.junit}`, `html=${files.html}`, `results=${files.json}`].join('\n') + '\n');
   }
 }
 
@@ -304,7 +314,9 @@ export function consoleLine(t: TestRunResult, i: number, n: number, tty = !!proc
   const c = (code: number, s: string) => (tty ? `\u001b[${code}m${s}\u001b[0m` : s);
   const mark = { passed: c(32, 'PASS'), failed: c(31, 'FAIL'), flaky: c(33, 'FLAKY'), skipped: c(90, 'SKIP') }[t.outcome];
   const extra = [t.device ?? '', t.healedSteps ? `${t.healedSteps} healed` : '', t.attempts.length > 1 ? `${t.attempts.length} attempts` : '', t.accessibility?.totals.nodes ? `a11y: ${a11ySummary(t.accessibility)}` : ''].filter(Boolean).join(', ');
-  const why = t.triage && t.outcome !== 'passed' ? `\n        why: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\n        next: ${t.triage.nextStep}` : '';
-  return `[${i}/${n}] ${mark} ${t.browser && t.browser !== 'chromium' ? resultName(t, true) : t.name} (${secs(t.durationMs)}s${extra ? `, ${extra}` : ''})${t.error ? `\n        ${t.error}` : ''}${why}`;
+  const why = (t.triage && t.outcome !== 'passed' ? `\n        why: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\n        next: ${t.triage.nextStep}` : '')
+    + (t.retryNote ? `\n        ${t.retryNote}` : '');
+  const q = t.quarantined ? ` ${c(90, '(quarantined: does not fail the build)')}` : '';
+  return `[${i}/${n}] ${mark}${q} ${t.browser && t.browser !== 'chromium' ? resultName(t, true) : t.name} (${secs(t.durationMs)}s${extra ? `, ${extra}` : ''})${t.error ? `\n        ${t.error}` : ''}${why}`;
 }
 

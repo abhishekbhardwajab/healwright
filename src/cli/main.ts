@@ -10,7 +10,8 @@ import type { A11yImpact, A11yMode, A11yOptions } from '../a11y/types.js';
 import { STANDARD_TAGS, type A11yStandard } from '../a11y/standards.js';
 import { a11ySummary } from '../a11y/scan.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
-import { detectCi, exitCodeFor, expandDataRows, exportBaselines, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { QUARANTINE_MODES, detectCi, exitCodeFor, expandDataRows, exportBaselines, exportTests, runSuite, vaultFor, type QuarantineMode } from '../ci/runner.js';
+import { MAX_RETRIES, MAX_RETRY_DELAY_MS, isRetryOn, type RetryOn } from '../triage/retry.js';
 import { loadRowsFile, type DataRow } from '../data/rows.js';
 import { newSeed } from '../data/generators.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
@@ -40,6 +41,8 @@ Usage:
   healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
   healwright merge <results.json...> [--report-dir <dir>]   (combine shard reports into one)
+  healwright quarantine <add|remove|list> [test files or folders...] [--reason <text>]
+                           Mark known-flaky tests: they still run, but their failures do not fail the build
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -70,7 +73,15 @@ Running:
   --base-url <url>         Run against another environment: replaces the origin tests were recorded on
                            (default: HEALWRIGHT_BASE_URL)
   --workers <n>            Tests in parallel (default 1)
-  --retries <n>            Re-run a failed test up to n times; passing on a re-run is reported as flaky (default 0)
+  --retries <n>            Re-run a failed test up to n times (max ${MAX_RETRIES}); passing on a re-run is reported
+                           as flaky (default 0, or HEALWRIGHT_RETRIES)
+  --retry-on <which>       Which failures get a re-run: transient (default) = environment problems, timeouts and
+                           elements that never appeared; any = every failure. Product bugs (server 500s, page
+                           errors), failed checks, visual changes and data clashes fail at once with transient.
+  --retry-delay <sec>      Wait before a re-run; doubles on each further attempt, max 60 (default 0)
+  --step-retries <n>       Re-try a failing step this many times inside one run before it fails (default 1)
+  --quarantine <mode>      Quarantined tests: run (default; reported, never fail the build) | skip | off (count
+                           them like any other test). Mark them with healwright quarantine or in the studio.
   --test-timeout <sec>     Wall-clock limit per test attempt (default 300)
   --step-timeout <sec>     Wait limit per step (default 10)
   --screenshots <mode>     on-failure (default) | every-step | off
@@ -170,6 +181,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'desktop') return await desktopCmd(rest, io);
     if (cmd === 'lint') return await lintCmd(rest, io);
     if (cmd === 'merge') return await mergeCmd(rest, io);
+    if (cmd === 'quarantine') return await quarantineCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
@@ -230,6 +242,10 @@ async function run(args: string[], io: Io): Promise<number> {
       browser: { type: 'string', multiple: true },
       workers: { type: 'string' },
       retries: { type: 'string' },
+      'retry-on': { type: 'string' },
+      'retry-delay': { type: 'string' },
+      'step-retries': { type: 'string' },
+      quarantine: { type: 'string' },
       'test-timeout': { type: 'string' },
       'step-timeout': { type: 'string' },
       screenshots: { type: 'string' },
@@ -298,7 +314,15 @@ async function run(args: string[], io: Io): Promise<number> {
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
   const workers = int(values.workers, 'workers', 1, 1);
-  const retries = int(values.retries, 'retries', 0, 0);
+  const retries = int(values.retries ?? env.HEALWRIGHT_RETRIES, 'retries', 0, 0);
+  if (retries > MAX_RETRIES) throw new ConfigError(`--retries must be at most ${MAX_RETRIES}`);
+  const retryOn = (values['retry-on'] ?? env.HEALWRIGHT_RETRY_ON ?? 'transient') as RetryOn;
+  if (!isRetryOn(retryOn)) throw new ConfigError('--retry-on must be transient or any');
+  const retryDelayMs = Math.min(MAX_RETRY_DELAY_MS, int(values['retry-delay'], 'retry-delay', 0, 0) * 1000);
+  const stepRetries = values['step-retries'] !== undefined ? int(values['step-retries'], 'step-retries', 0, 1) : undefined;
+  if (stepRetries !== undefined && stepRetries > MAX_RETRIES) throw new ConfigError(`--step-retries must be at most ${MAX_RETRIES}`);
+  const quarantine = (values.quarantine ?? env.HEALWRIGHT_QUARANTINE ?? 'run') as QuarantineMode;
+  if (!QUARANTINE_MODES.includes(quarantine)) throw new ConfigError('--quarantine must be run, skip or off');
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
   const stepTimeoutMs = int(values['step-timeout'], 'step-timeout', 1, 10) * 1000;
 
@@ -384,10 +408,12 @@ async function run(args: string[], io: Io): Promise<number> {
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
   const runCount = expandDataRows(tests, dataRows).length;
-  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}${retries ? ` on ${retryOn} failures${retryDelayMs ? `, ${retryDelayMs / 1000}s apart` : ''}` : ''}, data seed ${seed})`);
+  const quarantinedCount = tests.filter((t) => t.test.quarantine).length;
+  if (quarantinedCount && quarantine !== 'off') io.out(`healwright: ${quarantinedCount} quarantined test(s) ${quarantine === 'skip' ? 'will be skipped' : 'run, but cannot fail the build'} (--quarantine ${quarantine === 'skip' ? 'run' : 'off'} to change)`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
+    artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows, network,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
@@ -396,7 +422,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const files = writeReports(report, reportDir, artifactsDir);
   publishToGitHub(report, files, env, io.out);
   const T = report.totals;
-  io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
+  io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky${T.quarantined ? ` (${T.quarantined} quarantined, not failing the build)` : ''}, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
   if (report.accessibility) io.out(`Accessibility (${report.accessibility.standardLabel}): ${a11ySummary(report.accessibility)} on ${report.accessibility.pagesScanned} page(s)`);
   const causes = triageLines(report);
   if (causes.length) io.out(`\nWhy tests failed (${causes.length} root cause${causes.length > 1 ? 's' : ''}):\n${causes.map((l) => `  - ${l}`).join('\n')}`);
@@ -532,4 +558,38 @@ async function uploadCmd(args: string[], io: Io): Promise<number> {
   catch (e) { throw new ConfigError(`Cannot read ${positionals[0]}: ${(e as Error).message}`); }
   const ok = await sendReport(report, server, values.workspace ?? io.env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? io.env.STUDIO_TOKEN, io);
   return ok ? EXIT.OK : EXIT.TESTS_FAILED;
+}
+
+/** healwright quarantine add|remove|list <files or folders> [--reason <text>]: edits single-test JSON files in place. */
+async function quarantineCmd(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args, allowPositionals: true, strict: true,
+    options: { reason: { type: 'string' }, grep: { type: 'string' }, project: { type: 'string' } },
+  });
+  const [action, ...paths] = positionals;
+  if (!action || !['add', 'remove', 'list'].includes(action)) throw new ConfigError('Usage: healwright quarantine <add|remove|list> [test files or folders...] [--reason <text>] [--grep <regex>]');
+  if (values.reason !== undefined && values.reason.length > 300) throw new ConfigError('--reason must be at most 300 characters');
+  const src = new FileSource(paths.length ? paths : ['.'], io.cwd);
+  const tests = filterTests(await src.load(), { project: values.project, grep: values.grep }).filter((t) => t.test.kind !== 'flow');
+  if (action === 'list') {
+    const q = tests.filter((t) => t.test.quarantine);
+    for (const t of q) io.out(`${t.test.id}\t${t.test.name}\t${t.source}\t${new Date(t.test.quarantine!.at).toISOString().slice(0, 10)}${t.test.quarantine!.reason ? `\t${t.test.quarantine!.reason}` : ''}`);
+    io.out(`${q.length} quarantined test(s)`);
+    return EXIT.OK;
+  }
+  if (action === 'add' && !values.grep && !paths.length) throw new ConfigError('Name the test files (or use --grep) to quarantine');
+  let changed = 0;
+  for (const t of tests) {
+    if (!t.file) { io.err(`healwright: ${t.test.name}: only single-test JSON files can be changed (${t.source})`); continue; }
+    if (action === 'add' && t.test.quarantine) continue;
+    if (action === 'remove' && !t.test.quarantine) continue;
+    const raw = JSON.parse(readFileSync(t.file, 'utf8')) as Record<string, unknown>;
+    if (action === 'add') raw.quarantine = { ...(values.reason ? { reason: values.reason } : {}), by: 'cli', at: Date.now() };
+    else delete raw.quarantine;
+    writeFileSync(t.file, JSON.stringify(raw, null, 2) + '\n');
+    io.out(`${action === 'add' ? 'Quarantined' : 'Released'}: ${t.test.name} (${t.source})`);
+    changed++;
+  }
+  io.out(`${changed} test(s) ${action === 'add' ? 'quarantined' : 'taken out of quarantine'}`);
+  return EXIT.OK;
 }

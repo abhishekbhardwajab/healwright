@@ -6,6 +6,7 @@ import type { HealRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord, 
 import type { A11yReport } from '../a11y/types.js';
 import { IMPACT_ORDER } from '../a11y/types.js';
 import { TRIAGE_CATEGORIES, type Triage, type TriageCategory } from '../triage/types.js';
+import { triageExecution } from '../triage/classify.js';
 
 /** Bounds for an uploaded results.json, so one upload cannot bloat the store. */
 export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200, text: 300, a11yRules: 100 } as const;
@@ -81,29 +82,34 @@ function safeLabel(sel: HealProposal['selectors'][number]): string | undefined {
  * A studio execution as a history record. Partial runs (one step, or "run from
  * here") and stopped runs are not history: they would skew pass rates.
  */
-export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' | 'projectId' | 'actions'>, opts: { autoApplied?: Set<string> } = {}): RunRecord | undefined {
+export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' | 'projectId' | 'actions'>, opts: { autoApplied?: Set<string>; earlier?: Execution[] } = {}): RunRecord | undefined {
   if (e.status !== 'passed' && e.status !== 'failed') return undefined;
   if (e.options?.onlyStep !== undefined || e.options?.fromStep !== undefined) return undefined;
   const names = new Map(t.actions.map((a) => [a.id, a.name || describeAction(a)]));
   const finishedAt = e.finishedAt ?? Date.now();
   const failed = e.steps.find((s) => s.status === 'failed');
+  // Whole-test retries: the record covers every attempt, and a pass after a failed attempt is flaky.
+  const earlier = opts.earlier ?? [];
+  const startedAt = earlier[0]?.startedAt ?? e.startedAt;
+  const outcome: RunRecord['outcome'] = e.status === 'passed' && earlier.some((x) => x.status !== 'passed') ? 'flaky' : e.status;
+  const triage = outcome === 'flaky' ? triageExecution({ execution: e, outcome, earlier, stepNames: t.actions.map((a) => a.name || describeAction(a)) }) : e.status === 'failed' ? e.triage : undefined;
   return {
     id: e.id,
     workspaceId: t.projectId,
     testId: t.id,
     testName: t.name,
     source: 'studio',
-    outcome: e.status,
-    startedAt: e.startedAt,
+    outcome,
+    startedAt,
     finishedAt,
-    durationMs: Math.max(0, finishedAt - e.startedAt),
-    attempts: 1,
+    durationMs: Math.max(0, finishedAt - startedAt),
+    attempts: 1 + earlier.length,
     actorId: e.startedBy,
     ...(e.environment?.name ? { environment: clip(e.environment.name, 40) } : {}),
     ...(e.browser ? { browser: e.browser } : {}),
     error: failed ? firstLine(failed.error) ?? 'Step failed' : undefined,
     failedStep: failed?.index,
-    ...(e.status === 'failed' && e.triage ? { triage: triageRecord(e.triage) } : {}),
+    ...(triage ? { triage: triageRecord(triage) } : {}),
     steps: e.steps.map((s) => ({
       actionId: s.actionId, index: s.index, name: clip(names.get(s.actionId) ?? `Step ${s.index + 1}`)!, status: s.status,
       durationMs: s.durationMs, healed: s.healed || undefined, error: s.status === 'failed' ? firstLine(s.error) : undefined,
@@ -113,6 +119,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
     ...(e.accessibility ? { a11y: a11yRecord(e.accessibility) } : {}),
     ...(e.device ? { device: clip(e.device) } : {}),
+    ...(e.quarantined ? { quarantined: true } : {}),
   };
 }
 
@@ -197,6 +204,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       heals,
       ...(t.accessibility ? (() => { const a = a11yRecord(t.accessibility); return a ? { a11y: a } : {}; })() : {}),
       ...(typeof t.device === 'string' && t.device ? { device: clip(t.device, 80) } : {}),
+      ...(t.quarantined ? { quarantined: true } : {}),
     });
   }
   const count = (k: RunRecord['outcome']) => runs.filter((x) => x.outcome === k).length;

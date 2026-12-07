@@ -370,6 +370,8 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
         {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{BROWSER_LABEL[execution.browser]}</span>}
         {execution.device && <span data-testid="exec-device" className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700" title="Device this run used">📱 {execution.device}</span>}
+        {execution.attempt && execution.attempt > 1 && <span data-testid="exec-attempt" className="text-[11px] px-1.5 rounded bg-amber-100 text-amber-800" title="Whole-test re-run after a failure">Attempt {execution.attempt}</span>}
+        {execution.quarantined && <span data-testid="exec-quarantined" className="text-[11px] px-1.5 rounded bg-slate-600 text-white" title="This test is quarantined: its failures do not fail CI builds or send alerts">Quarantined</span>}
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
         {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file">🐞 Write bug report</Btn>}
       </div>
@@ -381,6 +383,8 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
           {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded max-h-64" />}
         </div>
       )}
+      {execution.retryOf && execution.status === 'passed' && <div data-testid="retry-flaky" className="text-xs border border-amber-200 bg-amber-50 text-amber-900 rounded p-2">Passed on attempt {execution.attempt}, after an earlier attempt failed: recorded as <b>flaky</b> on the dashboard.</div>}
+      {execution.retry && execution.status !== 'running' && <div data-testid="retry-note" className="text-xs text-slate-600">{execution.retry.reason}</div>}
       {execution.triage && execution.status !== 'running' && <TriageCard triage={execution.triage} />}
       {execution.data && (execution.data.rowLabel || Object.keys(execution.data.generated).length > 0) && (
         <details className="border border-slate-200 rounded p-2" data-testid="run-data" open={execution.status === 'failed'}>

@@ -453,6 +453,20 @@ export interface TestCase {
   updatedBy?: string;
   /** The test plan case this test was made from (QA planner). */
   plan?: { planId: string; caseId: string; key: string; type: string; priority: string };
+  /**
+   * Quarantined: a known-flaky (or known-broken) test that still runs and is
+   * still reported, but whose failure does not fail the CI build or send
+   * alerts until someone fixes it and takes it out of quarantine.
+   */
+  quarantine?: TestQuarantine;
+}
+
+export interface TestQuarantine {
+  /** Why, e.g. "Flaky on the search results page, ticket QA-123". */
+  reason?: string;
+  /** User id (studio) or "ci"/"cli". */
+  by?: string;
+  at: number;
 }
 
 export type StepStatus = 'pending' | 'running' | 'passed' | 'failed' | 'skipped';
@@ -569,6 +583,12 @@ export interface ExecutionOptions {
   stepTimeoutMs?: number;
   /** Re-attempts per step (selector fallback is always attempted within one attempt). */
   stepRetries?: number;
+  /** Studio runs: re-run the whole test after a failure, up to this many times (0–5). A pass on a re-run is reported as flaky. */
+  testRetries?: number;
+  /** Which failures get a whole-test re-run: 'transient' (default: environment, slowness, element not found) or 'any'. */
+  retryOn?: 'any' | 'transient';
+  /** Wait before a whole-test re-run, in ms (doubles on each further attempt, max 60 s). */
+  retryDelayMs?: number;
   continueOnFailure?: boolean;
   screenshots?: 'every-step' | 'on-failure' | 'off';
   /** Wait strategy applied after navigation-like steps. */
@@ -633,6 +653,13 @@ export interface Execution {
   triage?: Triage;
   /** Device profile the run was emulated on (mobile web), or the native platform. */
   device?: string;
+  /** Whole-test retries (studio): which attempt this is (1 = first run), and the attempt before it. */
+  attempt?: number;
+  retryOf?: string;
+  /** Set on a failed attempt: whether it was re-run, and why (or why not). */
+  retry?: { retried: boolean; reason: string };
+  /** The test was quarantined when this ran: a failure is reported but does not alert or fail a build. */
+  quarantined?: boolean;
 }
 
 let counter = 0;

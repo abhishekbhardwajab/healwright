@@ -19,6 +19,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🩺 | [Failure triage](#failure-triage) | Every failure labelled product bug, environment, test data, behaviour change, broken locator, slowness or flaky, with the evidence and grouped by root cause | [TRIAGE.md](docs/TRIAGE.md) |
 | 🩺 | [Test doctor](#test-doctor) | Finds fixed waits, fragile locators, missing checks, plain-text passwords and copied steps, with one-click fixes, in the studio and CI | [TEST_DOCTOR.md](docs/TEST_DOCTOR.md) |
 | 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
+| 🔁 | [Retries and quarantine](#retries-and-quarantine) | Smart re-runs (only failures a re-run can fix), waits between attempts, step retries, and quarantine for known-flaky tests, in CI and the studio | [RETRIES.md](docs/RETRIES.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
 | 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
 | 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
@@ -110,6 +111,10 @@ TEST_PASSWORD=... npx healwright run healwright-tests --base-url https://staging
 The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@main`), with ready-made [GitHub Actions](examples/ci/github-actions.yml), [nightly AI-fix](examples/ci/github-actions-ai-fix.yml), [Jenkins](examples/ci/Jenkinsfile) and [GitLab](examples/ci/gitlab-ci.yml) pipelines. Add `--upload <studio url>` to send the results to the dashboard. Big suite? Split it with `--shard 2/4` (balanced by earlier durations), combine the parts with `healwright merge`, and after a fix re-run just the failures with `--last-failed results.json`. See **[docs/CI.md](docs/CI.md)**.
 
 ![HTML report from a CI run](docs/screenshots/demo/ci-report.png)
+
+### Retries and quarantine
+
+`--retries 2` re-runs a failed test, and a pass on a re-run is reported as **flaky**, not passed. By default only failures a re-run can fix get one (environment problems, timeouts, an element that showed up late); a server error, a failed check or a visual change fails at once, with the reason in the report (`--retry-on any` re-runs everything). `--retry-delay 5` waits between attempts, doubling each time, and `--step-retries` sets how often a single step is tried inside one run. The studio has the same options under Run settings. A test that keeps flaking can be **quarantined** from the dashboard, the Tests page or `healwright quarantine add`: it still runs and is reported, but its failures stop failing the build and sending alerts until it is released. See **[docs/RETRIES.md](docs/RETRIES.md)**.
 
 ### Accessibility checks (WCAG 2.2 AA)
 

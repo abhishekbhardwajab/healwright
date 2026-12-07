@@ -110,6 +110,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const frameSink = useRef<(d: string) => void>(() => {});
   const sessionRef = useRef<string | null>(null);
   sessionRef.current = sessionId;
+  const currentExecRef = useRef<string | null>(null);
+  currentExecRef.current = currentExec;
   teamRef.current = { workspaceId: current?.id, draftId: draft.id, scope: activityScope };
   const refreshTestsRef = useRef<() => void>(() => {});
 
@@ -127,7 +129,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     else if (m.t === 'sessionClosed' && m.sessionId === sid) { setSessionId(null); setMode('off'); setSessionLive(false); }
     else if (m.t === 'windowClosed' && m.sessionId === sid) setWindowClosed(true);
     else if (m.t === 'testUpdated') setDraft((d) => (d.id === m.test.id && !sessionRef.current ? { ...m.test } : d));
-    else if (m.t === 'execution') setExecutions((e) => ({ ...e, [m.execution.id]: m.execution }));
+    else if (m.t === 'execution') {
+      setExecutions((e) => ({ ...e, [m.execution.id]: m.execution }));
+      // Whole-test retry: the results follow the new attempt.
+      if (m.execution.retryOf && m.execution.retryOf === currentExecRef.current) { currentExecRef.current = m.execution.id; setCurrentExec(m.execution.id); }
+    }
     // team events
     else if (m.t === 'comment' && m.comment.testId === teamRef.current.draftId) setComments((cs) => [...cs.filter((c) => c.id !== m.comment.id), m.comment].sort((a, b) => a.createdAt - b.createdAt));
     else if (m.t === 'commentDeleted') setComments((cs) => cs.filter((c) => c.id !== m.id));
@@ -135,7 +141,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
       const e = m.event as ActivityEvent;
       const { workspaceId: ws, draftId, scope } = teamRef.current;
       if (e.workspaceId === ws && (scope === 'workspace' || e.testId === draftId)) setActivity((a) => [e, ...a.filter((x) => x.id !== e.id)].slice(0, 200));
-      if (e.workspaceId === ws && /^test\.(created|deleted|renamed|cloned|moved_in|moved_out)$/.test(e.action)) refreshTestsRef.current();
+      if (e.workspaceId === ws && /^test\.(created|deleted|renamed|cloned|moved_in|moved_out|quarantined|released)$/.test(e.action)) refreshTestsRef.current();
     }
     else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
     else if (m.t === 'members') void refreshMe();
@@ -720,6 +726,9 @@ function RunOptions({ value, onChange, liveAvailable, rows, browsers, devices }:
         </Field>
         <Field label="Step timeout (ms)"><input className="inp" type="number" value={value.stepTimeoutMs} onChange={(e) => onChange({ ...value, stepTimeoutMs: Number(e.target.value) })} /></Field>
         <Field label="Retries per step"><input className="inp" type="number" min={0} max={5} value={value.stepRetries} onChange={(e) => onChange({ ...value, stepRetries: Number(e.target.value) })} /></Field>
+        <Field label="Re-run failed test (times)"><input data-testid="test-retries" className="inp" type="number" min={0} max={5} value={value.testRetries ?? 0} title="Run the whole test again after a failure. A pass on a re-run is reported as flaky." onChange={(e) => onChange({ ...value, testRetries: Math.min(5, Math.max(0, Number(e.target.value) || 0)) })} /></Field>
+        {!!value.testRetries && <Field label="Re-run which failures"><select data-testid="retry-on" className="inp" value={value.retryOn ?? 'transient'} onChange={(e) => onChange({ ...value, retryOn: e.target.value as ExecutionOptions['retryOn'] })}><option value="transient">only ones a re-run can fix</option><option value="any">every failure</option></select></Field>}
+        {!!value.testRetries && <Field label="Wait before re-run (s)"><input data-testid="retry-delay" className="inp" type="number" min={0} max={60} value={(value.retryDelayMs ?? 0) / 1000} onChange={(e) => onChange({ ...value, retryDelayMs: Math.min(60, Math.max(0, Number(e.target.value) || 0)) * 1000 })} /></Field>}
         <Field label="Screenshots"><select className="inp" value={value.screenshots} onChange={(e) => onChange({ ...value, screenshots: e.target.value as ExecutionOptions['screenshots'] })}><option>every-step</option><option>on-failure</option><option>off</option></select></Field>
         <Field label="Sync after navigation"><select className="inp" value={value.settle ?? 'domcontentloaded'} onChange={(e) => onChange({ ...value, settle: e.target.value as ExecutionOptions['settle'] })}><option>none</option><option>domcontentloaded</option><option>load</option><option>networkidle</option></select></Field>
         <Field label="AI self-healing"><select data-testid="ai-healing" className="inp" value={value.aiHealing ?? 'suggest'} onChange={(e) => onChange({ ...value, aiHealing: e.target.value as ExecutionOptions['aiHealing'] })}><option value="suggest">suggest fixes for review</option><option value="auto">apply fixes automatically</option><option value="off">off</option></select></Field>

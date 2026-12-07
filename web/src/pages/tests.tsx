@@ -100,7 +100,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                   const running = started[t.id] && (!l || l.last.startedAt < started[t.id]);
                   return (
                     <tr key={t.id} className="hover:bg-slate-50" data-testid="test-row">
-                      <td className="px-3 py-2"><button className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button></td>
+                      <td className="px-3 py-2"><button className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{running ? <StatusBadge status="running" /> : l ? <><StatusBadge status={l.last.outcome} /> <span className="text-xs text-slate-500">{ago(l.last.startedAt)} · {l.last.source === 'ci' ? 'CI' : 'studio'}</span></> : <span className="text-xs text-slate-400">never run</span>}</td>
                       <td className="px-3 py-2"><RunStrip runs={l?.recent ?? []} /></td>
                       <td className="px-3 py-2 text-slate-600">{t.actions.length}</td>
@@ -117,6 +117,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                           <MenuButton label="⋯" testid="row-more">{(close) => <>
                             <MenuItem disabled={!canEdit} onClick={() => { close(); void onClone(t.id).catch((e) => onError(e.message)); }}>Clone</MenuItem>
                             <MenuItem onClick={() => { close(); window.open(`/api/tests/${t.id}/export?format=json`); }}>Export JSON</MenuItem>
+                            <MenuItem disabled={!canEdit} onClick={() => { close(); void (t.quarantine ? api.releaseQuarantine(t.id) : api.quarantine(t.id, 'Quarantined from the Tests page')).catch((e) => onError(e.message)); }}>{t.quarantine ? 'Take out of quarantine' : 'Quarantine (keep running, stop failing builds)'}</MenuItem>
                             <MenuItem danger disabled={!canEdit} onClick={() => { close(); setConfirm(t.id); }}>Delete…</MenuItem>
                           </>}</MenuButton>
                         </div>
