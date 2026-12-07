@@ -4,7 +4,7 @@ import type { KeyProvider } from '../store/crypto.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
 import type { Principal } from '../team/auth.js';
-import type { TestCase } from '../model/actions.js';
+import type { Execution, TestCase } from '../model/actions.js';
 import type { RunRecord } from '../insights/types.js';
 import type { HttpClient } from '../integrations/http.js';
 import { openSecrets } from '../integrations/secrets.js';
@@ -25,6 +25,8 @@ export interface BugRouteDeps {
   http?: HttpClient;
   /** The studio's public address, for links in filed issues. */
   publicUrl?: string;
+  /** A studio run that has finished but is not saved yet (the few ms between the last step and the store write). */
+  finishedRun?: (id: string) => Execution | undefined;
 }
 
 /**
@@ -43,7 +45,7 @@ export function mountBugRoutes(app: express.Express, d: BugRouteDeps) {
     const p = who(req);
     const id = req.params.runId;
     const run = store.getRun(id);
-    const execution = store.getExecution(id);
+    const execution = store.getExecution(id) ?? d.finishedRun?.(id);
     const ws = run?.workspaceId ?? (execution ? store.getTest(execution.testId)?.projectId ?? execution.workspaceId : undefined);
     if (!ws || !access.can(p, ws, 'viewer')) throw notFound('run');
     access.require(p, ws, need, 'run');

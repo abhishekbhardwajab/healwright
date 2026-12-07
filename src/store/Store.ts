@@ -221,7 +221,8 @@ export class JsonFileStore implements Store {
     return Object.values(this.db.tests).filter((t) => !projectId || t.projectId === projectId).sort((a, b) => b.updatedAt - a.updatedAt);
   }
   getTest(id: string) { return this.db.tests[id]; }
-  saveTest(t: TestCase) { t.updatedAt = Date.now(); this.db.tests[t.id] = t; this.flush(); return t; }
+  // updatedAt doubles as the optimistic-locking version, so it must change on every save, even twice in one millisecond.
+  saveTest(t: TestCase) { t.updatedAt = Math.max(Date.now(), (this.db.tests[t.id]?.updatedAt ?? 0) + 1); this.db.tests[t.id] = t; this.flush(); return t; }
   deleteTest(id: string) {
     const had = !!this.db.tests[id];
     delete this.db.tests[id];

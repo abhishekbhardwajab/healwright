@@ -3,7 +3,7 @@
     "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "jsx": "react-jsx",
     "strict": true, "skipLibCheck": true, "noEmit": true, "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "allowImportingTsExtensions": false,
-    "paths": { "@model/*": ["../src/model/*"], "@insights/*": ["../src/insights/*"], "@triage/*": ["../src/triage/*"], "@a11y/*": ["../src/a11y/*"], "@planner/*": ["../src/planner/*"] }
+    "paths": { "@model/*": ["../src/model/*"], "@insights/*": ["../src/insights/*"], "@triage/*": ["../src/triage/*"], "@lint/*": ["../src/lint/*"], "@a11y/*": ["../src/a11y/*"], "@planner/*": ["../src/planner/*"] }
   },
-  "include": ["src", "../src/model", "../src/insights/types.ts", "../src/insights/analytics.ts", "../src/insights/a11y.ts", "../src/triage/types.ts", "../src/a11y/standards.ts", "../src/a11y/types.ts", "../src/planner/types.ts"]
+  "include": ["src", "../src/model", "../src/insights/types.ts", "../src/insights/analytics.ts", "../src/insights/a11y.ts", "../src/triage/types.ts", "../src/lint/doctor.ts", "../src/a11y/standards.ts", "../src/a11y/types.ts", "../src/planner/types.ts"]
 }

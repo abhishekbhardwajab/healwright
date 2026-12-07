@@ -82,6 +82,7 @@ export const api = {
   test: (id: string) => call<TestCase>('GET', `/api/tests/${id}`),
   createTest: (t: Partial<TestCase> & { workspaceId?: string }) => call<TestCase>('POST', '/api/tests', t),
   updateTest: (id: string, t: Partial<TestCase>) => call<TestCase>('PUT', `/api/tests/${id}`, t),
+  lintFix: (id: string, ids?: string[]) => call<{ applied: string[]; secrets?: string[]; variables?: string[]; test: TestCase }>('POST', `/api/tests/${id}/lint/fix`, { ids }),
   deleteTest: (id: string) => call('DELETE', `/api/tests/${id}`),
   cloneTest: (id: string) => call<TestCase>('POST', `/api/tests/${id}/clone`),
   codegen: (test: Partial<TestCase>) => call<{ code: string }>('POST', '/api/codegen', { test }),
