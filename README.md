@@ -18,6 +18,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
 | 🩺 | [Failure triage](#failure-triage) | Every failure labelled product bug, environment, test data, behaviour change, broken locator, slowness or flaky, with the evidence and grouped by root cause | [TRIAGE.md](docs/TRIAGE.md) |
 | 🩺 | [Test doctor](#test-doctor) | Finds fixed waits, fragile locators, missing checks, plain-text passwords and copied steps, with one-click fixes, in the studio and CI | [TEST_DOCTOR.md](docs/TEST_DOCTOR.md) |
+| 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
@@ -88,6 +89,10 @@ Every failed or flaky test gets a verdict: **product bug** (a 500 or a JavaScrip
 ### Test doctor
 
 The **🩺** tab scores the open test and lists what will make it flaky, slow or unsafe: fixed waits, CSS/XPath locators, locators that matched several elements, no checks, passwords stored in plain text, tokens in URLs, hard-coded sign-up emails. Most have a **Fix** button (a fixed wait becomes "wait for the next element", a fragile locator is swapped for a recorded role or label, a password moves to a secret). `healwright lint` runs the same checks in CI, `--fix` applies them, and across a workspace it finds duplicate tests and sign-in steps copied into many tests. See **[docs/TEST_DOCTOR.md](docs/TEST_DOCTOR.md)**.
+
+### Test data
+
+Type `${fake.email}`, `${unique}`, `${date:+3d}` or `${random.int:1:100}` into any value, and each run gets fresh data, so tests stop failing with "already registered". Values stay the same within a run (fill `${fake.email}`, then check the page says `Welcome ${fake.email}`) and every run records a seed to replay the exact same values. Paste a CSV under **Data rows** to run one test once per row (admin, editor, viewer), in the studio, in CI (`--data-rows users.csv`) and in exported Playwright code. See **[docs/TEST_DATA.md](docs/TEST_DATA.md)**.
 
 ### Run in CI
 
@@ -183,6 +188,7 @@ See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full tes
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
 | [docs/TRIAGE.md](docs/TRIAGE.md) | Failure triage: evidence, categories, root-cause groups |
 | [docs/TEST_DOCTOR.md](docs/TEST_DOCTOR.md) | Test doctor checks, fixes, `healwright lint`, API |
+| [docs/TEST_DATA.md](docs/TEST_DATA.md) | Generated values, seeds, data-driven runs |
 | [docs/API_STEPS.md](docs/API_STEPS.md) | API request steps: checks, cookies, secrets, saved values, generated code |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |

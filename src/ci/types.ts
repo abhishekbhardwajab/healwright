@@ -53,6 +53,8 @@ export interface TestRunResult {
   updatedFile?: string;
   /** WCAG results of the deciding attempt, when --a11y was on. */
   accessibility?: A11yReport;
+  /** Data-driven runs: the row this result is for. testId is then `${id}#${row + 1}`. */
+  dataRow?: { index: number; label: string };
   /** Why a failed or flaky test went wrong: category, evidence, owner and next step. */
   triage?: Triage;
 }
@@ -72,6 +74,8 @@ export interface RunReport {
     aiHealing: 'off' | 'suggest' | 'auto';
     failOnFlaky: boolean;
     accessibility?: { mode: A11yMode; standard: A11yStandard; failOn?: A11yImpact; ignoreRules?: string[] };
+    /** Seed for generated test data; re-run with --seed to get the same values. */
+    seed?: string;
     /** Engines every test ran in (absent in older reports = ["chromium"]). */
     browsers?: BrowserName[];
   };
@@ -89,4 +93,6 @@ export interface LoadedTest {
   source: string;
   /** Set for single-test JSON files, so healed locators can be written back. */
   file?: string;
+  /** Data-driven runs: which of test.dataRows this entry runs (set by expandDataRows). */
+  dataRow?: number;
 }

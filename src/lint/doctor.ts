@@ -127,6 +127,7 @@ export function lintTest(t: TestCase): Finding[] {
       push('hardcoded-unique-data', {
         ...at, message: `Step ${i + 1} types the fixed email ${a.value.trim()} in a sign-up or create flow`,
         why: 'It passes once, then fails with "already exists", and two runs at the same time collide.',
+        fix: 'Use ${fake.email}: a new address every run (later checks of the same address are updated too)',
       });
     }
     if (a.optional && !['wait', 'scroll', 'hover'].includes(a.type)) {
@@ -218,6 +219,18 @@ export function applyFixes(t: TestCase, ids?: string[]): { test: TestCase; appli
         const v = paramVar(a.url);
         variables[v] = '';
         cur.actions[i] = { ...a, url: a.url.replace(m[0], m[0].slice(0, m[0].length - m[2].length) + '${' + v + '}') };
+        break;
+      }
+      case 'hardcoded-unique-data': {
+        if (!a || a.type !== 'fill') continue;
+        // The same expression gives the same value within a run, so later steps that type or check this address keep matching.
+        const fixed = a.value.trim();
+        const swap = (v: string) => v.split(fixed).join('${fake.email}');
+        cur.actions = cur.actions.map((x) => {
+          if (x.type === 'fill' && !x.secretVariable && x.value.includes(fixed)) return { ...x, value: swap(x.value) };
+          if (x.type === 'assert' && !x.assertion.regex && x.assertion.expected?.includes(fixed)) return { ...x, assertion: { ...x.assertion, expected: swap(x.assertion.expected) } };
+          return x;
+        });
         break;
       }
       case 'disabled-steps':

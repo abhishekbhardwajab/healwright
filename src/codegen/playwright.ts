@@ -1,3 +1,5 @@
+import { generatedCode } from '../data/codegen.js';
+import { isGenerator } from '../data/generators.js';
 import type { Action, ElementTarget, TestCase, Assertion } from '../model/actions.js';
 import { describeAction } from '../model/actions.js';
 import { frameRootCode, jsInt, jsString, locatorCode } from '../selectors/locator.js';
@@ -50,7 +52,7 @@ const envVar = (s: string) => (/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(s) ? `proce
  * Generate a standalone @playwright/test spec from the action model.
  * Pure function: no browser needed, safe to call on every edit.
  */
-export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'>, opts: CodegenOptions = {}): string {
+export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'dataRows'>>, opts: CodegenOptions = {}): string {
   const o = { reuseLocators: true, fallbackComments: false, stepComments: true, ...opts };
   const actions = test.actions.filter((a) => !a.disabled);
   const lines: string[] = [];
@@ -87,6 +89,13 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     return hoisted.get(code) ?? code;
   };
 
+  // ${name} references: variables, data-row columns, generators.
+  const rows = test.dataRows?.length ? test.dataRows : undefined;
+  const rowCols = new Set(rows?.flatMap((r) => Object.keys(r)) ?? []);
+  const texts = actions.flatMap((a) => (a.type === 'fill' && !a.secretVariable ? [a.value] : a.type === 'select' ? a.values : a.type === 'assert' && !a.assertion.regex && a.assertion.expected ? [a.assertion.expected] : []));
+  const exprs = texts.flatMap((v) => [...v.matchAll(/\$\{([^{}]+)\}/g)].map((m) => m[1]));
+  const gen = generatedCode(exprs.filter((e) => !varNames.includes(e) && !rowCols.has(e)));
+
   lines.push(`import { test, expect } from '@playwright/test';`);
   lines.push('');
   if (varNames.length) {
@@ -95,7 +104,16 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     lines.push('};');
     lines.push('');
   }
-  lines.push(`test(${q(test.name || 'Recorded flow')}, async ({ page }) => {`);
+  lines.push(...gen.prelude);
+  const testStart = lines.length;
+  if (rows) {
+    lines.push(`// Data-driven: one test per row; each column is available as row.<column>.`);
+    lines.push(`const rows: Array<Record<string, string>> = ${JSON.stringify(rows, null, 2).replace(/\n/g, '\n')};`);
+    lines.push('');
+    lines.push('for (const [i, row] of rows.entries()) {');
+    lines.push(`test(\`\${${q(test.name || 'Recorded flow')}} [row \${i + 1}]\`, async ({ page }) => {`);
+  } else lines.push(`test(${q(test.name || 'Recorded flow')}, async ({ page }) => {`);
+  if (gen.init) { out(gen.init); if (!hoisted.size) out(); }
   if (hoisted.size) {
     for (const [code, name] of hoisted) out(`const ${name} = ${code};`);
     out();
@@ -104,9 +122,15 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
   // Values saved by API steps become constants in the spec.
   const extracted = new Set(actions.flatMap((a) => (a.type === 'api' ? (a.extract ?? []).map((x) => x.variable) : [])));
   const fillValue = (v: string) => {
-    if ((!varNames.length && !extracted.size) || !/\$\{[\w.]+\}/.test(v)) return q(v);
-    const tpl = v.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{(?![\w.]+\})/g, '\\${').replace(/\$\{([\w.]+)\}/g, (_m, n) => (extracted.has(n) ? `\${${safeIdent(n)}}` : varNames.includes(n) ? `\${testData.${safeKey(n)}}` : `\\\${${n}}`));
-    return '`' + tpl + '`';
+    let any = false;
+    // Any "${" that is not a complete ${name} reference is escaped first, so a value can never open an expression in the generated code.
+    const tpl = v.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{(?![^{}]+\})/g, '\\${').replace(/(?<!\\)\$\{([^{}]+)\}/g, (m, n: string) => {
+      const ref = extracted.has(n) ? safeIdent(n) : rowCols.has(n) ? `row[${q(n)}]` : varNames.includes(n) ? `testData.${safeKey(n)}` : isGenerator(n) ? gen.ref(n) : undefined;
+      if (!ref) return '\\' + m;
+      any = true;
+      return `\${${ref}}`;
+    });
+    return any ? '`' + tpl + '`' : q(v);
   };
 
   for (const a of actions) {
@@ -138,6 +162,11 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
   }
   while (lines[lines.length - 1] === '') lines.pop();
   lines.push('});');
+  if (rows) {
+    // indent the test inside the rows loop
+    for (let i = testStart + 4; i < lines.length; i++) if (lines[i]) lines[i] = '  ' + lines[i];
+    lines.push('}');
+  }
   if (secretNames.length) {
     lines.unshift(`// Secrets are never recorded. Provide them via environment variables: ${comment(secretNames.join(', '))}`);
   }
@@ -162,7 +191,7 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
       return `await ${loc(p, a.target)}.fill(${fillValue(a.value)});`;
     case 'clear': return `await ${loc(p, a.target)}.clear();`;
     case 'press': return a.target ? `await ${loc(p, a.target)}.press(${q(a.key)});` : `await ${p}.keyboard.press(${q(a.key)});`;
-    case 'select': return `await ${loc(p, a.target)}.selectOption(${a.values.length === 1 ? q(a.values[0]) : `[${a.values.map(q).join(', ')}]`});`;
+    case 'select': return `await ${loc(p, a.target)}.selectOption(${a.values.length === 1 ? fillValue(a.values[0]) : `[${a.values.map(fillValue).join(', ')}]`});`;
     case 'check': return `await ${loc(p, a.target)}.check();`;
     case 'uncheck': return `await ${loc(p, a.target)}.uncheck();`;
     case 'setInputFiles': {
@@ -183,7 +212,7 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
         case 'elementHidden': return `await ${loc(p, a.target!)}.waitFor({ state: 'hidden' });`;
       }
       break;
-    case 'assert': return assertionCode(a.assertion, p, a.target ? loc(p, a.target) : undefined);
+    case 'assert': return assertionCode(a.assertion, p, a.target ? loc(p, a.target) : undefined, fillValue);
     case 'switchTab': return `await ${p}.bringToFront();`;
     case 'closeTab': return `await ${p}.close();`;
     case 'api': return apiCode(a, p, fillValue);
@@ -285,9 +314,9 @@ export function snapshotFile(a: Pick<Action, 'id' | 'name'>): string {
   return `${base ? base + '-' : ''}${a.id.replace(/[^\w-]/g, '').slice(-8)}.png`;
 }
 
-export function assertionCode(as: Assertion, p: string, l?: string): string {
+export function assertionCode(as: Assertion, p: string, l?: string, text: (v: string) => string = q): string {
   const not = as.negate ? '.not' : '';
-  const exp = (v?: string) => (as.regex ? re(v ?? '') : q(v ?? ''));
+  const exp = (v?: string) => (as.regex ? re(v ?? '') : text(v ?? ''));
   switch (as.kind) {
     case 'url': return `await expect(${p})${not}.toHaveURL(${exp(as.expected)});`;
     case 'title': return `await expect(${p})${not}.toHaveTitle(${exp(as.expected)});`;

@@ -13,6 +13,8 @@ import type { A11yOptions } from '../a11y/types.js';
 import { summarizeSuite } from '../a11y/report.js';
 import { adviseReport } from '../a11y/advice.js';
 import { blocking } from '../a11y/scan.js';
+import { newSeed } from '../data/generators.js';
+import { rowLabel, type DataRow } from '../data/rows.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
 export interface RunOptions {
@@ -29,6 +31,10 @@ export interface RunOptions {
   stepTimeoutMs?: number;
   screenshots?: 'every-step' | 'on-failure' | 'off';
   variables?: Record<string, string>;
+  /** Seed for generated data. Each test and attempt derives its own seed from it. Default: random. */
+  seed?: string;
+  /** Data rows for every test (--data-rows), replacing the tests' own rows. */
+  dataRows?: DataRow[];
   /** off (default in CI) | suggest (heal the run, report the fix) | auto (also write safe fixes back to the test file). */
   aiHealing?: 'off' | 'suggest' | 'auto';
   ai?: AiModel;
@@ -116,8 +122,22 @@ function firstFailure(e: Execution): { error?: string; failedStep?: number } {
   return { error: log?.message ?? `Execution ${e.status}` };
 }
 
+/**
+ * One entry per data row for data-driven tests (or for every test, with
+ * `rows`); tests without rows stay as they are.
+ */
+export function expandDataRows(tests: LoadedTest[], rows?: DataRow[]): LoadedTest[] {
+  return tests.flatMap((item) => {
+    const own = rows?.length ? rows : item.test.dataRows;
+    if (!own?.length) return [item];
+    const test = own === item.test.dataRows ? item.test : { ...item.test, dataRows: own };
+    return own.map((_r, i) => ({ ...item, test, dataRow: i }));
+  });
+}
+
 async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
   const test = o.baseUrl ? withBaseUrl(item.test, o.baseUrl) : item.test;
+  const rowKey = item.dataRow !== undefined ? `#${item.dataRow + 1}` : '';
   const attempts: Execution[] = [];
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
@@ -127,6 +147,9 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       stepTimeoutMs: o.stepTimeoutMs,
       screenshots: o.screenshots ?? 'on-failure',
       variables: o.variables,
+      // Fresh data per test, row and attempt (a retry must not clash with what the failed attempt created), all derived from the run seed.
+      seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
+      dataRow: item.dataRow,
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
@@ -147,9 +170,11 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
   const last = attempts[attempts.length - 1];
   const outcome = last.status === 'passed' ? (attempts.length > 1 ? 'flaky' : 'passed') : 'failed';
   const healProposals: HealProposal[] = attempts.flatMap((e) => e.healProposals ?? []);
+  const label = item.dataRow !== undefined ? rowLabel(test.dataRows![item.dataRow], item.dataRow) : undefined;
   const result: TestRunResult = {
-    testId: item.test.id,
-    name: item.test.name,
+    testId: item.test.id + rowKey,
+    name: label ? `${item.test.name} [${label}]` : item.test.name,
+    ...(label ? { dataRow: { index: item.dataRow!, label } } : {}),
     projectId: item.test.projectId,
     source: item.source,
     browser,
@@ -188,9 +213,10 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
 }
 
 /** Runs tests headlessly with a small worker pool and returns the report model. */
-export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<RunReport> {
+export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<RunReport> {
   const env = opts.env ?? process.env;
-  const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts };
+  const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts, seed: opts.seed || newSeed() };
+  const tests = expandDataRows(loaded, o.dataRows);
   mkdirSync(o.artifactsDir, { recursive: true });
   const { vault } = vaultFor(tests.map((t) => t.test), env);
   const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
@@ -222,7 +248,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
     options: {
-      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, browsers,
+      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers,
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
     },
     totals: {

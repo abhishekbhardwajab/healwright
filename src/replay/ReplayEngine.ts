@@ -19,6 +19,8 @@ import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
 import type { HealProposal, SnapshotAction, VisualResult } from '../model/actions.js';
 import { A11yCollector, a11ySummary } from '../a11y/scan.js';
+import { createDataContext, interpolate, type DataContext } from '../data/generators.js';
+import { rowLabel } from '../data/csv.js';
 import type { StepEvidence } from '../triage/types.js';
 import { triageExecution } from '../triage/classify.js';
 import type { SnapshotStore } from '../visual/store.js';
@@ -59,7 +61,7 @@ export interface ReplayDeps {
   snapshots?: SnapshotDeps;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'browser'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'browser'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -83,6 +85,9 @@ export class ReplayEngine extends EventEmitter {
   private context?: BrowserContext;
   private pages = new Map<string, Page>();
   readonly execution: Execution;
+  /** Generated data for this run (${fake.email}, ${unique}…): fresh per run, stable within it. */
+  private data: DataContext;
+  private row?: Record<string, string>;
   /** Evidence seen since the last step finished; handed to the step that finishes next. */
   private evidence: StepEvidence[] = [];
 
@@ -91,6 +96,9 @@ export class ReplayEngine extends EventEmitter {
 
   constructor(private test: TestCase, private options: ExecutionOptions, private deps: ReplayDeps) {
     super();
+    this.data = createDataContext(options.seed || undefined);
+    const rowIndex = options.dataRow ?? 0;
+    this.row = test.dataRows?.length ? test.dataRows[rowIndex] : undefined;
     // API steps can read secrets (${secret.NAME}); they are registered here so every log and result masks them.
     this.deps = { ...deps, vault: deps.vault ?? new SecretVault() };
     this.execution = {
@@ -102,6 +110,10 @@ export class ReplayEngine extends EventEmitter {
       steps: test.actions.map((a, i) => ({ actionId: a.id, index: i, status: 'pending' })),
       logs: [],
       healProposals: [],
+      data: {
+        seed: this.data.seed, generated: this.data.values,
+        ...(this.row ? { row: rowIndex, rowLabel: rowLabel(this.row, rowIndex) } : {}),
+      },
       browser: deps.livePages ? 'chromium' : options.browser ?? 'chromium',
     };
   }
@@ -134,6 +146,13 @@ export class ReplayEngine extends EventEmitter {
     mkdirSync(dir, { recursive: true });
     ex.status = 'running';
     this.emitUpdate();
+    if (this.test.dataRows?.length && !this.row) {
+      ex.status = 'failed';
+      ex.finishedAt = Date.now();
+      this.log('error', `Data row ${(this.options.dataRow ?? 0) + 1} does not exist; the test has ${this.test.dataRows.length} row(s)`);
+      return ex;
+    }
+    if (this.row) this.log('info', `Using data ${ex.data!.rowLabel}`);
 
     const actions = this.test.actions;
     const indices = this.selectIndices();
@@ -399,8 +418,7 @@ export class ReplayEngine extends EventEmitter {
   }
 
   private value(v: string): string {
-    const vars = { ...this.test.variables, ...this.options.variables, ...this.runVars };
-    return v.replace(/\$\{([\w.]+)\}/g, (m, n) => (n in vars ? vars[n] : m));
+    return interpolate(v, { ...this.test.variables, ...this.row, ...this.options.variables, ...this.runVars }, this.data);
   }
 
   /** ${variables} plus ${secret.NAME} from the vault or environment (registered for masking). */
@@ -524,7 +542,7 @@ export class ReplayEngine extends EventEmitter {
         if (a.target) await (await L(a.target)).press(a.key, { timeout });
         else await page.keyboard.press(a.key);
         break;
-      case 'select': await (await I(a.target)).selectOption(a.values, { timeout }); break;
+      case 'select': await (await I(a.target)).selectOption(a.values.map((v) => this.value(v)), { timeout }); break;
       case 'check': await (await I(a.target)).check({ timeout }); break;
       case 'uncheck': await (await I(a.target)).uncheck({ timeout }); break;
       case 'setInputFiles': {

@@ -49,15 +49,25 @@ export function readReport(file: string): RunReport {
   return r;
 }
 
-/** Test ids that failed or were flaky in a report. */
+/** A saved test's id from a result id: data-row results are `<id>#<n>`. */
+const baseId = (testId: string) => testId.replace(/#\d+$/, '');
+
+/** Test ids that failed or were flaky in a report (a data-driven test counts once). */
 export function failedIds(r: RunReport): Set<string> {
-  return new Set(r.tests.filter((t) => t.outcome === 'failed' || t.outcome === 'flaky').map((t) => t.testId));
+  return new Set(r.tests.filter((t) => t.outcome === 'failed' || t.outcome === 'flaky').map((t) => baseId(t.testId)));
 }
 
-/** Last known duration per test id, for shard balancing. */
+/**
+ * Last known duration per test id, for shard balancing. A test's data rows
+ * and browsers all run on the same shard, so their times add up.
+ */
 export function durationsFrom(reports: RunReport[]): Map<string, number> {
   const m = new Map<string, number>();
-  for (const r of reports) for (const t of r.tests) if (t.durationMs > 0) m.set(t.testId, t.durationMs);
+  for (const r of reports) {
+    const sum = new Map<string, number>();
+    for (const t of r.tests) if (t.durationMs > 0) sum.set(baseId(t.testId), (sum.get(baseId(t.testId)) ?? 0) + t.durationMs);
+    for (const [id, ms] of sum) m.set(id, ms);
+  }
   return m;
 }
 
@@ -71,7 +81,7 @@ export function mergeReports(reports: RunReport[]): RunReport {
   if (reports.some((r) => r.tenant !== tenant)) throw new ConfigError('Cannot merge reports from different tenants');
   const ordered = [...reports].sort((a, b) => a.startedAt - b.startedAt);
   const byId = new Map<string, TestRunResult>();
-  for (const r of ordered) for (const t of r.tests) byId.set(`${t.testId}\u0000${t.source}`, t);
+  for (const r of ordered) for (const t of r.tests) byId.set(`${t.testId}\u0000${t.browser ?? 'chromium'}\u0000${t.source}`, t);
   const tests = [...byId.values()];
   const count = (k: TestRunResult['outcome']) => tests.filter((t) => t.outcome === k).length;
   const first = ordered[0];
@@ -79,7 +89,7 @@ export function mergeReports(reports: RunReport[]): RunReport {
     ...first,
     startedAt: Math.min(...reports.map((r) => r.startedAt)),
     finishedAt: Math.max(...reports.map((r) => r.finishedAt)),
-    options: { ...first.options, failOnFlaky: reports.some((r) => r.options.failOnFlaky) },
+    options: { ...first.options, failOnFlaky: reports.some((r) => r.options.failOnFlaky), ...(reports.some((r) => r.options.browsers?.length) ? { browsers: [...new Set(reports.flatMap((r) => r.options.browsers ?? ['chromium' as const]))] } : {}) },
     totals: {
       total: tests.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
       healedSteps: tests.reduce((n, t) => n + t.healedSteps, 0),

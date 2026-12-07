@@ -53,6 +53,11 @@ test('each rule fires on the habit it is about', () => {
   expect(rules(tc('API unchecked', [step({ type: 'navigate', url: 'http://app.test/' }), api([])]))).toEqual(['no-assertion']);
   expect(rules(tc('Looks right', [step({ type: 'navigate', url: 'http://app.test/' }), step({ type: 'snapshot' } as Partial<Action> & { type: 'snapshot' })]))).toEqual([]);
   expect(rules(tc('Sign up', [step({ type: 'fill', target: target(sel('label', 'Email')), value: 'ab@example.com' }), check()]))).toEqual(['hardcoded-unique-data']);
+  // Fix: the fixed address becomes ${fake.email}, and a later check of the same address follows it.
+  const signup = tc('Sign up', [step({ type: 'fill', target: target(sel('label', 'Email')), value: 'ab@example.com' }), step({ type: 'assert', target: target(sel('role', 'heading')), assertion: { kind: 'hasText', expected: 'Welcome ab@example.com' } })]);
+  const fixedSignup = applyFixes(signup).test;
+  expect(fixedSignup.actions.map((a) => (a.type === 'fill' ? a.value : a.type === 'assert' ? a.assertion.expected : ''))).toEqual(['${fake.email}', 'Welcome ${fake.email}']);
+  expect(rules(fixedSignup)).toEqual([]);
   expect(rules(tc('Profile', [step({ type: 'fill', target: target(sel('label', 'Email')), value: 'ab@example.com' }), check()]))).toEqual([]);
   expect(rules(tc('Long', [...Array.from({ length: 41 }, () => step({ type: 'click', target: target(sel('role', 'button')) })), check()]))).toContain('long-test');
   // a plain #id is a fine locator; a generated one is not

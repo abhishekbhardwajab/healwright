@@ -14,7 +14,7 @@ Recorded tests pick up bad habits: a fixed 3-second wait added "just to make it 
 | `fragile-locator` | warning | Primary locator is a CSS path, XPath, a position (`nth`) or a generated id | Promotes the best recorded role / label / test id fallback |
 | `ambiguous-locator` | warning | The locator matched several elements when recorded | Uses the first recorded locator that matched exactly one |
 | `no-assertion` | warning | The test never checks anything | (needs a person: add a check) |
-| `hardcoded-unique-data` | warning | A fixed email typed into a sign-up / create flow | (make it unique per run) |
+| `hardcoded-unique-data` | warning | A fixed email typed into a sign-up / create flow | Swap it for `${fake.email}`, here and in later steps that check the same address |
 | `ends-without-check` | info | The last step is an action, not a check | |
 | `optional-step` | info | A real step marked optional, so its failure is ignored | |
 | `long-timeout` | info | A step allowed to wait more than 30 s | |
