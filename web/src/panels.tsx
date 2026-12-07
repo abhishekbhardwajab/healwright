@@ -325,7 +325,7 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 // ------------------------------------------------------------------------------------
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 
-export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onApproveSnapshot?: (stepIndex: number) => void }) {
+export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onBugReport, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onBugReport?: () => void; onApproveSnapshot?: (stepIndex: number) => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
   const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
@@ -337,6 +337,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
         {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{BROWSER_LABEL[execution.browser]}</span>}
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
+        {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file">🐞 Write bug report</Btn>}
       </div>
       <div className="h-2 bg-slate-200 rounded"><div className={`h-2 rounded ${execution.status === 'failed' ? 'bg-red-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} /></div>
       {failed && (

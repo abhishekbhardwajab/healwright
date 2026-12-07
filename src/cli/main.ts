@@ -254,6 +254,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const causes = triageLines(report);
   if (causes.length) io.out(`\nWhy tests failed (${causes.length} root cause${causes.length > 1 ? 's' : ''}):\n${causes.map((l) => `  - ${l}`).join('\n')}`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
+  if (files.bugs?.length) io.out(`Bug reports (ready to file): ${path.relative(io.cwd, path.dirname(files.bugs[0])) || path.dirname(files.bugs[0])}/ (${files.bugs.length})`);
   const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;
   if (uploadTo) await sendReport(report, uploadTo, values.workspace ?? env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? env.STUDIO_TOKEN, io);
   return exitCodeFor(report);

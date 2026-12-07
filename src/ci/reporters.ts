@@ -1,3 +1,4 @@
+import { buildBugReport, bugToMarkdown } from '../bugs/report.js';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Execution } from '../model/actions.js';
@@ -190,7 +191,7 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
 }
 const md = (s: string) => s.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').slice(0, 300);
 
-export interface WrittenReports { dir: string; junit: string; html: string; json: string }
+export interface WrittenReports { dir: string; junit: string; html: string; json: string; /** Markdown bug report per failed test. */ bugs?: string[] }
 
 /** Writes junit.xml, index.html and results.json into `dir`. */
 export function writeReports(r: RunReport, dir: string, artifactsDir: string): WrittenReports {
@@ -199,7 +200,32 @@ export function writeReports(r: RunReport, dir: string, artifactsDir: string): W
   writeFileSync(files.junit, junitXml(r));
   writeFileSync(files.html, htmlReport(r, path.relative(dir, artifactsDir).split(path.sep).join('/') || '.'));
   writeFileSync(files.json, JSON.stringify(r, null, 2) + '\n');
-  return files;
+  return { ...files, bugs: writeBugReports(r, dir, artifactsDir) };
+}
+
+/**
+ * One ready-to-file bug report (Markdown) per failed test, in <report>/bugs/:
+ * steps to reproduce, expected vs actual, console errors, failed requests and
+ * the failure screenshot. Paste it into GitHub, GitLab, Azure DevOps or Jira.
+ */
+export function writeBugReports(r: RunReport, dir: string, artifactsDir: string): string[] {
+  const failed = r.tests.filter((t) => t.outcome === 'failed');
+  if (!failed.length) return [];
+  const bugsDir = path.join(dir, 'bugs');
+  mkdirSync(bugsDir, { recursive: true });
+  const rel = path.relative(bugsDir, artifactsDir).split(path.sep).join('/') || '.';
+  const used = new Set<string>();
+  return failed.map((t) => {
+    const last = t.attempts[t.attempts.length - 1];
+    const b = buildBugReport({ test: { id: t.testId, name: t.name, actions: [], viewport: { width: 1280, height: 800 } }, execution: last, ci: r.ci, stepNames: t.stepNames.map((n) => n.replace(/ \(disabled\)$/, '')) });
+    if (!last && t.error) { b.actual = t.error; b.expected = 'The test runs.'; }
+    let slug = t.name.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 60) || 'test';
+    for (let n = 2; used.has(slug); n++) slug = `${slug.replace(/-\d+$/, '')}-${n}`;
+    used.add(slug);
+    const file = path.join(bugsDir, `${slug}.md`);
+    writeFileSync(file, bugToMarkdown(b, (p) => `${rel}/${p}`));
+    return file;
+  });
 }
 
 /**
