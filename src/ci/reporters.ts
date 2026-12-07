@@ -3,6 +3,9 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Execution } from '../model/actions.js';
 import type { RunReport, TestRunResult } from './types.js';
+import type { A11yReport } from '../a11y/types.js';
+import { criterion } from '../a11y/standards.js';
+import { a11ySummary } from '../a11y/scan.js';
 import { CATEGORY_LABEL, type Triage, type TriageCluster } from '../triage/types.js';
 
 const xml = (s: string) => s
@@ -57,6 +60,7 @@ export function junitXml(r: RunReport): string {
         ...(t.outcome === 'flaky' ? [['flaky', 'true']] : []),
         ...(t.healedSteps ? [['healedSteps', String(t.healedSteps)]] : []),
         ...(t.healProposals.length ? [['healProposals', String(t.healProposals.length)]] : []),
+        ...(t.accessibility ? [['a11yViolations', String(t.accessibility.totals.nodes)], ['a11yRules', t.accessibility.violations.map((v) => v.id).join(',')]] : []),
         ...(t.triage ? [['triage', t.triage.category], ['triageHeadline', t.triage.headline]] : []),
       ];
       out.push(`      <properties>${props.map(([k, v]) => `<property name="${k}" value="${xml(v)}"/>`).join('')}</properties>`);
@@ -112,10 +116,11 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
     const heals = t.healProposals.length
       ? `<h4>Locator fixes for review</h4><ul>${t.healProposals.map((p) => `<li>Step ${p.stepIndex + 1}: ${html(p.source)} → <code>${html(p.selectors[0]?.strategy ?? '')}=${html(p.selectors[0]?.value ?? '')}</code>${p.confidence !== undefined ? ` (confidence ${p.confidence.toFixed(2)})` : ''}${p.riskFlags?.length ? ` <b>flags:</b> ${html(p.riskFlags.join(', '))}` : ''} — ${html(p.status)}${p.heldForReview ? ` (${html(p.heldForReview)})` : ''}</li>`).join('')}</ul>`
       : '';
+    const a11y = t.accessibility ? a11yHtml(t.accessibility) : '';
     const logs = last ? `<details><summary>Log</summary><pre>${html(stepLog(last))}</pre></details>` : '';
-    return `<details class="t" ${t.outcome === 'failed' ? 'open' : ''}><summary>${badge(t.outcome)} <b>${html(resultName(t, tagged))}</b> <span class="m">${html(t.projectId)} · ${html(t.source)} · ${secs(t.durationMs)}s${t.attempts.length > 1 ? ` · ${t.attempts.length} attempts` : ''}${t.healedSteps ? ` · ${t.healedSteps} healed step(s)` : ''}</span></summary>
+    return `<details class="t" ${t.outcome === 'failed' ? 'open' : ''}><summary>${badge(t.outcome)} <b>${html(resultName(t, tagged))}</b> <span class="m">${html(t.projectId)} · ${html(t.source)} · ${secs(t.durationMs)}s${t.attempts.length > 1 ? ` · ${t.attempts.length} attempts` : ''}${t.healedSteps ? ` · ${t.healedSteps} healed step(s)` : ''}${t.accessibility?.totals.nodes ? ` · ${t.accessibility.totals.nodes} a11y issue(s)` : ''}</span></summary>
 ${t.error ? `<p class="err">${html(t.error)}</p>` : ''}${t.triage ? triageHtml(t.triage) : ''}${t.updatedFile ? `<p>Fixes written to <code>${html(t.updatedFile)}</code></p>` : ''}
-<table><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Detail</th><th>ms</th><th>Screenshot</th></tr></thead><tbody>${steps}</tbody></table>${heals}${logs}</details>`;
+<table><thead><tr><th>#</th><th>Step</th><th>Status</th><th>Detail</th><th>ms</th><th>Screenshot</th></tr></thead><tbody>${steps}</tbody></table>${heals}${a11y}${logs}</details>`;
   }).join('\n');
   const T = r.totals;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -128,6 +133,7 @@ h1{font-size:20px;margin:0 0 4px}.m{color:#6b7280;font-weight:normal}.meta{color
 details.t{background:#fff;border:1px solid #e5e7eb;border-radius:8px;margin:8px 0;padding:8px 12px}summary{cursor:pointer}
 table{border-collapse:collapse;width:100%;margin-top:8px}td,th{border-top:1px solid #f3f4f6;padding:4px 6px;text-align:left;vertical-align:top}
 tr.failed td{background:#fef2f2}img{max-width:160px;max-height:100px;border:1px solid #e5e7eb}.err{color:#b91c1c;font-weight:600}
+h3{font-size:16px;margin:16px 0 6px}.a11y{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px 12px;margin:8px 0}.a11y li{margin:4px 0}.ai{background:#f5f3ff;border-left:3px solid #7c3aed;padding:6px 10px;margin:4px 0}
 .why{border-left:4px solid #6b7280;background:#f9fafb;padding:6px 10px;margin:8px 0;border-radius:4px}.why ul{margin:4px 0;padding-left:18px;color:#4b5563}
 .cl{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:8px 14px;margin:0 0 16px}.cl h2{font-size:15px;margin:4px 0 6px}.cl li{margin:4px 0}
 .api ul{margin:2px 0;padding-left:16px}.api li.ok{color:#15803d}.api li.bad{color:#b91c1c}
@@ -136,10 +142,38 @@ pre{white-space:pre-wrap;background:#f3f4f6;padding:8px;border-radius:6px;font-s
 </style></head><body>
 <h1>healwright test report</h1><div class="meta">${meta}</div>
 ${r.triage?.length ? clustersHtml(r.triage) : ''}
-<div class="tot"><div><b>${T.total}</b>tests</div><div style="color:${BADGE.passed}"><b>${T.passed}</b>passed</div><div style="color:${BADGE.failed}"><b>${T.failed}</b>failed</div><div style="color:${BADGE.flaky}"><b>${T.flaky}</b>flaky</div><div style="color:${BADGE.healed}"><b>${T.healedSteps}</b>healed steps</div></div>
+<div class="tot"><div><b>${T.total}</b>tests</div><div style="color:${BADGE.passed}"><b>${T.passed}</b>passed</div><div style="color:${BADGE.failed}"><b>${T.failed}</b>failed</div><div style="color:${BADGE.flaky}"><b>${T.flaky}</b>flaky</div><div style="color:${BADGE.healed}"><b>${T.healedSteps}</b>healed steps</div>${r.accessibility ? `<div style="color:${r.accessibility.totals.critical + r.accessibility.totals.serious ? IMPACT_COLOR.serious : BADGE.passed}"><b>${r.accessibility.totals.nodes}</b>a11y issues</div>` : ''}</div>
+${suiteA11yHtml(r)}
 ${tests || '<p>No tests ran.</p>'}
 </body></html>
 `;
+}
+
+const IMPACT_COLOR: Record<string, string> = { critical: '#7f1d1d', serious: '#b91c1c', moderate: '#b45309', minor: '#6b7280' };
+const impactBadge = (i: string) => `<span class="b" style="background:${IMPACT_COLOR[i] ?? '#374151'}">${html(i)}</span>`;
+const wcagLinks = (ids: string[]) => ids.map((id) => { const c = criterion(id); return c ? `WCAG ${id} ${html(c.name)} (${c.level})` : `WCAG ${html(id)}`; }).join(', ');
+
+/** Per-test accessibility section: each rule, its WCAG criteria, failing elements and any AI advice. */
+function a11yHtml(a: A11yReport): string {
+  const head = `<h4>Accessibility (${html(a.standardLabel)}): ${html(a11ySummary(a))} · ${a.scans.length} scan(s)${a.failed ? ` · <b style="color:${BADGE.failed}">gate failed (${html(a.failOn ?? '')})</b>` : ''}</h4>`;
+  if (!a.violations.length && !a.needsReview.length) return head;
+  const rules = a.violations.map((v) => {
+    const c = v.wcag.map((id) => criterion(id)).find(Boolean);
+    const nodes = v.nodes.slice(0, 5).map((n) => `<li><code>${html(n.target)}</code> on <code>${html(n.url)}</code>${n.stepIndex >= 0 ? ` (after step ${n.stepIndex + 1})` : ''}<pre>${html(n.html)}</pre></li>`).join('');
+    const ai = v.ai ? `<div class="ai"><b>AI (${html(v.ai.model)}):</b> ${html(v.ai.explanation)}<ol>${v.ai.fixSteps.map((f) => `<li>${html(f)}</li>`).join('')}</ol>${v.ai.codeExample ? `<pre>${html(v.ai.codeExample)}</pre>` : ''}${v.ai.falsePositive ? `<p><i>Possible false positive: ${html(v.ai.falsePositive)}</i></p>` : ''}</div>` : '';
+    return `<li>${impactBadge(v.impact)} <b>${html(v.help)}</b> <code>${html(v.id)}</code> · ${v.nodeCount} element(s)${v.wcag.length ? ` · ${wcagLinks(v.wcag)}` : ''}${v.helpUrl && /^https:\/\//.test(v.helpUrl) ? ` · <a href="${html(v.helpUrl)}">rule help</a>` : ''}
+${c ? `<div class="m">Affects: ${html(c.affects)} Fix: ${html(c.fix)}</div>` : ''}<details><summary>Elements</summary><ul>${nodes}</ul></details>${ai}</li>`;
+  }).join('');
+  const review = a.needsReview.length ? `<p class="m">Needs a person to check: ${a.needsReview.map((x) => `${html(x.help)} (<code>${html(x.id)}</code>)`).join('; ')}</p>` : '';
+  return `${head}<ul>${rules}</ul>${review}`;
+}
+
+function suiteA11yHtml(r: RunReport): string {
+  const s = r.accessibility;
+  if (!s) return '';
+  const rows = s.rules.map((x) => `<tr><td>${impactBadge(x.impact)}</td><td>${html(x.help)} <code>${html(x.id)}</code></td><td>${html(x.wcag.join(', '))}</td><td>${x.nodes}</td><td>${html(x.tests.slice(0, 5).join(', '))}${x.tests.length > 5 ? ` +${x.tests.length - 5}` : ''}</td></tr>`).join('');
+  return `<div class="a11y"><h3>Accessibility: ${html(s.standardLabel)}</h3><p class="m">${s.testsScanned} test(s) scanned across ${s.pagesScanned} page(s); ${s.testsWithViolations} with violations. Automated checks find roughly a third of WCAG issues; keyboard, screen reader and zoom checks still need a person.</p>
+${rows ? `<table><thead><tr><th>Impact</th><th>Rule</th><th>WCAG</th><th>Elements</th><th>Tests</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No violations found.</p>'}</div>`;
 }
 
 const CAT_COLOR: Record<string, string> = { 'product-bug': '#b91c1c', assertion: '#c2410c', 'test-maintenance': '#7c3aed', 'test-data': '#0369a1', environment: '#4b5563', performance: '#a16207', flaky: '#b45309', unknown: '#6b7280' };
@@ -176,6 +210,16 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
     lines.push('');
   }
   const tagged = multiBrowser(r);
+  if (r.accessibility) {
+    const a = r.accessibility;
+    lines.push(`**Accessibility (${a.standardLabel})**: ${a11ySummary(a)} on ${a.pagesScanned} page(s)`, '');
+    if (a.rules.length) {
+      lines.push('| Impact | Rule | WCAG | Elements |', '| --- | --- | --- | --- |');
+      for (const x of a.rules.slice(0, 10)) lines.push(`| ${x.impact} | ${md(x.help)} (\`${md(x.id)}\`) | ${x.wcag.join(', ')} | ${x.nodes} |`);
+      if (a.rules.length > 10) lines.push(`| | +${a.rules.length - 10} more rules | | |`);
+      lines.push('');
+    }
+  }
   const notable = r.tests.filter((t) => t.outcome !== 'passed' || t.healedSteps || t.healProposals.length);
   if (notable.length) {
     lines.push('| Test | Result | Detail |', '| --- | --- | --- |');
@@ -241,12 +285,14 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
     const file = t.source.endsWith('.json') && !t.source.startsWith('/') ? `file=${prop(t.source)},` : '';
     if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${resultName(t, tagged)}`)}::${esc((t.error ?? 'failed') + (t.triage ? `\nWhy: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\nNext: ${t.triage.nextStep}` : ''))}`);
     else if (t.outcome === 'flaky') log(`::warning ${file}title=${prop(`healwright flaky: ${resultName(t, tagged)}`)}::${esc(`Passed on attempt ${t.attempts.length} of ${t.attempts.length}`)}`);
-    else if (t.healProposals.some((p) => p.status === 'pending')) log(`::notice ${file}title=${prop(`healwright: ${t.name}`)}::${esc(`${t.healProposals.length} locator fix(es) found; review them in the report`)}`);
+    if (t.outcome !== 'failed' && t.accessibility?.totals.nodes) log(`::warning ${file}title=${prop(`healwright a11y: ${resultName(t, tagged)}`)}::${esc(`${a11ySummary(t.accessibility)}: ${t.accessibility.violations.slice(0, 3).map((v) => v.help).join('; ')}`)}`);
+    if (t.outcome === 'failed' || t.outcome === 'flaky') continue;
+    if (t.healProposals.some((p) => p.status === 'pending')) log(`::notice ${file}title=${prop(`healwright: ${t.name}`)}::${esc(`${t.healProposals.length} locator fix(es) found; review them in the report`)}`);
   }
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, markdownSummary(r) + '\n');
   if (env.GITHUB_OUTPUT) {
     const T = r.totals;
-    appendFileSync(env.GITHUB_OUTPUT, [`total=${T.total}`, `passed=${T.passed}`, `failed=${T.failed}`, `flaky=${T.flaky}`, `healed-steps=${T.healedSteps}`, `report-dir=${files.dir}`, `junit=${files.junit}`, `html=${files.html}`, `results=${files.json}`].join('\n') + '\n');
+    appendFileSync(env.GITHUB_OUTPUT, [`total=${T.total}`, `passed=${T.passed}`, `failed=${T.failed}`, `flaky=${T.flaky}`, `healed-steps=${T.healedSteps}`, `a11y-violations=${r.accessibility?.totals.nodes ?? 0}`, `report-dir=${files.dir}`, `junit=${files.junit}`, `html=${files.html}`, `results=${files.json}`].join('\n') + '\n');
   }
 }
 
@@ -254,7 +300,7 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
 export function consoleLine(t: TestRunResult, i: number, n: number, tty = !!process.stdout.isTTY): string {
   const c = (code: number, s: string) => (tty ? `\u001b[${code}m${s}\u001b[0m` : s);
   const mark = { passed: c(32, 'PASS'), failed: c(31, 'FAIL'), flaky: c(33, 'FLAKY'), skipped: c(90, 'SKIP') }[t.outcome];
-  const extra = [t.healedSteps ? `${t.healedSteps} healed` : '', t.attempts.length > 1 ? `${t.attempts.length} attempts` : ''].filter(Boolean).join(', ');
+  const extra = [t.healedSteps ? `${t.healedSteps} healed` : '', t.attempts.length > 1 ? `${t.attempts.length} attempts` : '', t.accessibility?.totals.nodes ? `a11y: ${a11ySummary(t.accessibility)}` : ''].filter(Boolean).join(', ');
   const why = t.triage && t.outcome !== 'passed' ? `\n        why: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\n        next: ${t.triage.nextStep}` : '';
   return `[${i}/${n}] ${mark} ${t.browser && t.browser !== 'chromium' ? resultName(t, true) : t.name} (${secs(t.durationMs)}s${extra ? `, ${extra}` : ''})${t.error ? `\n        ${t.error}` : ''}${why}`;
 }

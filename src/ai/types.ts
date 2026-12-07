@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import type { A11yAdviceRequest, A11yAdviceResponse } from '../a11y/advice.js';
 import { CASE_TYPES, type CaseType } from '../planner/types.js';
 
 /**
@@ -174,6 +175,8 @@ export interface AiModel {
   readonly name: string;
   heal(req: HealRequest): Promise<HealResponse>;
   edit(req: EditRequest): Promise<EditResponse>;
+  /** Plain-English explanation and fix for one accessibility violation. Optional: models without it just skip advice. */
+  adviseA11y?(req: A11yAdviceRequest): Promise<A11yAdviceResponse>;
   /** Writes a test plan. Optional so other model adapters can leave it out (the rule-based planner is used instead). */
   plan?(req: PlanRequest): Promise<PlanResponse>;
   /** Optional: models without vision leave it out and visual changes are reported without an opinion. */

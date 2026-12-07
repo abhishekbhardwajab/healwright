@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { BROWSER_NAMES, describeAction, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
 import type { RunReport, TestRunResult } from '../ci/types.js';
-import type { HealRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord } from './types.js';
+import type { HealRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord, RunA11yRecord } from './types.js';
+import type { A11yReport } from '../a11y/types.js';
+import { IMPACT_ORDER } from '../a11y/types.js';
 import { TRIAGE_CATEGORIES, type Triage, type TriageCategory } from '../triage/types.js';
 
 /** Bounds for an uploaded results.json, so one upload cannot bloat the store. */
-export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200, text: 300 } as const;
+export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200, text: 300, a11yRules: 100 } as const;
 
 const clip = (s: unknown, n: number = UPLOAD_LIMITS.text) => (typeof s === 'string' ? (s.length > n ? s.slice(0, n - 1) + '…' : s) : undefined);
 const firstLine = (s?: string) => clip(s?.split('\n')[0]);
@@ -42,6 +44,32 @@ function healRecord(h: HealProposal, stepName: string, extra: Partial<HealRecord
     locator: h.selectors?.[0] ? clip(safeLabel(h.selectors[0])) : undefined,
     riskFlags: Array.isArray(h.riskFlags) ? h.riskFlags.slice(0, 10).map((f) => clip(String(f), 120)!) : undefined,
     ...extra,
+  };
+}
+
+/**
+ * History copy of an accessibility report. Also used for uploads, so it
+ * validates every field: an uploaded results.json is untrusted input.
+ */
+export function a11yRecord(raw: unknown): RunA11yRecord | undefined {
+  const a = raw as Partial<A11yReport> | null;
+  if (!a || typeof a !== 'object' || !Array.isArray(a.violations)) return undefined;
+  const impact = (v: unknown) => (IMPACT_ORDER.includes(v as never) ? v as RunA11yRecord['rules'][number]['impact'] : 'moderate');
+  const rules = a.violations.slice(0, UPLOAD_LIMITS.a11yRules).filter((v) => v && typeof v.id === 'string').map((v) => ({
+    id: clip(v.id, 80)!,
+    impact: impact(v.impact),
+    help: clip(v.help) ?? v.id,
+    wcag: (Array.isArray(v.wcag) ? v.wcag : []).filter((x) => typeof x === 'string' && /^\d\.\d\.\d{1,2}$/.test(x)).slice(0, 6),
+    nodes: Math.max(0, Math.min(100_000, Math.round(num(v.nodeCount) ?? (Array.isArray(v.nodes) ? v.nodes.length : 0)))),
+  }));
+  const totals = { rules: rules.length, nodes: 0, critical: 0, serious: 0, moderate: 0, minor: 0 };
+  for (const r of rules) { totals.nodes += r.nodes; totals[r.impact] += r.nodes; }
+  return {
+    standard: clip(typeof a.standardLabel === 'string' ? a.standardLabel : 'WCAG', 60)!,
+    pages: Array.isArray(a.scans) ? Math.min(a.scans.length, 1000) : 0,
+    ...(a.failed === true ? { failed: true } : {}),
+    totals,
+    rules,
   };
 }
 
@@ -82,6 +110,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
       ...(s.visual ? { visual: visualRecord(s.visual) } : {}),
     })),
     heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
+    ...(e.accessibility ? { a11y: a11yRecord(e.accessibility) } : {}),
   };
 }
 
@@ -162,6 +191,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       ...(t.outcome !== 'passed' && t.triage ? { triage: triageRecord(t.triage) } : {}),
       steps,
       heals,
+      ...(t.accessibility ? (() => { const a = a11yRecord(t.accessibility); return a ? { a11y: a } : {}; })() : {}),
     });
   }
   const count = (k: RunRecord['outcome']) => runs.filter((x) => x.outcome === k).length;

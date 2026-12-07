@@ -1,4 +1,5 @@
-import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse, PlanRequest, PlanResponse, VisualReviewRequest, VisualReviewResponse } from '../src/ai/types.js';
+import type { A11yAdviceRequest, A11yAdviceResponse } from '../src/a11y/advice.js';
+import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse, VisualReviewRequest, VisualReviewResponse, PlanRequest, PlanResponse } from '../src/ai/types.js';
 
 /**
  * Deterministic stand-in for Claude. Tests script the answers, and every request
@@ -17,6 +18,12 @@ export class FakeAi implements AiModel {
   ) {}
   async heal(r: HealRequest) { this.healRequests.push(r); return this.onHeal(r); }
   async edit(r: EditRequest) { this.editRequests.push(r); return this.onEdit(r); }
+  a11yRequests: A11yAdviceRequest[] = [];
+  onA11y: (r: A11yAdviceRequest) => A11yAdviceResponse = (r) => ({
+    explanation: `The ${r.rule.id} rule fails here.`, whoIsAffected: 'Screen reader users.', fixSteps: ['Add an accessible name'],
+    codeExample: '<img src="x.gif" alt="Order summary">', falsePositive: '',
+  });
+  async adviseA11y(r: A11yAdviceRequest) { this.a11yRequests.push(r); return this.onA11y(r); }
   plan?: (r: PlanRequest) => Promise<PlanResponse> = async (r) => {
     this.planRequests.push(r);
     if (!this.onPlan) throw new Error('no plan script');

@@ -1,4 +1,5 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
+import type { A11yViolation } from '@a11y/types';
 
 export interface BrowserInfo { name: 'chromium' | 'firefox' | 'webkit'; label: string; installed: boolean }
 export interface EditOp { op: string; index: number; to: number; json: string; explanation: string; error?: string }
@@ -91,6 +92,7 @@ export const api = {
   executions: (testId: string) => call<Execution[]>('GET', `/api/tests/${testId}/executions`),
   aiStatus: () => call<{ enabled: boolean; model: string | null }>('GET', '/api/ai/status'),
   decideHeal: (execId: string, healId: string, accept: boolean) => call<{ test: TestCase; execution: Execution }>('POST', `/api/executions/${execId}/heals/${healId}/${accept ? 'accept' : 'reject'}`),
+  explainA11y: (execId: string, ruleId: string) => call<A11yViolation>('POST', `/api/executions/${execId}/a11y/${encodeURIComponent(ruleId)}/explain`),
   acceptAllHeals: (execId: string) => call<{ test: TestCase; execution: Execution }>('POST', `/api/executions/${execId}/heals/accept-all`),
   aiEdit: (testId: string, instruction: string, sessionId?: string) => call<EditProposal>('POST', `/api/tests/${testId}/ai/edit`, { instruction, sessionId }),
   acceptEdit: (id: string) => call<TestCase>('POST', `/api/ai/edits/${id}/accept`),

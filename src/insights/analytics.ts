@@ -1,5 +1,6 @@
 import type { BrowserName } from '../model/actions.js';
 import type { HealRecord, RunBatch, RunRecord, RunSource } from './types.js';
+import { a11yInsights, type A11yInsights } from './a11y.js';
 
 /**
  * Dashboard numbers, computed from run history. Pure functions over
@@ -93,6 +94,8 @@ export interface Insights {
   failingSteps: StepStat[];
   heals: HealEvent[];
   recentCiRuns: RunBatch[];
+  /** WCAG debt, when any run in the window scanned for it. */
+  accessibility?: A11yInsights;
   /** Why runs failed, by triage category and by shared root cause (failed and flaky runs). */
   causes: { byCategory: Array<{ category: string; runs: number }>; top: FailureCause[] };
 }
@@ -283,5 +286,6 @@ export function computeInsights(all: RunRecord[], batches: RunBatch[], o: Insigh
     failingSteps: steps.filter((s) => s.failures > 0).sort((a, b) => b.failures - a.failures || b.failureRate - a.failureRate).slice(0, 10),
     heals: heals.slice(0, 100),
     recentCiRuns: batches.filter((b) => b.startedAt >= from).slice(0, 20),
+    ...(() => { const a = a11yInsights(runs, trend.map((b) => b.day), (t) => dayKey(t, tz)); return a ? { accessibility: a } : {}; })(),
   };
 }

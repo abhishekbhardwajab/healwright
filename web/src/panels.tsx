@@ -1,3 +1,4 @@
+import { A11yPanel } from './a11y';
 import { useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
@@ -325,7 +326,7 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 // ------------------------------------------------------------------------------------
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 
-export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onBugReport, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onBugReport?: () => void; onApproveSnapshot?: (stepIndex: number) => void }) {
+export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onBugReport, aiEnabled = false, onExplainA11y, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onBugReport?: () => void; aiEnabled?: boolean; onExplainA11y?: (ruleId: string) => Promise<void>; onApproveSnapshot?: (stepIndex: number) => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
   const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
@@ -351,6 +352,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       {execution.steps.some((s) => s.api) && <ApiResults execution={execution} actions={actions} />}
       {execution.steps.some((s) => s.visual && s.visual.status !== 'match') && <VisualReviews execution={execution} actions={actions} onApprove={onApproveSnapshot} />}
       {!!execution.healProposals?.length && <HealProposals execution={execution} actions={actions} onDecide={onHeal} onAcceptAll={onAcceptAll} />}
+      {execution.accessibility && <A11yPanel report={execution.accessibility} aiEnabled={aiEnabled} canExplain={!!execution.finishedAt} onExplain={onExplainA11y} />}
       <table className="w-full text-xs">
         <tbody>
           {execution.steps.map((s) => (
@@ -360,7 +362,8 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
               <td className="pr-2 truncate max-w-[220px]">{actions[s.index] ? describeAction(actions[s.index]) : s.actionId}</td>
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
               <td>{s.visual && <VisualChip v={s.visual} />}{s.api?.status !== undefined && <span data-testid="api-status" className={`mr-1 ${s.status === 'failed' ? 'text-red-700' : 'text-emerald-700'}`}>HTTP {s.api.status}</span>}{s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
-                : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}</td>
+                : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}
+                {!!s.a11yFindings && <span data-testid="step-a11y" className="ml-1 text-sky-800" title={`${s.a11yFindings} new accessibility finding(s) after this step`}>♿ {s.a11yFindings}</span>}</td>
             </tr>
           ))}
         </tbody>

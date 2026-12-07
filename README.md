@@ -101,6 +101,12 @@ The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@mai
 
 ![HTML report from a CI run](docs/screenshots/demo/ci-report.png)
 
+### Accessibility checks (WCAG 2.2 AA)
+
+Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a test reaches is checked with axe-core, plus a healwright check that every element the test clicks or types into works from the keyboard. Results list each rule with its impact, WCAG criterion, who it blocks and how to fix it; Claude can explain any violation and propose corrected HTML. `--a11y-fail-on serious` turns it into a CI gate, and the dashboard tracks accessibility debt over time. See **[docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)**.
+
+![Accessibility on the dashboard](docs/screenshots/a11y-dashboard.png)
+
 ### Bug reports from failed runs
 
 After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page) turns it into a report a developer can act on: the steps to reproduce in plain words, what should have happened and what did ("the heading should read “Order placed”" / "It was “Sign in”"), the failure screenshot, browser console errors and failed requests, and when the test last passed. Edit the title, then copy it as Markdown, download it, or file it in Jira through your Jira integration. In CI, `healwright run` writes a `bugs/<test>.md` for every failed test. See **[docs/BUG_REPORTS.md](docs/BUG_REPORTS.md)**.
@@ -170,6 +176,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
 | [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
+| [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -385,7 +392,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 175 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 219 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -398,6 +405,8 @@ npm test          # 175 tests: 20 recording/replay scenarios, generated specs ru
                   # origin allow-list, roles, upload sanitizing, the recording state machine),
                   # 10 alert tests (SSRF guard, escaping, roles, sealed secrets, Slack/Teams/Jira/webhook
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
+                  # 14 accessibility tests (WCAG knowledge base, axe-core scans per page, keyboard check, fail gate,
+                  # secret masking, CLI reports, history/insights, AI advice, studio UI and dashboard),
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
                   # 7 API step tests (paths and checks, cookie session, saved values, secret masking,
                   # generated code run by Playwright Test, CLI report, UI),
@@ -428,6 +437,7 @@ src/ai/claude.ts              Claude client (structured outputs), prompts, env c
 src/ai/heal.ts                page snapshot, AI element choice, locator rebuild and verification
 src/ai/guard.ts               prompt-injection defences: escaping, kind checks, risk flags, auto-apply gate
 src/ai/edit.ts                prompt edits: operation validation, apply, diff; heal-proposal apply
+src/a11y/                     WCAG 2.2 knowledge base, axe-core scan + keyboard check during replay, suite roll-up, AI advice
 src/server/index.ts           REST + WebSocket API
 src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and store)
 src/server/team.ts            sign-in, people, workspaces, members, comments, activity endpoints

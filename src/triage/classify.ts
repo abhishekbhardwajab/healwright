@@ -73,6 +73,16 @@ export function triageExecution(input: TriageInput): Triage | undefined {
   const make = (category: TriageCategory, confidence: Triage['confidence'], headline: string, reasons: string[], nextStep: string, owner: Triage['owner'], signature: string): Triage =>
     ({ category, confidence, headline, reasons: reasons.filter(Boolean), nextStep, owner, signature: `${category}:${signature}`, ...(failed ? { step: failed.index } : {}) });
 
+  // 0. Every step passed but the accessibility gate failed: a real defect in the app's markup.
+  if (!failed && ex.accessibility?.failed) {
+    const a = ex.accessibility;
+    const worst = a.violations.slice(0, 3);
+    return make('product-bug', 'high', `Accessibility (${a.standardLabel}): ${worst[0]?.help ?? 'violations'}${a.violations.length > 1 ? ` and ${a.violations.length - 1} more rule(s)` : ''}`,
+      worst.map((v) => `${v.impact}: ${v.help} (${v.nodeCount} element(s)${v.wcag.length ? `, WCAG ${v.wcag.join(', ')}` : ''})`),
+      'Fix the markup listed in the accessibility results (each rule shows who it blocks and how to fix it), or add the rule to the ignore list if the team accepts it.', 'developers',
+      `a11y:${a.violations.filter((v) => v.impact === a.violations[0]?.impact).map((v) => v.id).sort().join(',')}`);
+  }
+
   // 1. No failing step: the run itself broke (browser launch, test timeout, stop).
   if (!failed) {
     if (ex.status === 'stopped' || /timed out|timeout/i.test(error)) {

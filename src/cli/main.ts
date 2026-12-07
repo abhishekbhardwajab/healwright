@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
 import type { AiModel } from '../ai/types.js';
+import type { A11yImpact, A11yMode, A11yOptions } from '../a11y/types.js';
+import { STANDARD_TAGS, type A11yStandard } from '../a11y/standards.js';
+import { a11ySummary } from '../a11y/scan.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
 import { detectCi, exitCodeFor, exportBaselines, exportTests, runSuite, vaultFor } from '../ci/runner.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
@@ -63,6 +66,15 @@ Running:
   --update-tests           Allow --ai-healing auto to rewrite single-test JSON files
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
 
+Accessibility (WCAG 2.2 AA by default, axe-core + keyboard check on elements the tests operate):
+  --a11y                   Scan every page each test reaches (default: HEALWRIGHT_A11Y)
+  --a11y-mode <mode>       pages (each URL once, default) | every-step (also dialogs and in-page states)
+  --a11y-standard <std>    wcag22aa (default) | wcag21aa | wcag2aa | wcag2a
+  --a11y-fail-on <impact>  Fail a test with violations at or above: critical | serious | moderate | minor.
+                           Unset = report only (default: HEALWRIGHT_A11Y_FAIL_ON)
+  --a11y-ignore <rules>    Comma-separated rule ids to skip (e.g. color-contrast), may repeat
+  --a11y-best-practices    Also run axe best-practice rules (not WCAG requirements)
+  --a11y-explain <n>       AI explanation and code fix for the top n violations per test. Needs ANTHROPIC_API_KEY.
 Visual snapshots:
   --snapshot-dir <dir>     Baseline images (default: __snapshots__ next to the test files, the studio's own
                            baselines with --data-dir or --server)
@@ -150,6 +162,33 @@ const common = {
   'grep-invert': { type: 'string' },
 } as const;
 
+const IMPACTS = ['critical', 'serious', 'moderate', 'minor'] as const;
+const MODES = ['pages', 'every-step'] as const;
+
+/** --a11y flags (or HEALWRIGHT_A11Y / HEALWRIGHT_A11Y_FAIL_ON) as replay options; undefined when off. */
+function a11yOptions(values: Record<string, unknown>, env: NodeJS.ProcessEnv): A11yOptions | undefined {
+  const envOn = env.HEALWRIGHT_A11Y && !['0', 'false', 'off', ''].includes(env.HEALWRIGHT_A11Y.toLowerCase());
+  const mode = (values['a11y-mode'] as string | undefined) ?? (envOn && MODES.includes(env.HEALWRIGHT_A11Y as never) ? env.HEALWRIGHT_A11Y : undefined);
+  const on = !!values.a11y || !!values['a11y-mode'] || !!envOn;
+  if (!on) {
+    for (const f of ['a11y-standard', 'a11y-fail-on', 'a11y-ignore', 'a11y-best-practices']) if (values[f] !== undefined) throw new ConfigError(`--${f} needs --a11y`);
+    return undefined;
+  }
+  if (mode && !MODES.includes(mode as never)) throw new ConfigError('--a11y-mode must be pages or every-step');
+  const standard = (values['a11y-standard'] as string | undefined) ?? 'wcag22aa';
+  if (!(standard in STANDARD_TAGS)) throw new ConfigError(`--a11y-standard must be one of: ${Object.keys(STANDARD_TAGS).join(', ')}`);
+  const failOn = (values['a11y-fail-on'] as string | undefined) ?? env.HEALWRIGHT_A11Y_FAIL_ON ?? undefined;
+  if (failOn && !IMPACTS.includes(failOn as never)) throw new ConfigError(`--a11y-fail-on must be one of: ${IMPACTS.join(', ')}`);
+  const ignoreRules = ((values['a11y-ignore'] as string[] | undefined) ?? []).flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean);
+  return {
+    mode: (mode ?? 'pages') as A11yMode,
+    standard: standard as A11yStandard,
+    ...(failOn ? { failOn: failOn as A11yImpact } : {}),
+    ...(ignoreRules.length ? { ignoreRules } : {}),
+    ...(values['a11y-best-practices'] ? { bestPractices: true } : {}),
+  };
+}
+
 async function run(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true, strict: true,
@@ -167,6 +206,13 @@ async function run(args: string[], io: Io): Promise<number> {
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
+      a11y: { type: 'boolean' },
+      'a11y-mode': { type: 'string' },
+      'a11y-standard': { type: 'string' },
+      'a11y-fail-on': { type: 'string' },
+      'a11y-ignore': { type: 'string', multiple: true },
+      'a11y-best-practices': { type: 'boolean' },
+      'a11y-explain': { type: 'string' },
       'snapshot-dir': { type: 'string' },
       'update-snapshots': { type: 'boolean' },
       'report-dir': { type: 'string' },
@@ -200,6 +246,10 @@ async function run(args: string[], io: Io): Promise<number> {
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
   const stepTimeoutMs = int(values['step-timeout'], 'step-timeout', 1, 10) * 1000;
+
+  const accessibility = a11yOptions(values, env);
+  const a11yExplain = values['a11y-explain'] !== undefined ? int(values['a11y-explain'], 'a11y-explain', 0, 0) : 0;
+  if (a11yExplain && !accessibility) throw new ConfigError('--a11y-explain needs --a11y');
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
@@ -237,6 +287,11 @@ async function run(args: string[], io: Io): Promise<number> {
     ai = io.ai === undefined ? aiFromEnv() : io.ai ?? undefined;
     if (!ai) io.err('healwright: --ai-healing needs ANTHROPIC_API_KEY (or AI_ENABLED=true with other credentials); continuing without AI healing');
   }
+  let advisor: AiModel | undefined;
+  if (a11yExplain) {
+    advisor = ai ?? (io.ai === undefined ? aiFromEnv() : io.ai ?? undefined);
+    if (!advisor) io.err('healwright: --a11y-explain needs ANTHROPIC_API_KEY; continuing without AI accessibility advice');
+  }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
   const { missing } = vaultFor(tests.map((t) => t.test), env);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
@@ -255,12 +310,14 @@ async function run(args: string[], io: Io): Promise<number> {
     artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots,
+    accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
   const files = writeReports(report, reportDir, artifactsDir);
   publishToGitHub(report, files, env, io.out);
   const T = report.totals;
   io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
+  if (report.accessibility) io.out(`Accessibility (${report.accessibility.standardLabel}): ${a11ySummary(report.accessibility)} on ${report.accessibility.pagesScanned} page(s)`);
   const causes = triageLines(report);
   if (causes.length) io.out(`\nWhy tests failed (${causes.length} root cause${causes.length > 1 ? 's' : ''}):\n${causes.map((l) => `  - ${l}`).join('\n')}`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);

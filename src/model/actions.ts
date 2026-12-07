@@ -1,3 +1,5 @@
+import type { A11yOptions, A11yReport } from '../a11y/types.js';
+
 /**
  * Normalized action model.
  *
@@ -338,6 +340,8 @@ export interface StepResult {
   logs?: string[];
   /** Set when the element was found by the AI healer. */
   ai?: { model: string; confidence: number; reasoning: string };
+  /** New accessibility findings (failing elements) first seen after this step. */
+  a11yFindings?: number;
   /** Server errors, failed requests, console and page errors seen while the step ran (masked, capped). */
   evidence?: StepEvidence[];
   /** API steps: what was sent and what came back (secrets masked, body clipped). */
@@ -442,6 +446,8 @@ export interface ExecutionOptions {
    * Defaults to 'suggest' when an AI model is configured.
    */
   aiHealing?: 'off' | 'suggest' | 'auto';
+  /** WCAG checks during the replay (axe-core plus interaction checks). Off when unset. */
+  accessibility?: A11yOptions;
 }
 
 export interface Execution {
@@ -461,6 +467,8 @@ export interface Execution {
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
+  /** Accessibility results, when the run scanned for them. */
+  accessibility?: A11yReport;
   /** Why the run failed (category, evidence, next step), set when it fails. */
   triage?: Triage;
 }
