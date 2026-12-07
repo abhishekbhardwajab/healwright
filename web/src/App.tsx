@@ -4,6 +4,7 @@ import { api, connectWs, teamApi, type ActivityEvent, type BrowserInfo, type Com
 import { BrowserView } from './BrowserView';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
+import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
 import { BugsPage } from './bugs';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
@@ -60,6 +61,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   const [tests, setTests] = useState<TestCase[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  const doctor = useDoctor(draft);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 1280, height: 800 });
   const [mode, setMode] = useState('off');
@@ -72,7 +74,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [url, setUrl] = useState(`${location.origin}/fixtures/login.html`);
   const [tabs, setTabs] = useState<{ alias: string; url: string }[]>([]);
   const [activeTab, setActiveTab] = useState('page');
-  const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity'>('steps');
+  const [doctorBusy, setDoctorBusy] = useState(false);
+  const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity' | 'doctor'>('steps');
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
@@ -399,10 +402,10 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {/* side panel */}
         <section className="flex-[2] min-w-[380px] flex flex-col bg-white rounded-lg border border-slate-200 overflow-hidden">
           <div className="flex items-center border-b border-slate-200">
-            {(['steps', 'results', 'code', 'ai', 'comments', 'activity'] as const).map((p) => (
+            {(['steps', 'results', 'code', 'ai', 'doctor', 'comments', 'activity'] as const).map((p) => (
               <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} title={TAB_HINT[p]} aria-label={p === 'comments' ? 'Comments' : undefined}
                 className={`px-3 py-2 text-sm capitalize whitespace-nowrap ${panel === p ? 'border-b-2 border-indigo-600 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
-                {p === 'ai' ? '✨ AI' : p === 'comments' ? '💬' : p === 'activity' ? 'Activity' : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
+                {p === 'ai' ? '✨ AI' : p === 'comments' ? '💬' : p === 'activity' ? 'Activity' : p === 'doctor' ? <span className={doctor.score >= 85 ? '' : doctor.score >= 60 ? 'text-amber-600' : 'text-red-600'}>🩺 {draft.actions.length ? doctor.score : ''}</span> : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
                 {p === 'results' && exec?.testId === draft.id && exec?.status && exec.status !== 'running' && <span aria-hidden className={`ml-1 inline-block w-1.5 h-1.5 rounded-full align-middle ${exec.status === 'passed' ? 'bg-emerald-500' : 'bg-red-500'}`} />}
               </button>
             ))}
@@ -442,6 +445,19 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} browsers={browsers} />
               </>
             )}
+            {panel === 'doctor' && <DoctorPanel findings={doctor.findings} score={doctor.score} actions={draft.actions} canEdit={canEdit && !sessionId} busy={doctorBusy}
+              onFocusStep={() => setPanel('steps')}
+              onFix={(ids) => guard(async () => {
+                setDoctorBusy(true);
+                try {
+                  const id = await saveDraft();
+                  const r = await api.lintFix(id, ids);
+                  setDraft({ ...r.test });
+                  await refreshTests();
+                  if (r.secrets?.length) setError(`Passwords moved to secrets ${r.secrets.join(', ')}. In CI, set them as environment variables.`);
+                  else if (r.variables?.length) setError(`Removed tokens from URLs. Provide ${r.variables.map((v) => '${' + v + '}').join(', ')} as test variables per environment.`);
+                } finally { setDoctorBusy(false); }
+              })()} />}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
             {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals}
               onBugReport={exec?.status === 'failed' ? () => { setBugRun(exec.id); go('bugs'); } : undefined}
@@ -492,6 +508,7 @@ const TAB_HINT: Record<string, string> = {
   results: 'The last run: each step with its screenshot, and fixes to review',
   code: 'The same test as Playwright code, to copy or download',
   ai: 'Change the test by describing what you want',
+  doctor: 'Test health: flaky habits and risky steps, with one-click fixes',
   comments: 'Comments on this test and its steps',
   activity: 'Who changed what',
 };
