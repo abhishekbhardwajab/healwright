@@ -112,3 +112,58 @@ jobs:
           code=$?
           echo "exit code: $code (TEST_PASSWORD is not set, so the sign-in test must fail)"
           test "$code" = "1"
+
+  windows:
+    # healwright itself on Windows: the studio, CLI and the whole test suite.
+    name: Windows - type check, build and tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install chromium
+      - run: npm run typecheck
+      - run: npm run build
+      # Windows has a desktop, so the live-browser tests run too.
+      - run: npm test
+        env:
+          CI: 'true'
+      - name: Upload test output
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-output
+          path: test-results/
+          if-no-files-found: ignore
+
+  windows-desktop:
+    # Real Windows desktop testing: WinAppDriver drives Notepad, the UI Automation
+    # recorder records it, and the recording is replayed.
+    name: Windows desktop apps (WinAppDriver + Notepad)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      # One script, so WinAppDriver lives for the whole check (steps can reap background processes).
+      - name: Notepad end to end (replay with a self-heal, record, re-replay, export)
+        run: ./scripts/windows/desktop-e2e.ps1 -Out hw-desktop-e2e
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-desktop-reports
+          path: hw-desktop-e2e/
+          if-no-files-found: ignore

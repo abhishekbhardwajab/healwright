@@ -25,6 +25,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 👥 | [Teams](#work-as-a-team) | Accounts, workspaces, viewer/editor/owner roles, comments on steps, sharing, activity trail | [TEAM.md](docs/TEAM.md) |
 | 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
+| 🪟 | [Windows desktop apps](#windows-desktop-apps) | Record and replay Win32/WPF/UWP apps through WinAppDriver or Appium, with the same self-healing; healwright also runs on Windows | [WINDOWS.md](docs/WINDOWS.md) |
 
 ### Finding your way around
 
@@ -163,6 +164,17 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 |---|---|
 | ![The extension recording](docs/screenshots/extension-recording.png) | ![The extension after saving](docs/screenshots/extension-saved.png) |
 
+### Windows desktop apps
+
+Test Windows desktop apps with the same steps, reports and self-healing as web tests. healwright drives the app through WinAppDriver or Appium's Windows driver, ranks UI Automation locators (AutomationId, control type + Name, Name, ClassName, XPath), heals broken ones with recorded fallbacks and then AI over the UI Automation tree, and exports a WebdriverIO spec.
+
+```bash
+npx healwright desktop record --app C:\Windows\System32\notepad.exe --out notepad.json   # on Windows
+npx healwright run notepad.json --windows-driver http://127.0.0.1:4723
+```
+
+See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full test suite also run on Windows, checked in CI on `windows-latest`.
+
 ## Documentation
 
 | Document | What it covers |
@@ -183,6 +195,7 @@ See **[docs/EXTENSION.md](docs/EXTENSION.md)** for set-up, what it records, and 
 | [docs/TEAM.md](docs/TEAM.md) | Sign-in modes, workspaces, roles, comments, sharing, activity, API tokens |
 | [docs/SSO.md](docs/SSO.md) | Google, Microsoft and OIDC set-up, sign-in rules, the extension |
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
+| [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
 | [docs/schema.sql](docs/schema.sql) | PostgreSQL schema (target design) |
 
@@ -347,6 +360,8 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |
+| `WINDOWS_APPS` | unset | Windows desktop apps the studio may launch (paths, exe names, UWP ids; `attach`, `*`). Unset = Windows runs off. See docs/WINDOWS.md. |
+| `WINDOWS_DRIVER_URL` | `http://127.0.0.1:4723` | WinAppDriver / Appium URL for Windows desktop tests |
 | `PLANNER` | on | `off` turns the QA test planner off |
 | `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
 | `CONFLUENCE_ALLOWED_HOSTS` | `INTEGRATION_ALLOWED_HOSTS` | Private hosts the planner may read Confluence pages from (a self-hosted Confluence). See docs/PLANNER.md. |
@@ -408,6 +423,8 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # 14 accessibility tests (WCAG knowledge base, axe-core scans per page, keyboard check, fail gate,
                   # secret masking, CLI reports, history/insights, AI advice, studio UI and dashboard),
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
+                  # 19 Windows desktop tests (UIA locators, replay, fallback and AI healing, recorder conversion,
+                  # WebdriverIO export, CLI, studio allow list) against a fake Windows driver,
                   # 7 API step tests (paths and checks, cookie session, saved values, secret masking,
                   # generated code run by Playwright Test, CLI report, UI),
                   # 10 visual snapshot tests (pixel diff, baseline store, masks, AI noise check, approval API,
@@ -430,6 +447,8 @@ src/recorder/RecorderSession  context, binding, signals, screencast, input
 src/recorder/normalize.ts     raw event -> step and merge rules (shared with the Chrome extension)
 src/selectors/locator.ts      SelectorCandidate -> Locator and -> source code
 src/codegen/playwright.ts     model -> @playwright/test spec
+src/replay/engines.ts         picks the replay engine by test.platform (web, windows)
+src/desktop/                  Windows desktop apps: WebDriver client, UIA locators, replay, recorder, WebdriverIO export
 src/replay/ReplayEngine.ts    model -> execution with fallback locators and step results
 src/store/Store.ts            persistence port + JSON adapter (encrypted at rest)
 src/store/crypto.ts           AES-256-GCM sealing, KeyProvider port, local key provider

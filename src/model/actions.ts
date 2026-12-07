@@ -20,7 +20,14 @@ export type SelectorStrategy =
   | 'title'
   | 'text'
   | 'css'
-  | 'xpath';
+  | 'xpath'
+  // Native app locators (Appium / WinAppDriver)
+  | 'accessibilityId'
+  | 'id'
+  | 'name'
+  | 'className'
+  | 'androidUiautomator'
+  | 'iosPredicate';
 
 export interface SelectorCandidate {
   strategy: SelectorStrategy;
@@ -304,6 +311,16 @@ export type Action =
   | ApiAction
   | SnapshotAction;
 
+/** Where a test runs: a web page (default) or a native app driven over WebDriver. */
+export type TestPlatform = 'web' | 'android' | 'ios' | 'windows';
+
+/** Native app under test: WebDriver capabilities and the driver server to use. */
+export interface AppTarget {
+  /** Appium / WinAppDriver URL; falls back to APPIUM_URL. */
+  serverUrl?: string;
+  capabilities: Record<string, unknown>;
+}
+
 export interface TestCase {
   id: string;
   name: string;
@@ -316,6 +333,10 @@ export interface TestCase {
   /** Non-secret test data, referenced from fill values as ${name}. */
   variables: Record<string, string>;
   actions: Action[];
+  /** Absent = 'web'. */
+  platform?: TestPlatform;
+  /** Native app settings (platform android / ios / windows). */
+  app?: AppTarget;
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;

@@ -1,0 +1,301 @@
+{
+  "id": "windows-notepad",
+  "name": "Notepad: type and check text",
+  "projectId": "examples",
+  "createdAt": 1764900000000,
+  "updatedAt": 1764900000000,
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "variables": {
+    "who": "Windows"
+  },
+  "platform": "windows",
+  "app": {
+    "capabilities": {
+      "app": "C:\\Windows\\System32\\notepad.exe",
+      "healwright:closeApp": false
+    }
+  },
+  "actions": [
+    {
+      "id": "np-1",
+      "type": "fill",
+      "timestamp": 1764900000001,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "15",
+            "score": 95,
+            "matchCount": 1
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "value": "Hello from healwright on ${who}"
+    },
+    {
+      "id": "np-2",
+      "type": "assert",
+      "timestamp": 1764900000002,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "15",
+            "score": 95,
+            "matchCount": 1
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "assertion": {
+        "kind": "value",
+        "expected": "^Hello from healwright on ",
+        "regex": true
+      }
+    },
+    {
+      "id": "np-3",
+      "type": "assert",
+      "timestamp": 1764900000003,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "name": "Editor is visible (primary locator is stale on purpose: self-heals)",
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "editor-renamed-in-v2",
+            "score": 95,
+            "notes": [
+              "deliberately stale: shows a self-heal"
+            ]
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "assertion": {
+        "kind": "visible"
+      }
+    },
+    {
+      "id": "np-4",
+      "type": "press",
+      "timestamp": 1764900000004,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "15",
+            "score": 95,
+            "matchCount": 1
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "key": "Control+A"
+    },
+    {
+      "id": "np-5",
+      "type": "fill",
+      "timestamp": 1764900000005,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "15",
+            "score": 95,
+            "matchCount": 1
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "value": "replaced"
+    },
+    {
+      "id": "np-6",
+      "type": "assert",
+      "timestamp": 1764900000006,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "target": {
+        "tagName": "Edit",
+        "role": "textbox",
+        "accessibleName": "Text Editor",
+        "attributes": {
+          "AutomationId": "15",
+          "ClassName": "Edit"
+        },
+        "selectors": [
+          {
+            "strategy": "accessibilityId",
+            "value": "15",
+            "score": 95,
+            "matchCount": 1
+          },
+          {
+            "strategy": "role",
+            "value": "Edit",
+            "options": {
+              "name": "Text Editor"
+            },
+            "score": 85,
+            "matchCount": 1
+          },
+          {
+            "strategy": "className",
+            "value": "Edit",
+            "score": 55,
+            "matchCount": 1
+          }
+        ]
+      },
+      "assertion": {
+        "kind": "value",
+        "expected": "replaced"
+      }
+    },
+    {
+      "id": "np-7",
+      "type": "assert",
+      "timestamp": 1764900000007,
+      "pageAlias": "page",
+      "metadata": {
+        "url": "app://notepad.exe"
+      },
+      "assertion": {
+        "kind": "title",
+        "expected": "Notepad",
+        "regex": true
+      }
+    }
+  ]
+}

@@ -158,7 +158,7 @@ test('codegen: API steps become page.request calls and expect()s, and the spec p
   writeFileSync(path.join(gen, 'playwright.config.ts'), `import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: '.', timeout: 30000, reporter: [['json', { outputFile: 'report.json' }]], use: { trace: 'off' } });\n`);
   const env: Record<string, string> = { HW_GEN_TOKEN: 'abc' };
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(TEST_|PW_TEST|PLAYWRIGHT_TEST|TEST_WORKER)/.test(k)) env[k] = v;
-  const r = await new Promise<{ code: number; stderr: string }>((resolve) => execFile('npx', ['playwright', 'test', '-c', path.join(gen, 'playwright.config.ts')], { cwd: ROOT, env: { ...env, HW_GEN_TOKEN: 'abc' }, timeout: 90_000 },
+  const r = await new Promise<{ code: number; stderr: string }>((resolve) => execFile(process.execPath, [path.join(ROOT, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '-c', path.join(gen, 'playwright.config.ts')], { cwd: ROOT, env: { ...env, HW_GEN_TOKEN: 'abc' }, timeout: 90_000 },
     (err, _o, stderr) => resolve({ code: err ? (err as { code?: number }).code ?? 1 : 0, stderr })));
   const report = JSON.parse(readFileSync(path.join(gen, 'report.json'), 'utf8'));
   expect(r.code, r.stderr + JSON.stringify(report.suites?.[0]?.specs?.[0]?.tests?.[0]?.results?.[0]?.errors ?? '')).toBe(0);

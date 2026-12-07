@@ -22,6 +22,7 @@ export const selectorText = (s?: SelectorCandidate): string => {
     case 'text': code = `getByText(${q(s.value)})`; break;
     case 'css': code = `locator(${q(s.value)})`; break;
     case 'xpath': code = `locator('xpath=${s.value}')`; break;
+    default: code = `${s.strategy}=${q(s.value)}`; break; // Windows / mobile app locators
   }
   return parent + code + (o.hasText !== undefined ? `.filter({ hasText: ${q(o.hasText)} })` : '') + (o.nth !== undefined ? `.nth(${o.nth})` : '');
 };
@@ -180,7 +181,7 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
           </div>
           <div className="flex gap-1 mt-2">
             <select className="inp w-28" value={custom.strategy} onChange={(e) => setCustom({ ...custom, strategy: e.target.value as SelectorCandidate['strategy'] })}>
-              {['css', 'xpath', 'testid', 'role', 'label', 'placeholder', 'text'].map((k) => <option key={k}>{k}</option>)}
+              {['css', 'xpath', 'testid', 'role', 'label', 'placeholder', 'text', 'accessibilityId', 'name', 'className'].map((k) => <option key={k}>{k}</option>)}
             </select>
             <input className="inp flex-1" placeholder={custom.strategy === 'role' ? 'role e.g. button' : 'value'} value={custom.value} onChange={(e) => setCustom({ ...custom, value: e.target.value })} />
             {custom.strategy === 'role' && <input className="inp w-32" placeholder="name" value={custom.options?.name ?? ''} onChange={(e) => setCustom({ ...custom, options: { name: e.target.value } })} />}

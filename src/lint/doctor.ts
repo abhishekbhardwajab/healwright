@@ -56,7 +56,8 @@ export const RULES: Record<RuleId, { severity: Severity; title: string }> = {
   'long-timeout': { severity: 'info', title: 'Very long step timeout' },
 };
 
-const SEMANTIC = new Set(['testid', 'role', 'label', 'placeholder', 'alt', 'title', 'text']);
+// Native app locators: accessibilityId (Windows AutomationId / Appium accessibility id), id (Android resource-id) and name are the stable ones there.
+const SEMANTIC = new Set(['testid', 'role', 'label', 'placeholder', 'alt', 'title', 'text', 'accessibilityId', 'id', 'name']);
 const LONG_TEST = 40;
 const SECRET_PARAM = /[?&#](access_token|token|api[_-]?key|apikey|key|secret|password|pwd|auth|sig|signature|session|sessionid|jwt)=(?!\$\{)([^&#]{6,})/i;
 const EMAIL = /^[^\s@${}]+@[^\s@]+\.[a-z]{2,}$/i;

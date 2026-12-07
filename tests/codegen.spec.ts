@@ -87,7 +87,8 @@ test('generated code type-checks against @playwright/test', () => {
   const file = path.join(dir, 'all.spec.ts');
   writeFileSync(file, code);
   writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', types: ['node'], skipLibCheck: true, typeRoots: [path.join(ROOT, 'node_modules/@types')], baseUrl: ROOT, paths: { '@playwright/test': [path.join(ROOT, 'node_modules/@playwright/test')] } }, files: ['all.spec.ts'] }));
-  execFileSync(path.join(ROOT, 'node_modules/.bin/tsc'), ['-p', path.join(dir, 'tsconfig.json')], { stdio: 'pipe' });
+  // node + tsc's script rather than node_modules/.bin/tsc, which is a .cmd shim on Windows.
+  execFileSync(process.execPath, [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', path.join(dir, 'tsconfig.json')], { stdio: 'pipe' });
 });
 
 test('generation is deterministic and side-effect free', () => {

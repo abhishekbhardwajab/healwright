@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { BROWSER_NAMES, describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase } from '../model/actions.js';
-import { ReplayEngine } from '../replay/ReplayEngine.js';
+import { describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase, BROWSER_NAMES } from '../model/actions.js';
+import { createEngine } from '../replay/engines.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
@@ -51,6 +51,8 @@ export interface RunOptions {
   onResult?: (r: TestRunResult, index: number, total: number) => void;
   onStart?: (t: LoadedTest, attempt: number, browser: BrowserName) => void;
   env?: NodeJS.ProcessEnv;
+  /** Windows driver URL for desktop tests (default: the test's own, then WINDOWS_DRIVER_URL / APPIUM_URL). */
+  windowsDriverUrl?: string;
 }
 
 /** Origin a test was recorded against: startUrl, else the first navigate step. */
@@ -120,7 +122,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
     o.onStart?.(item, attempt, browser);
-    const engine = new ReplayEngine(test, {
+    const engine = createEngine(test, {
       browser,
       stepTimeoutMs: o.stepTimeoutMs,
       screenshots: o.screenshots ?? 'on-failure',
@@ -132,6 +134,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai,
       // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
       snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
+      desktop: { driverUrl: o.windowsDriverUrl },
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
@@ -193,7 +196,8 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
   const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
   const startedAt = Date.now();
   // Test-major order: every browser of the first test, then the next test, so results group by test.
-  const jobs = tests.flatMap((t) => browsers.map((b, k) => ({ t, b, writeBack: k === 0 })));
+  // Desktop (Windows) tests have no browser engine, so they run once whatever --browser says.
+  const jobs = tests.flatMap((t) => (t.test.platform === 'windows' ? browsers.slice(0, 1) : browsers).map((b, k) => ({ t, b, writeBack: k === 0 })));
   const results: TestRunResult[] = new Array(jobs.length);
   let next = 0;
   let done = 0;

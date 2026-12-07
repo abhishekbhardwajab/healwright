@@ -282,7 +282,8 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
   const esc = (s: string) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
   const prop = (s: string) => esc(s).replace(/:/g, '%3A').replace(/,/g, '%2C');
   for (const t of r.tests) {
-    const file = t.source.endsWith('.json') && !t.source.startsWith('/') ? `file=${prop(t.source)},` : '';
+    // Annotations want a repo-relative path with forward slashes (sources use backslashes on Windows runners).
+    const file = t.source.endsWith('.json') && !t.source.startsWith('/') && !path.isAbsolute(t.source) ? `file=${prop(t.source.replace(/\\/g, '/'))},` : '';
     if (t.outcome === 'failed') log(`::error ${file}title=${prop(`healwright: ${resultName(t, tagged)}`)}::${esc((t.error ?? 'failed') + (t.triage ? `\nWhy: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\nNext: ${t.triage.nextStep}` : ''))}`);
     else if (t.outcome === 'flaky') log(`::warning ${file}title=${prop(`healwright flaky: ${resultName(t, tagged)}`)}::${esc(`Passed on attempt ${t.attempts.length} of ${t.attempts.length}`)}`);
     if (t.outcome !== 'failed' && t.accessibility?.totals.nodes) log(`::warning ${file}title=${prop(`healwright a11y: ${resultName(t, tagged)}`)}::${esc(`${a11ySummary(t.accessibility)}: ${t.accessibility.violations.slice(0, 3).map((v) => v.help).join('; ')}`)}`);

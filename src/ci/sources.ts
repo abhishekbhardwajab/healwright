@@ -45,6 +45,8 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     viewport: t.viewport ?? { width: 1280, height: 800 },
     variables: t.variables ?? {},
     actions: t.actions,
+    ...(t.platform ? { platform: t.platform } : {}),
+    ...(t.app ? { app: t.app } : {}),
   };
 }
 

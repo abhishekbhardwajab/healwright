@@ -16,6 +16,7 @@ import { uploadReport } from '../ci/upload.js';
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
 import type { RunReport } from '../ci/types.js';
+import { desktopCmd } from '../desktop/cli.js';
 import type { BrowserName } from '../model/actions.js';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
@@ -30,6 +31,7 @@ Usage:
   healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
   healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
+  healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
   healwright merge <results.json...> [--report-dir <dir>]   (combine shard reports into one)
 
 Where tests come from (pick one):
@@ -65,6 +67,8 @@ Running:
                            safety gate back to the test files (with --update-tests).
   --update-tests           Allow --ai-healing auto to rewrite single-test JSON files
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
+  --windows-driver <url>   WinAppDriver / Appium URL for Windows desktop tests
+                           (default: the test's own, then WINDOWS_DRIVER_URL, APPIUM_URL, http://127.0.0.1:4723)
 
 Accessibility (WCAG 2.2 AA by default, axe-core + keyboard check on elements the tests operate):
   --a11y                   Scan every page each test reaches (default: HEALWRIGHT_A11Y)
@@ -140,6 +144,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'run') return await run(rest, io);
     if (cmd === 'export') return await exportCmd(rest, io);
     if (cmd === 'upload') return await uploadCmd(rest, io);
+    if (cmd === 'desktop') return await desktopCmd(rest, io);
     if (cmd === 'lint') return await lintCmd(rest, io);
     if (cmd === 'merge') return await mergeCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
@@ -222,6 +227,7 @@ async function run(args: string[], io: Io): Promise<number> {
       durations: { type: 'string' },
       upload: { type: 'string' },
       workspace: { type: 'string' },
+      'windows-driver': { type: 'string' },
     },
   });
   const env = io.env;
@@ -240,8 +246,6 @@ async function run(args: string[], io: Io): Promise<number> {
   if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
-  const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
-  if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
@@ -263,6 +267,7 @@ async function run(args: string[], io: Io): Promise<number> {
     io.out(`healwright: --last-failed: ${ids.size} test(s) failed or were flaky last time; ${tests.length} of them found`);
     if (!tests.length) { io.out('healwright: nothing to re-run'); return EXIT.OK; }
   }
+
   if (values.durations) earlier.push(readReport(path.resolve(io.cwd, values.durations)));
   if (values.shard) {
     const shard = parseShard(values.shard);
@@ -280,6 +285,11 @@ async function run(args: string[], io: Io): Promise<number> {
   if (!tests.length) {
     io.err(`healwright: no tests found in ${src.describe()}${all.length ? ' matching the filters' : ''}`);
     return values['allow-no-tests'] ? EXIT.OK : EXIT.CONFIG_ERROR;
+  }
+  // Browsers are only needed for web tests (Windows desktop tests run through the Windows driver).
+  if (tests.some((t) => (t.test.platform ?? 'web') === 'web')) {
+    const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
+    if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
   }
 
   let ai: AiModel | undefined;
@@ -309,7 +319,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, windowsDriverUrl: values['windows-driver'],
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });

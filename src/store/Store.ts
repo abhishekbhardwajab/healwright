@@ -206,7 +206,7 @@ export class JsonFileStore implements Store {
     const tmp = this.file + '.tmp';
     writeFileSync(tmp, this.serialize(), { mode: 0o600 });
     try { chmodSync(tmp, 0o600); } catch { /* not supported on this filesystem */ }
-    renameSync(tmp, this.file);
+    renameAtomic(tmp, this.file);
   }
 
   private flush() {
@@ -405,4 +405,19 @@ export class JsonFileStore implements Store {
   getPlan(id: string) { return this.db.plans[id]; }
   savePlan(p: TestPlan) { p.updatedAt = Date.now(); this.db.plans[p.id] = p; this.flush(); return p; }
   deletePlan(id: string) { const had = !!this.db.plans[id]; delete this.db.plans[id]; this.flush(); return had; }
+}
+
+/**
+ * rename() over an existing file. On Windows it can fail for a moment with
+ * EPERM/EBUSY/EACCES while another process (antivirus, indexer, a reader)
+ * has the target open; retry briefly before giving up.
+ */
+export function renameAtomic(from: string, to: string, attempts = process.platform === 'win32' ? 20 : 1) {
+  for (let i = 1; ; i++) {
+    try { renameSync(from, to); return; } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (i >= attempts || !['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '')) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * i);
+    }
+  }
 }
