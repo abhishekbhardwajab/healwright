@@ -7,7 +7,12 @@ import { closeBrowser } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
+import { clusterFailures, triageExecution } from '../triage/classify.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
+import type { A11yOptions } from '../a11y/types.js';
+import { summarizeSuite } from '../a11y/report.js';
+import { adviseReport } from '../a11y/advice.js';
+import { blocking } from '../a11y/scan.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
 export interface RunOptions {
@@ -31,6 +36,12 @@ export interface RunOptions {
   /** Write fixes that pass the auto-heal gate back to single-test JSON files. */
   updateTests?: boolean;
   failOnFlaky?: boolean;
+  /** WCAG checks during each replay. */
+  accessibility?: A11yOptions;
+  /** AI explanations for the top N accessibility violations of each test (needs `advisor`). */
+  a11yAdvice?: number;
+  /** Model used for accessibility advice; independent of AI healing. */
+  advisor?: AiModel;
   /** Baselines for visual snapshot steps. */
   snapshots?: { store: SnapshotStore; missing: 'save' | 'fail'; update?: boolean };
   /** Run every test in each of these engines (default ["chromium"]). */
@@ -95,6 +106,11 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
 function firstFailure(e: Execution): { error?: string; failedStep?: number } {
   const s = e.steps.find((x) => x.status === 'failed');
   if (s) return { error: `Step ${s.index + 1}: ${(s.error ?? 'failed').split('\n')[0]}`, failedStep: s.index };
+  const a = e.accessibility;
+  if (a?.failed) {
+    const n = blocking(a, a.failOn!).length;
+    return { error: `Accessibility: ${n} rule(s) at or above "${a.failOn}" impact (${a.standardLabel})` };
+  }
   const log = [...e.logs].reverse().find((l) => l.level === 'error');
   if (e.status === 'stopped') return { error: 'Timed out (test timeout reached)' };
   return { error: log?.message ?? `Execution ${e.status}` };
@@ -113,6 +129,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       variables: o.variables,
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
+      ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
     }, {
       artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai,
       // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
@@ -124,6 +141,8 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     clearTimeout(timer);
     attempts.push(ex);
     if (ex.status === 'passed') break;
+    // Failed only on the accessibility gate: a re-run finds the same markup, so do not retry.
+    if (ex.accessibility?.failed && ex.steps.every((s) => s.status !== 'failed')) break;
   }
   const last = attempts[attempts.length - 1];
   const outcome = last.status === 'passed' ? (attempts.length > 1 ? 'flaky' : 'passed') : 'failed';
@@ -141,7 +160,16 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     healedSteps: last.steps.filter((s) => s.healed).length,
     healProposals,
     ...(outcome === 'failed' ? firstFailure(last) : {}),
+    ...(last.accessibility ? { accessibility: last.accessibility } : {}),
   };
+  if (last.accessibility && o.advisor && o.a11yAdvice) {
+    const { errors } = await adviseReport(o.advisor, last.accessibility, o.a11yAdvice);
+    for (const e of errors.slice(0, 3)) last.logs.push({ ts: Date.now(), level: 'warn', message: `Accessibility advice skipped for ${e}` });
+  }
+  if (outcome !== 'passed') {
+    const triage = triageExecution({ execution: last, outcome, earlier: attempts.slice(0, -1), stepNames: test.actions.map((a) => a.name || describeAction(a)) });
+    if (triage) result.triage = triage;
+  }
 
   // With several browsers only the first one writes fixes back, so two engines never race on one file.
   if (writeBack && o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
@@ -193,12 +221,17 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     startedAt,
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
-    options: { baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, browsers },
+    options: {
+      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, browsers,
+      ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
+    },
     totals: {
       total: results.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
       healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),
     },
+    ...(() => { const a = summarizeSuite(results.map((r) => ({ name: r.name, report: r.accessibility }))); return a ? { accessibility: a } : {}; })(),
     tests: results,
+    triage: clusterFailures(results),
   };
 }
 

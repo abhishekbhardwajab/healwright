@@ -6,7 +6,7 @@ import path from 'node:path';
 export default defineConfig({
   root: path.resolve(__dirname),
   plugins: [react(), tailwindcss()],
-  resolve: { alias: { '@model': path.resolve(__dirname, '../src/model'), '@insights': path.resolve(__dirname, '../src/insights'), '@planner': path.resolve(__dirname, '../src/planner') } },
+  resolve: { alias: { '@model': path.resolve(__dirname, '../src/model'), '@insights': path.resolve(__dirname, '../src/insights'), '@triage': path.resolve(__dirname, '../src/triage'), '@lint': path.resolve(__dirname, '../src/lint'), '@a11y': path.resolve(__dirname, '../src/a11y'), '@planner': path.resolve(__dirname, '../src/planner') } },
   build: { outDir: path.resolve(__dirname, 'dist'), emptyOutDir: true, chunkSizeWarningLimit: 2000 },
   server: {
     port: 5173,

@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
 import { api, connectWs, teamApi, type ActivityEvent, type BrowserInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
+import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
+import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
+import { BugsPage } from './bugs';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 import { MenuButton, MenuItem, PAGE_INFO, Sidebar, useRoute } from './nav';
 import { TestsPage } from './pages/tests';
@@ -44,6 +47,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
   const [page, go] = useRoute();
+  // Run to open on the Bug reports page (?run=<id> in links from alerts and the API).
+  const [bugRun, setBugRun] = useState<string | null>(params.get('run'));
   const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
   const role = current?.role;
@@ -57,6 +62,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   const [tests, setTests] = useState<TestCase[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY);
+  const doctor = useDoctor(draft);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [viewport, setViewport] = useState({ width: 1280, height: 800 });
   const [mode, setMode] = useState('off');
@@ -69,7 +75,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [url, setUrl] = useState(`${location.origin}/fixtures/login.html`);
   const [tabs, setTabs] = useState<{ alias: string; url: string }[]>([]);
   const [activeTab, setActiveTab] = useState('page');
-  const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity'>('steps');
+  const [doctorBusy, setDoctorBusy] = useState(false);
+  const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity' | 'doctor'>('steps');
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
@@ -220,6 +227,17 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     if (accept && !sessionId) setDraft({ ...r.test });
     await refreshTests();
   })();
+  const explainA11y = async (ruleId: string) => {
+    if (!exec) return;
+    try {
+      const v = await api.explainA11y(exec.id, ruleId);
+      setExecutions((e) => {
+        const cur = e[exec.id];
+        if (!cur?.accessibility) return e;
+        return { ...e, [exec.id]: { ...cur, accessibility: { ...cur.accessibility, violations: cur.accessibility.violations.map((x) => (x.id === v.id ? v : x)) } } };
+      });
+    } catch (err) { setError((err as Error).message); }
+  };
   const acceptAllHeals = guard(async () => {
     if (!exec) return;
     const r = await api.acceptAllHeals(exec.id);
@@ -301,7 +319,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
-          runs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current },
+          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -328,6 +346,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         )}
         {page === 'planner' && current && <PlannerPage workspace={current} canEdit={canEdit} onError={setError} onTestsChanged={() => void refreshTests()}
           onOpenTest={(id) => { void refreshTests().then(() => openTest(id)); }} />}
+        {page === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have run in CI from a file)'))} />}
         {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'))} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
         {page === 'dashboard' && current && (
@@ -399,10 +418,10 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {/* side panel */}
         <section className="flex-[2] min-w-[380px] flex flex-col bg-white rounded-lg border border-slate-200 overflow-hidden">
           <div className="flex items-center border-b border-slate-200">
-            {(['steps', 'results', 'code', 'ai', 'comments', 'activity'] as const).map((p) => (
+            {(['steps', 'results', 'code', 'ai', 'doctor', 'comments', 'activity'] as const).map((p) => (
               <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} title={TAB_HINT[p]} aria-label={p === 'comments' ? 'Comments' : undefined}
                 className={`px-3 py-2 text-sm capitalize whitespace-nowrap ${panel === p ? 'border-b-2 border-indigo-600 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
-                {p === 'ai' ? '✨ AI' : p === 'comments' ? '💬' : p === 'activity' ? 'Activity' : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
+                {p === 'ai' ? '✨ AI' : p === 'comments' ? '💬' : p === 'activity' ? 'Activity' : p === 'doctor' ? <span className={doctor.score >= 85 ? '' : doctor.score >= 60 ? 'text-amber-600' : 'text-red-600'}>🩺 {draft.actions.length ? doctor.score : ''}</span> : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
                 {p === 'results' && exec?.testId === draft.id && exec?.status && exec.status !== 'running' && <span aria-hidden className={`ml-1 inline-block w-1.5 h-1.5 rounded-full align-middle ${exec.status === 'passed' ? 'bg-emerald-500' : 'bg-red-500'}`} />}
               </button>
             ))}
@@ -442,8 +461,22 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} browsers={browsers} />
               </>
             )}
+            {panel === 'doctor' && <DoctorPanel findings={doctor.findings} score={doctor.score} actions={draft.actions} canEdit={canEdit && !sessionId} busy={doctorBusy}
+              onFocusStep={() => setPanel('steps')}
+              onFix={(ids) => guard(async () => {
+                setDoctorBusy(true);
+                try {
+                  const id = await saveDraft();
+                  const r = await api.lintFix(id, ids);
+                  setDraft({ ...r.test });
+                  await refreshTests();
+                  if (r.secrets?.length) setError(`Passwords moved to secrets ${r.secrets.join(', ')}. In CI, set them as environment variables.`);
+                  else if (r.variables?.length) setError(`Removed tokens from URLs. Provide ${r.variables.map((v) => '${' + v + '}').join(', ')} as test variables per environment.`);
+                } finally { setDoctorBusy(false); }
+              })()} />}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
-            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals}
+            {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} aiEnabled={aiStatus.enabled} onExplainA11y={canEdit ? explainA11y : undefined}
+              onBugReport={exec?.status === 'failed' ? () => { setBugRun(exec.id); go('bugs'); } : undefined}
               onApproveSnapshot={canEdit && exec ? (i) => guard(async () => { await api.approveSnapshot(exec.id, i); })() : undefined} />}
             {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
             {panel === 'activity' && <ActivityPanel events={activity} scope={activityScope} onScope={setActivityScope} hasTest={!!draft.id} />}
@@ -491,6 +524,7 @@ const TAB_HINT: Record<string, string> = {
   results: 'The last run: each step with its screenshot, and fixes to review',
   code: 'The same test as Playwright code, to copy or download',
   ai: 'Change the test by describing what you want',
+  doctor: 'Test health: flaky habits and risky steps, with one-click fixes',
   comments: 'Comments on this test and its steps',
   activity: 'Who changed what',
 };
@@ -605,6 +639,7 @@ function RunOptions({ value, onChange, liveAvailable, browsers }: { value: Execu
           <input data-testid="run-live" type="checkbox" disabled={!liveAvailable} checked={value.headless === false && liveAvailable} onChange={(e) => onChange({ ...value, headless: e.target.checked ? false : undefined })} /> Run in a live browser window
         </label>
         <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={!!value.continueOnFailure} onChange={(e) => onChange({ ...value, continueOnFailure: e.target.checked })} /> Continue on failure</label>
+        <A11ySettings value={value.accessibility} onChange={(a) => { const { accessibility: _old, ...rest } = value; onChange(a ? { ...rest, accessibility: a } : rest); }} />
       </div>
     </details>
   );

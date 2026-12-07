@@ -1,4 +1,6 @@
 import type { CiMetadata } from '../ci/types.js';
+import type { A11yImpact, A11yTotals } from '../a11y/types.js';
+import type { TriageCategory } from '../triage/types.js';
 import type { BrowserName } from '../model/actions.js';
 
 /**
@@ -83,8 +85,22 @@ export interface RunRecord {
   ci?: CiMetadata;
   error?: string;
   failedStep?: number;
+  /** Failure triage verdict (failed and flaky runs). */
+  triage?: { category: TriageCategory; headline: string; signature: string };
   steps: RunStepRecord[];
   heals: HealRecord[];
+  /** Accessibility scan summary, when the run checked WCAG. */
+  a11y?: RunA11yRecord;
+}
+
+/** Compact accessibility result kept in history (no HTML snippets). */
+export interface RunA11yRecord {
+  /** "WCAG 2.2 AA" */
+  standard: string;
+  pages: number;
+  failed?: boolean;
+  totals: A11yTotals;
+  rules: Array<{ id: string; impact: A11yImpact; help: string; wcag: string[]; nodes: number }>;
 }
 
 /** One uploaded results.json. */

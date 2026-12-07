@@ -17,6 +17,9 @@ import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
 import type { HealProposal, SnapshotAction, VisualResult } from '../model/actions.js';
+import { A11yCollector, a11ySummary } from '../a11y/scan.js';
+import type { StepEvidence } from '../triage/types.js';
+import { triageExecution } from '../triage/classify.js';
 import type { SnapshotStore } from '../visual/store.js';
 import { changedRegions, comparePng } from '../visual/compare.js';
 
@@ -53,7 +56,7 @@ export interface ReplayDeps {
   snapshots?: SnapshotDeps;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'browser'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'browser'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -77,6 +80,8 @@ export class ReplayEngine extends EventEmitter {
   private context?: BrowserContext;
   private pages = new Map<string, Page>();
   readonly execution: Execution;
+  /** Evidence seen since the last step finished; handed to the step that finishes next. */
+  private evidence: StepEvidence[] = [];
 
   /** Variables set by API steps during this run (extract rules), usable as ${name} in later steps. */
   private runVars: Record<string, string> = {};
@@ -101,6 +106,7 @@ export class ReplayEngine extends EventEmitter {
   private get o() { return { ...DEFAULTS, ...this.options }; }
   private get aiHealing() { return this.deps.ai ? (this.options.aiHealing ?? 'suggest') : 'off'; }
   private healer?: AiHealer;
+  private a11y?: A11yCollector;
   /** False while a step still has retries left (expensive AI reviews wait for the last attempt). */
   private finalAttempt = true;
 
@@ -126,6 +132,11 @@ export class ReplayEngine extends EventEmitter {
 
     const actions = this.test.actions;
     const indices = this.selectIndices();
+    const ao = this.options.accessibility;
+    if (ao && ao.mode !== 'off') {
+      this.a11y = new A11yCollector(ao, (s) => (this.deps.vault ? this.deps.vault.mask(s) : s));
+      this.log('info', `Accessibility checks on (${this.a11y.standard}, ${this.a11y.mode})`);
+    }
     try {
       if (this.deps.livePages) {
         this.pages = new Map(this.deps.livePages);
@@ -160,9 +171,19 @@ export class ReplayEngine extends EventEmitter {
         if (this.o.stepDelayMs > 0 && i !== indices[0]) await this.pause(this.o.stepDelayMs);
         const ok = await this.runStep(actions[i], step, dir);
         if (!ok && !actions[i].optional) failed = true;
+        if (this.a11y && !this.stopped) await this.scanAfter(actions[i], step);
       }
       this.emitUpdate();
       ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';
+      if (this.a11y) {
+        const rep = this.a11y.report();
+        ex.accessibility = rep;
+        this.log(rep.totals.nodes ? 'warn' : 'info', `Accessibility (${rep.standardLabel}): ${a11ySummary(rep)} across ${rep.scans.length} page scan${rep.scans.length === 1 ? '' : 's'}`);
+        if (rep.failed && ex.status === 'passed') {
+          ex.status = 'failed';
+          this.log('error', `Accessibility gate failed: violations at or above "${rep.failOn}" impact`);
+        }
+      }
       // Leave a live window up briefly so the end state can be seen.
       if (this.o.headless === false && !this.deps.livePages && !this.stopped) await this.pause(1500);
     } catch (e) {
@@ -170,10 +191,24 @@ export class ReplayEngine extends EventEmitter {
       this.log('error', `Execution error: ${(e as Error).message}`);
     } finally {
       ex.finishedAt = Date.now();
+      if (ex.status === 'failed' || ex.status === 'stopped') {
+        try { ex.triage = triageExecution({ execution: ex, stepNames: actions.map((a) => a.name || describeAction(a)) }); } catch { /* triage is best-effort */ }
+      }
       if (!this.deps.livePages) await this.context?.close().catch(() => {});
       this.log('info', `Execution ${ex.status} in ${ex.finishedAt - ex.startedAt}ms`);
     }
     return ex;
+  }
+
+  /** Accessibility scan of the page the step left us on; counts what was new. */
+  private async scanAfter(a: Action, step: StepResult) {
+    const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
+    if (!page || page.isClosed()) return;
+    if (a.type === 'dragTo') this.a11y!.noteDrag();
+    const before = this.a11y!.findings;
+    await this.a11y!.maybeScan(page, step.index, this.a11y!.mode === 'every-step');
+    const added = this.a11y!.findings - before;
+    if (added > 0) { step.a11yFindings = (step.a11yFindings ?? 0) + added; this.emitUpdate(); }
   }
 
   /** Sleep that ends early when the run is stopped. */
@@ -193,7 +228,34 @@ export class ReplayEngine extends EventEmitter {
     this.pages.set(alias, page);
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') this.log('warn', `[${alias} console.${m.type()}] ${m.text()}`); });
     page.on('pageerror', (e) => this.log('error', `[${alias} page error] ${e.message}`));
-    page.on('requestfailed', (r) => this.log('warn', `[${alias} request failed] ${r.method()} ${r.url().split('?')[0]} ${r.failure()?.errorText ?? ''}`));
+    page.on('requestfailed', (r) => {
+      const err = r.failure()?.errorText ?? '';
+      this.log('warn', `[${alias} request failed] ${r.method()} ${r.url().split('?')[0]} ${err}`);
+      // Aborted sub-resources are normal when a page navigates away.
+      if (/ERR_ABORTED/.test(err) && r.resourceType() !== 'document') return;
+      this.note({ kind: 'network', method: r.method(), url: r.url(), resourceType: r.resourceType(), errorText: err, message: `${r.method()} ${shortUrl(r.url())} failed: ${err}` });
+    });
+    page.on('response', (r) => {
+      const status = r.status();
+      const type = r.request().resourceType();
+      if (status < 400 || !['document', 'xhr', 'fetch'].includes(type)) return;
+      this.note({ kind: 'http', status, method: r.request().method(), url: r.url(), resourceType: type, message: `${r.request().method()} ${shortUrl(r.url())} -> ${status} ${r.statusText()}`.trim() });
+    });
+    page.on('console', (m) => {
+      if (m.type() !== 'error' || /^Failed to load resource/.test(m.text())) return; // network failures are recorded from the response
+      this.note({ kind: 'console', message: `console.error: ${m.text().split('\n')[0]}` });
+    });
+    page.on('pageerror', (e) => this.note({ kind: 'pageerror', message: `${e.name}: ${e.message}`.split('\n')[0] }));
+  }
+
+  /** Keeps a masked, bounded record of what the page did, for failure triage. */
+  private note(e: StepEvidence) {
+    if (this.evidence.length >= 30) return;
+    const mask = (s: string) => (this.deps.vault ? this.deps.vault.mask(s) : s);
+    const ev: StepEvidence = { ...e, message: mask(e.message).slice(0, 300) };
+    if (e.url) ev.url = mask(stripQuery(e.url));
+    if (this.evidence.some((x) => x.message === ev.message)) return;
+    this.evidence.push(ev);
   }
 
   private async runStep(a: Action, step: StepResult, dir: string): Promise<boolean> {
@@ -220,6 +282,9 @@ export class ReplayEngine extends EventEmitter {
     }
     if (step.status === 'running') step.status = 'failed';
     step.durationMs = Date.now() - step.startedAt!;
+    // Let responses to the step's last request arrive, so a failing step carries its server errors.
+    if (step.status === 'failed') await new Promise((r) => setTimeout(r, 100));
+    if (this.evidence.length) { step.evidence = this.evidence.slice(0, 10); this.evidence = []; }
     const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
     const shot = this.o.screenshots === 'every-step' || (this.o.screenshots === 'on-failure' && step.status === 'failed');
     if (page && shot && !page.isClosed()) {
@@ -406,6 +471,17 @@ export class ReplayEngine extends EventEmitter {
     const page = this.pages.get(a.pageAlias);
     if (!page) throw new Error(`Tab "${a.pageAlias}" is not open`);
     const L = (t: ElementTarget) => this.resolve(page, t, step, timeout, a, t === (a as { destination?: ElementTarget }).destination ? 'destination' : 'target');
+    // Elements the test operates on must be keyboard-operable too (WCAG 2.1.1).
+    const I = async (t: ElementTarget) => {
+      const loc = await L(t);
+      if (this.a11y) {
+        const before = this.a11y.findings;
+        await this.a11y.checkInteraction(loc, page, step.index, a.type);
+        const added = this.a11y.findings - before;
+        if (added > 0) step.a11yFindings = (step.a11yFindings ?? 0) + added;
+      }
+      return loc;
+    };
 
     // Arm listeners for side-effects observed during recording.
     if (a.signals?.dialog) {
@@ -416,12 +492,12 @@ export class ReplayEngine extends EventEmitter {
     const download = a.signals?.download ? page.waitForEvent('download', { timeout }) : null;
 
     switch (a.type) {
-      case 'navigate': assertNavigable(a.url); await page.goto(a.url, { timeout, waitUntil: 'domcontentloaded' }); break;
+      case 'navigate': { const url = this.value(a.url); assertNavigable(url); await page.goto(url, { timeout, waitUntil: 'domcontentloaded' }); break; }
       case 'goBack': await page.goBack({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'goForward': await page.goForward({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'reload': await page.reload({ timeout, waitUntil: 'domcontentloaded' }); break;
-      case 'click': await (await L(a.target)).click({ timeout, modifiers: a.modifiers }); break;
-      case 'dblclick': await (await L(a.target)).dblclick({ timeout }); break;
+      case 'click': await (await I(a.target)).click({ timeout, modifiers: a.modifiers }); break;
+      case 'dblclick': await (await I(a.target)).dblclick({ timeout }); break;
       case 'rightClick': await (await L(a.target)).click({ timeout, button: 'right' }); break;
       case 'hover': await (await L(a.target)).hover({ timeout }); break;
       case 'fill': {
@@ -431,7 +507,7 @@ export class ReplayEngine extends EventEmitter {
           if (s === undefined) throw new Error(`Secret ${a.secretVariable} is not available. Set the environment variable ${a.secretVariable}.`);
           v = s;
         }
-        await (await L(a.target)).fill(this.value(v), { timeout });
+        await (await I(a.target)).fill(this.value(v), { timeout });
         break;
       }
       case 'clear': await (await L(a.target)).clear({ timeout }); break;
@@ -439,9 +515,9 @@ export class ReplayEngine extends EventEmitter {
         if (a.target) await (await L(a.target)).press(a.key, { timeout });
         else await page.keyboard.press(a.key);
         break;
-      case 'select': await (await L(a.target)).selectOption(a.values, { timeout }); break;
-      case 'check': await (await L(a.target)).check({ timeout }); break;
-      case 'uncheck': await (await L(a.target)).uncheck({ timeout }); break;
+      case 'select': await (await I(a.target)).selectOption(a.values, { timeout }); break;
+      case 'check': await (await I(a.target)).check({ timeout }); break;
+      case 'uncheck': await (await I(a.target)).uncheck({ timeout }); break;
       case 'setInputFiles': {
         if (!a.filePaths?.length) throw new Error(`No server-side file stored for ${a.files.join(', ')}; re-attach the file in the step editor.`);
         if (this.deps.fileRoots) {
@@ -601,6 +677,14 @@ export class ReplayEngine extends EventEmitter {
       case 'count': await m.toHaveCount(Number(as.expected ?? 0)); break;
     }
   }
+}
+
+function stripQuery(u: string): string {
+  try { const x = new URL(u); return x.origin + x.pathname; } catch { return u.split(/[?#]/)[0]; }
+}
+
+function shortUrl(u: string): string {
+  try { const x = new URL(u); return x.pathname.length > 80 ? x.pathname.slice(0, 79) + '…' : x.pathname; } catch { return u.split(/[?#]/)[0].slice(0, 80); }
 }
 
 const looksJson = (s: string) => /^\s*[[{]/.test(s);

@@ -9,12 +9,15 @@ import { useEffect, useState } from 'react';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci' | 'bugs';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci', 'bugs'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
   if (PAGES.includes(h)) return h;
+  // ?page=<page> also works, for links that cannot carry a hash.
+  const q = new URLSearchParams(location.search).get('page') as Page | null;
+  if (q && PAGES.includes(q)) return q;
   if (new URLSearchParams(location.search).get('dashboard') !== null) return 'dashboard';
   return 'studio';
 }
@@ -39,6 +42,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   tests: { label: 'Tests', icon: '🗂️', title: 'Tests', blurb: 'Every test in this workspace, with its last result' },
   studio: { label: 'Recorder', icon: '⏺️', title: 'Recorder', blurb: 'Record in a browser, edit steps, replay' },
   runs: { label: 'Runs', icon: '▶️', title: 'Runs', blurb: 'Recent runs from the studio and CI' },
+  bugs: { label: 'Bug reports', icon: '🐞', title: 'Bug reports', blurb: 'Ready-to-file bug reports from failed runs' },
   dashboard: { label: 'Dashboard', icon: '📊', title: 'Dashboard', blurb: 'Pass rates, flaky tests and self-heal history' },
   ci: { label: 'Run in CI', icon: '🔁', title: 'Run in CI', blurb: 'Run tests on every push and send results back here' },
 };
@@ -54,7 +58,7 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
   items?: Partial<Record<Page, { badge?: string; hidden?: boolean }>>;
   recording: boolean;
 }) {
-  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard'];
+  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'bugs', 'dashboard'];
   const link = (it: NavItem, active: boolean) => (
     <button key={it.testid} data-testid={it.testid} title={it.hint} aria-current={active ? 'page' : undefined}
       onClick={() => (it.page ? go(it.page) : it.onClick?.())}

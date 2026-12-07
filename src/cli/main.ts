@@ -1,15 +1,19 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { cpSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
 import type { AiModel } from '../ai/types.js';
+import type { A11yImpact, A11yMode, A11yOptions } from '../a11y/types.js';
+import { STANDARD_TAGS, type A11yStandard } from '../a11y/standards.js';
+import { a11ySummary } from '../a11y/scan.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
 import { detectCi, exitCodeFor, exportBaselines, exportTests, runSuite, vaultFor } from '../ci/runner.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
-import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
+import { consoleLine, publishToGitHub, triageLines, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
+import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
 import type { RunReport } from '../ci/types.js';
 import { desktopCmd } from '../desktop/cli.js';
@@ -26,6 +30,7 @@ Usage:
   healwright run [test files or folders...] [options]
   healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
+  healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
   healwright merge <results.json...> [--report-dir <dir>]   (combine shard reports into one)
 
@@ -65,6 +70,15 @@ Running:
   --windows-driver <url>   WinAppDriver / Appium URL for Windows desktop tests
                            (default: the test's own, then WINDOWS_DRIVER_URL, APPIUM_URL, http://127.0.0.1:4723)
 
+Accessibility (WCAG 2.2 AA by default, axe-core + keyboard check on elements the tests operate):
+  --a11y                   Scan every page each test reaches (default: HEALWRIGHT_A11Y)
+  --a11y-mode <mode>       pages (each URL once, default) | every-step (also dialogs and in-page states)
+  --a11y-standard <std>    wcag22aa (default) | wcag21aa | wcag2aa | wcag2a
+  --a11y-fail-on <impact>  Fail a test with violations at or above: critical | serious | moderate | minor.
+                           Unset = report only (default: HEALWRIGHT_A11Y_FAIL_ON)
+  --a11y-ignore <rules>    Comma-separated rule ids to skip (e.g. color-contrast), may repeat
+  --a11y-best-practices    Also run axe best-practice rules (not WCAG requirements)
+  --a11y-explain <n>       AI explanation and code fix for the top n violations per test. Needs ANTHROPIC_API_KEY.
 Visual snapshots:
   --snapshot-dir <dir>     Baseline images (default: __snapshots__ next to the test files, the studio's own
                            baselines with --data-dir or --server)
@@ -82,7 +96,14 @@ Run history (flaky-test and AI-fix dashboard):
                            A failed upload is a warning; it never changes the exit code.
   --workspace <id>         Workspace to file the run under (default: HEALWRIGHT_WORKSPACE or "default")
 
-Exit codes: 0 all passed, 1 tests failed, 2 configuration or usage error.
+Test doctor (lint):
+  Checks saved tests for fixed waits, fragile or ambiguous locators, missing checks, plain-text passwords,
+  tokens in URLs, hard-coded sign-up data and steps copied across tests. Same test sources as run.
+  --fix                    Apply the automatic fixes to single-test JSON files (passwords become secrets)
+  --format <f>             text (default) | json
+  --max-warnings <n>       Exit 1 when there are more warnings than this (default: only errors fail)
+
+Exit codes: 0 all passed, 1 tests failed (lint: errors found), 2 configuration or usage error.
 `;
 
 export interface Io {
@@ -124,6 +145,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'export') return await exportCmd(rest, io);
     if (cmd === 'upload') return await uploadCmd(rest, io);
     if (cmd === 'desktop') return await desktopCmd(rest, io);
+    if (cmd === 'lint') return await lintCmd(rest, io);
     if (cmd === 'merge') return await mergeCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
@@ -145,6 +167,33 @@ const common = {
   'grep-invert': { type: 'string' },
 } as const;
 
+const IMPACTS = ['critical', 'serious', 'moderate', 'minor'] as const;
+const MODES = ['pages', 'every-step'] as const;
+
+/** --a11y flags (or HEALWRIGHT_A11Y / HEALWRIGHT_A11Y_FAIL_ON) as replay options; undefined when off. */
+function a11yOptions(values: Record<string, unknown>, env: NodeJS.ProcessEnv): A11yOptions | undefined {
+  const envOn = env.HEALWRIGHT_A11Y && !['0', 'false', 'off', ''].includes(env.HEALWRIGHT_A11Y.toLowerCase());
+  const mode = (values['a11y-mode'] as string | undefined) ?? (envOn && MODES.includes(env.HEALWRIGHT_A11Y as never) ? env.HEALWRIGHT_A11Y : undefined);
+  const on = !!values.a11y || !!values['a11y-mode'] || !!envOn;
+  if (!on) {
+    for (const f of ['a11y-standard', 'a11y-fail-on', 'a11y-ignore', 'a11y-best-practices']) if (values[f] !== undefined) throw new ConfigError(`--${f} needs --a11y`);
+    return undefined;
+  }
+  if (mode && !MODES.includes(mode as never)) throw new ConfigError('--a11y-mode must be pages or every-step');
+  const standard = (values['a11y-standard'] as string | undefined) ?? 'wcag22aa';
+  if (!(standard in STANDARD_TAGS)) throw new ConfigError(`--a11y-standard must be one of: ${Object.keys(STANDARD_TAGS).join(', ')}`);
+  const failOn = (values['a11y-fail-on'] as string | undefined) ?? env.HEALWRIGHT_A11Y_FAIL_ON ?? undefined;
+  if (failOn && !IMPACTS.includes(failOn as never)) throw new ConfigError(`--a11y-fail-on must be one of: ${IMPACTS.join(', ')}`);
+  const ignoreRules = ((values['a11y-ignore'] as string[] | undefined) ?? []).flatMap((x) => x.split(',')).map((x) => x.trim()).filter(Boolean);
+  return {
+    mode: (mode ?? 'pages') as A11yMode,
+    standard: standard as A11yStandard,
+    ...(failOn ? { failOn: failOn as A11yImpact } : {}),
+    ...(ignoreRules.length ? { ignoreRules } : {}),
+    ...(values['a11y-best-practices'] ? { bestPractices: true } : {}),
+  };
+}
+
 async function run(args: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
     args, allowPositionals: true, strict: true,
@@ -162,6 +211,13 @@ async function run(args: string[], io: Io): Promise<number> {
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
+      a11y: { type: 'boolean' },
+      'a11y-mode': { type: 'string' },
+      'a11y-standard': { type: 'string' },
+      'a11y-fail-on': { type: 'string' },
+      'a11y-ignore': { type: 'string', multiple: true },
+      'a11y-best-practices': { type: 'boolean' },
+      'a11y-explain': { type: 'string' },
       'snapshot-dir': { type: 'string' },
       'update-snapshots': { type: 'boolean' },
       'report-dir': { type: 'string' },
@@ -194,6 +250,10 @@ async function run(args: string[], io: Io): Promise<number> {
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
   const stepTimeoutMs = int(values['step-timeout'], 'step-timeout', 1, 10) * 1000;
+
+  const accessibility = a11yOptions(values, env);
+  const a11yExplain = values['a11y-explain'] !== undefined ? int(values['a11y-explain'], 'a11y-explain', 0, 0) : 0;
+  if (a11yExplain && !accessibility) throw new ConfigError('--a11y-explain needs --a11y');
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
@@ -237,6 +297,11 @@ async function run(args: string[], io: Io): Promise<number> {
     ai = io.ai === undefined ? aiFromEnv() : io.ai ?? undefined;
     if (!ai) io.err('healwright: --ai-healing needs ANTHROPIC_API_KEY (or AI_ENABLED=true with other credentials); continuing without AI healing');
   }
+  let advisor: AiModel | undefined;
+  if (a11yExplain) {
+    advisor = ai ?? (io.ai === undefined ? aiFromEnv() : io.ai ?? undefined);
+    if (!advisor) io.err('healwright: --a11y-explain needs ANTHROPIC_API_KEY; continuing without AI accessibility advice');
+  }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
   const { missing } = vaultFor(tests.map((t) => t.test), env);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
@@ -255,13 +320,18 @@ async function run(args: string[], io: Io): Promise<number> {
     artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, windowsDriverUrl: values['windows-driver'],
+    accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
   const files = writeReports(report, reportDir, artifactsDir);
   publishToGitHub(report, files, env, io.out);
   const T = report.totals;
   io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
+  if (report.accessibility) io.out(`Accessibility (${report.accessibility.standardLabel}): ${a11ySummary(report.accessibility)} on ${report.accessibility.pagesScanned} page(s)`);
+  const causes = triageLines(report);
+  if (causes.length) io.out(`\nWhy tests failed (${causes.length} root cause${causes.length > 1 ? 's' : ''}):\n${causes.map((l) => `  - ${l}`).join('\n')}`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
+  if (files.bugs?.length) io.out(`Bug reports (ready to file): ${path.relative(io.cwd, path.dirname(files.bugs[0])) || path.dirname(files.bugs[0])}/ (${files.bugs.length})`);
   const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;
   if (uploadTo) await sendReport(report, uploadTo, values.workspace ?? env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? env.STUDIO_TOKEN, io);
   return exitCodeFor(report);
@@ -296,6 +366,57 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
   return EXIT.OK;
+}
+
+async function lintCmd(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, fix: { type: 'boolean' }, format: { type: 'string' }, 'max-warnings': { type: 'string' } } });
+  const format = values.format ?? 'text';
+  if (format !== 'text' && format !== 'json') throw new ConfigError('--format must be text or json');
+  const maxWarnings = values['max-warnings'] === undefined ? Infinity : int(values['max-warnings'], 'max-warnings', 0, 0);
+  const tenant = values.tenant ?? io.env.HEALWRIGHT_TENANT ?? 'default';
+  const src = source(values, positionals, io, tenant);
+  const tests = filterTests(await src.load(), { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  if (!tests.length) { io.err(`healwright: no tests found in ${src.describe()}`); return EXIT.CONFIG_ERROR; }
+
+  const fixedFiles: string[] = [];
+  const needSecrets = new Set<string>();
+  const needVars = new Set<string>();
+  if (values.fix) {
+    for (const item of tests) {
+      if (!item.file) continue;
+      const r = applyFixes(item.test);
+      if (!r.applied.length) continue;
+      writeFileSync(item.file, JSON.stringify(r.test, null, 2) + '\n');
+      item.test = r.test;
+      fixedFiles.push(item.file);
+      Object.keys(r.secrets).forEach((k) => needSecrets.add(k));
+      Object.keys(r.variables).forEach((k) => needVars.add(k));
+    }
+  }
+  const per = tests.map((t) => { const findings = lintTest(t.test); return { testId: t.test.id, name: t.test.name, source: t.source, score: healthScore(findings), findings }; });
+  const suite = lintSuite(tests.map((t) => t.test));
+  const all = per.flatMap((p) => p.findings);
+  const count = (s: string) => all.filter((f) => f.severity === s).length + suite.filter((f) => f.severity === s).length;
+  const totals = { tests: per.length, errors: count('error'), warnings: count('warning'), info: count('info'), fixable: all.filter((f) => f.fix).length, score: Math.round(per.reduce((n, p) => n + p.score, 0) / per.length) };
+
+  if (format === 'json') io.out(JSON.stringify({ tool: 'healwright-lint', version: 1, totals, tests: per, suite, fixed: fixedFiles }, null, 2));
+  else {
+    const icon = { error: 'ERROR', warning: 'warn ', info: 'info ' };
+    for (const p of per) {
+      if (!p.findings.length) continue;
+      io.out(`\n${p.name}  (${p.source})  health ${p.score}/100`);
+      for (const f of p.findings) io.out(`  ${icon[f.severity]} ${f.message}  [${f.rule}]${f.fix ? `\n        fix: ${f.fix}` : ''}`);
+    }
+    if (suite.length) {
+      io.out('\nAcross tests');
+      for (const f of suite) io.out(`  ${icon[f.severity]} ${f.message}  [${f.rule}]\n        ${f.tests.map((t) => t.name).join(', ')}`);
+    }
+    io.out(`\n${totals.tests} test(s), health ${totals.score}/100: ${totals.errors} error(s), ${totals.warnings} warning(s), ${totals.info} note(s)${totals.fixable && !values.fix ? `; ${totals.fixable} can be fixed with --fix` : ''}`);
+    if (fixedFiles.length) io.out(`Fixed ${fixedFiles.length} file(s): ${fixedFiles.map((f) => path.relative(io.cwd, f) || f).join(', ')}`);
+    if (needSecrets.size) io.out(`Passwords were moved out of the tests. Set these environment variables (CI secrets): ${[...needSecrets].join(', ')}`);
+    if (needVars.size) io.out(`Tokens were removed from URLs. Provide them per environment: ${[...needVars].map((v) => `--var ${v}=...`).join(' ')}`);
+  }
+  return totals.errors > 0 || totals.warnings > maxWarnings ? EXIT.TESTS_FAILED : EXIT.OK;
 }
 
 /** Combines shard (or repeated) results.json files into one report folder. */

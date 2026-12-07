@@ -23,6 +23,7 @@ import { main } from '../src/cli/main.js';
 import { startServer } from '../src/server/index.js';
 import type { Action, ElementTarget, TestCase } from '../src/model/actions.js';
 import { selectorLabel } from '../src/selectors/locator.js';
+import { lintTest } from '../src/lint/doctor.js';
 
 const DIR = path.join(TMP, 'desktop');
 const ART = path.join(DIR, 'artifacts');
@@ -273,6 +274,15 @@ test.describe('desktop replay', () => {
     expect(createEngine(signInTest(), {}, { artifactsDir: ART })).toBeInstanceOf(DesktopReplayEngine);
     expect(createEngine({ ...signInTest(), platform: undefined, actions: [] }, {}, { artifactsDir: ART })).not.toBeInstanceOf(DesktopReplayEngine);
     expect(() => createEngine({ ...signInTest(), platform: 'tvos' as never }, {}, { artifactsDir: ART })).toThrow(/not supported/);
+  });
+});
+
+test.describe('test doctor', () => {
+  test('AutomationId and Name locators count as stable, not fragile', () => {
+    expect(lintTest(signInTest()).filter((f) => f.rule === 'fragile-locator')).toEqual([]);
+    const t = signInTest();
+    t.actions = [step('click', { target: { ...target('signInButton'), selectors: [{ strategy: 'xpath', value: '/Window/Pane[2]/Button[1]', score: 30 }] } })];
+    expect(lintTest(t).map((f) => f.rule)).toContain('fragile-locator');
   });
 });
 

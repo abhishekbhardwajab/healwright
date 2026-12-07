@@ -1,8 +1,10 @@
+import { A11yPanel } from './a11y';
 import { useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
 import type { EditProposal } from './api';
 import { describeAction } from '@model/actions';
+import { CATEGORY_LABEL } from '@triage/types';
 
 export const selectorText = (s?: SelectorCandidate): string => {
   if (!s) return '';
@@ -325,7 +327,7 @@ export function CodePanel({ code, fileName }: { code: string; fileName: string }
 // ------------------------------------------------------------------------------------
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 
-export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onApproveSnapshot?: (stepIndex: number) => void }) {
+export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onBugReport, aiEnabled = false, onExplainA11y, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onBugReport?: () => void; aiEnabled?: boolean; onExplainA11y?: (ruleId: string) => Promise<void>; onApproveSnapshot?: (stepIndex: number) => void }) {
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
   const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
@@ -337,6 +339,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
         {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{BROWSER_LABEL[execution.browser]}</span>}
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
+        {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file">🐞 Write bug report</Btn>}
       </div>
       <div className="h-2 bg-slate-200 rounded"><div className={`h-2 rounded ${execution.status === 'failed' ? 'bg-red-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} /></div>
       {failed && (
@@ -346,9 +349,11 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
           {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded max-h-64" />}
         </div>
       )}
+      {execution.triage && execution.status !== 'running' && <TriageCard triage={execution.triage} />}
       {execution.steps.some((s) => s.api) && <ApiResults execution={execution} actions={actions} />}
       {execution.steps.some((s) => s.visual && s.visual.status !== 'match') && <VisualReviews execution={execution} actions={actions} onApprove={onApproveSnapshot} />}
       {!!execution.healProposals?.length && <HealProposals execution={execution} actions={actions} onDecide={onHeal} onAcceptAll={onAcceptAll} />}
+      {execution.accessibility && <A11yPanel report={execution.accessibility} aiEnabled={aiEnabled} canExplain={!!execution.finishedAt} onExplain={onExplainA11y} />}
       <table className="w-full text-xs">
         <tbody>
           {execution.steps.map((s) => (
@@ -358,7 +363,8 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
               <td className="pr-2 truncate max-w-[220px]">{actions[s.index] ? describeAction(actions[s.index]) : s.actionId}</td>
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
               <td>{s.visual && <VisualChip v={s.visual} />}{s.api?.status !== undefined && <span data-testid="api-status" className={`mr-1 ${s.status === 'failed' ? 'text-red-700' : 'text-emerald-700'}`}>HTTP {s.api.status}</span>}{s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
-                : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}</td>
+                : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}
+                {!!s.a11yFindings && <span data-testid="step-a11y" className="ml-1 text-sky-800" title={`${s.a11yFindings} new accessibility finding(s) after this step`}>♿ {s.a11yFindings}</span>}</td>
             </tr>
           ))}
         </tbody>
@@ -369,6 +375,26 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
           {execution.logs.map((l) => `${new Date(l.ts).toLocaleTimeString()} ${l.level.toUpperCase()} ${l.message}`).join('\n')}
         </pre>
       </details>
+    </div>
+  );
+}
+
+const TRIAGE_STYLE: Record<string, string> = {
+  'product-bug': 'bg-red-600', assertion: 'bg-orange-600', 'test-maintenance': 'bg-violet-600', 'test-data': 'bg-sky-700',
+  environment: 'bg-slate-600', performance: 'bg-yellow-700', flaky: 'bg-amber-600', unknown: 'bg-slate-500',
+};
+
+/** Why the run failed: category, the evidence, who usually owns it and what to do next. */
+function TriageCard({ triage }: { triage: NonNullable<Execution['triage']> }) {
+  return (
+    <div className="border border-slate-200 bg-white rounded p-2 space-y-1" data-testid="triage">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className={`text-white text-[11px] uppercase rounded px-1.5 py-0.5 ${TRIAGE_STYLE[triage.category] ?? 'bg-slate-500'}`} data-testid="triage-category">{CATEGORY_LABEL[triage.category]}</span>
+        <span className="font-medium text-slate-800">{triage.headline}</span>
+      </div>
+      <div className="text-[11px] text-slate-500">Why we think so ({triage.confidence} confidence, usually for {triage.owner}):</div>
+      <ul className="list-disc pl-5 text-xs text-slate-600">{triage.reasons.slice(0, 4).map((r, i) => <li key={i} className="break-words">{r}</li>)}</ul>
+      <div className="text-xs"><b>Next:</b> {triage.nextStep}</div>
     </div>
   );
 }

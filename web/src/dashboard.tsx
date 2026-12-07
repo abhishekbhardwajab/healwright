@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { insightsApi, type BrowserStat, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
 import { Btn } from './panels';
+import { A11yCard } from './a11y-dashboard';
+import { CATEGORY_LABEL, type TriageCategory } from '@triage/types';
 
 /**
  * Flaky-test and AI-fix dashboard for one workspace: pass-rate trend, flaky
@@ -151,6 +153,12 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               )}
             </Card>
 
+            {data.causes && data.causes.top.length > 0 && (
+              <Card title="Why tests fail" subtitle="Failed and flaky runs grouped by likely root cause. One cause behind many tests is usually one fix.">
+                <FailureCauses causes={data.causes} onOpen={onOpenTest} />
+              </Card>
+            )}
+
             <div className="grid md:grid-cols-2 gap-3">
               <Card title="Most failing steps" subtitle="Where runs break">
                 <StepTable rows={data.failingSteps} kind="failing" onOpen={onOpenTest} />
@@ -159,6 +167,8 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                 <StepTable rows={data.slowestSteps} kind="slow" onOpen={onOpenTest} />
               </Card>
             </div>
+
+            {data.accessibility && <A11yCard data={data.accessibility} onOpenTest={onOpenTest} />}
 
             <Card title="Self-heal timeline" subtitle={`Locator fixes found during runs and what reviewers decided. Each accepted fix counts as ${s.minutesPerHeal} minutes saved.`}>
               <HealTimeline heals={data.heals} onOpen={onOpenTest} />
@@ -188,6 +198,35 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function FailureCauses({ causes }: { causes: Insights['causes']; onOpen: (id: string) => void }) {
+  const total = causes.byCategory.reduce((n, c) => n + c.runs, 0);
+  return (
+    <div className="space-y-3" data-testid="failure-causes">
+      <div className="flex flex-wrap gap-2 text-xs">
+        {causes.byCategory.map((c) => (
+          <span key={c.category} className="border border-slate-200 rounded px-2 py-0.5 bg-slate-50" data-testid={`cause-cat-${c.category}`}>
+            {CATEGORY_LABEL[c.category as TriageCategory] ?? c.category} <b className="tabular-nums">{c.runs}</b> <span className="text-slate-500">({pct(c.runs / Math.max(1, total))})</span>
+          </span>
+        ))}
+      </div>
+      <table className="w-full text-sm table-fixed">
+        <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1 w-40">Kind</th><th>Likely cause</th><th className="text-right w-16">Tests</th><th className="text-right w-16">Runs</th><th className="text-right w-32">Last seen</th></tr></thead>
+        <tbody>
+          {causes.top.map((c) => (
+            <tr key={c.signature} className="border-b border-slate-100 align-top">
+              <td className="py-1.5 text-xs">{CATEGORY_LABEL[c.category as TriageCategory] ?? c.category}</td>
+              <td className="py-1.5"><div className="truncate" title={c.headline}>{c.headline}</div><div className="text-xs text-slate-500 truncate">{c.testNames.join(', ')}</div></td>
+              <td className="text-right tabular-nums">{c.tests}</td>
+              <td className="text-right tabular-nums">{c.runs}</td>
+              <td className="text-right text-xs text-slate-500">{when(c.lastSeen)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

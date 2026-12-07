@@ -1,3 +1,4 @@
+import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { SecretVault } from '../recorder/secrets.js';
 import { createEngine, type Engine } from '../replay/engines.js';
 import { allowedAppsFromEnv, driverUrl } from '../desktop/app.js';
 import { generateDesktopTest } from '../desktop/codegen.js';
+import { adviseViolation } from '../a11y/advice.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
 import { JsonFileStore } from '../store/Store.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
@@ -34,6 +36,7 @@ import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
+import { mountBugRoutes } from './bugs.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
@@ -335,6 +338,8 @@ export async function startServer(cfg: ServerConfig) {
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
+  mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
+    finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
     const pc = cfg.planner ?? {};
@@ -456,6 +461,39 @@ export async function startServer(cfg: ServerConfig) {
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
     return saved;
+  }));
+  // Test doctor: static checks with one-click fixes.
+  app.get('/api/tests/:id/lint', wrap((req) => {
+    const t = test(req, req.params.id, 'viewer');
+    const findings = lintTest(t);
+    return { testId: t.id, score: healthScore(findings), findings };
+  }));
+  app.post('/api/tests/:id/lint/fix', wrap((req) => {
+    const p = who(req);
+    const t = test(req, req.params.id, 'editor');
+    const ids = (req.body as { ids?: unknown }).ids;
+    if (ids !== undefined && (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string'))) throw new Error('ids must be a list of finding ids');
+    const r = applyFixes(t, ids as string[] | undefined);
+    if (!r.applied.length) return { applied: [], test: t, score: healthScore(lintTest(t)), findings: lintTest(t) };
+    // Passwords leave the saved test and go to the test's in-memory vault, like recorded passwords.
+    if (Object.keys(r.secrets).length) {
+      const v = vaults.get(t.id) ?? new SecretVault();
+      for (const [k, val] of Object.entries(r.secrets)) v.set(k, val);
+      vaults.set(t.id, v);
+    }
+    const saved = store.saveTest({ ...r.test, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id });
+    access.log(p, { workspaceId: t.projectId, action: 'test.updated', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, via: 'doctor', fixes: r.applied.length } });
+    pushTest(saved);
+    const findings = lintTest(saved);
+    return { applied: r.applied, secrets: Object.keys(r.secrets), variables: Object.keys(r.variables), test: saved, score: healthScore(findings), findings };
+  }));
+  app.get('/api/lint', wrap((req) => {
+    const p = who(req);
+    const ws = req.query.workspaceId ? String(req.query.workspaceId) : access.defaultWorkspaceFor(p);
+    access.require(p, ws, 'viewer');
+    const tests = store.listTests(ws);
+    const per = tests.map((t) => { const f = lintTest(t); return { testId: t.id, name: t.name, score: healthScore(f), errors: f.filter((x) => x.severity === 'error').length, warnings: f.filter((x) => x.severity === 'warning').length, info: f.filter((x) => x.severity === 'info').length }; });
+    return { workspaceId: ws, score: per.length ? Math.round(per.reduce((n, x) => n + x.score, 0) / per.length) : 100, tests: per.sort((a, b) => a.score - b.score), suite: lintSuite(tests) };
   }));
   app.delete('/api/tests/:id', wrap((req) => {
     const p = who(req);
@@ -709,6 +747,23 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/ai/edits/:id/reject', wrap((req) => {
     const p = edits.get(req.params.id);
     if (p) { test(req, p.testId, 'editor'); edits.delete(req.params.id); }
+  }));
+
+  // --- accessibility: AI explanation of one violation -----------------------------------
+  app.post('/api/executions/:id/a11y/:ruleId/explain', wrap(async (req) => {
+    if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
+    if (!ai.adviseA11y) throw new AiUnavailableError(`${ai.name} cannot explain accessibility issues`);
+    const e = execution(req, req.params.id, 'editor');
+    if (runs.has(e.id)) throw new Error('Wait for the run to finish');
+    const v = e.accessibility?.violations.find((x) => x.id === req.params.ruleId);
+    if (!v) throw notFound('accessibility violation');
+    if (!v.ai) {
+      await adviseViolation(ai, v);
+      store.saveExecution(e);
+      const ws = store.getTest(e.testId)?.projectId ?? e.workspaceId;
+      if (ws) broadcastTo(ws, { t: 'execution', execution: e });
+    }
+    return v;
   }));
 
   app.post('/api/executions/:id/stop', wrap((req) => {

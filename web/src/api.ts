@@ -1,4 +1,5 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
+import type { A11yViolation } from '@a11y/types';
 
 export interface BrowserInfo { name: 'chromium' | 'firefox' | 'webkit'; label: string; installed: boolean }
 export interface EditOp { op: string; index: number; to: number; json: string; explanation: string; error?: string }
@@ -81,6 +82,7 @@ export const api = {
   test: (id: string) => call<TestCase>('GET', `/api/tests/${id}`),
   createTest: (t: Partial<TestCase> & { workspaceId?: string }) => call<TestCase>('POST', '/api/tests', t),
   updateTest: (id: string, t: Partial<TestCase>) => call<TestCase>('PUT', `/api/tests/${id}`, t),
+  lintFix: (id: string, ids?: string[]) => call<{ applied: string[]; secrets?: string[]; variables?: string[]; test: TestCase }>('POST', `/api/tests/${id}/lint/fix`, { ids }),
   deleteTest: (id: string) => call('DELETE', `/api/tests/${id}`),
   cloneTest: (id: string) => call<TestCase>('POST', `/api/tests/${id}/clone`),
   codegen: (test: Partial<TestCase>) => call<{ code: string }>('POST', '/api/codegen', { test }),
@@ -90,6 +92,7 @@ export const api = {
   executions: (testId: string) => call<Execution[]>('GET', `/api/tests/${testId}/executions`),
   aiStatus: () => call<{ enabled: boolean; model: string | null }>('GET', '/api/ai/status'),
   decideHeal: (execId: string, healId: string, accept: boolean) => call<{ test: TestCase; execution: Execution }>('POST', `/api/executions/${execId}/heals/${healId}/${accept ? 'accept' : 'reject'}`),
+  explainA11y: (execId: string, ruleId: string) => call<A11yViolation>('POST', `/api/executions/${execId}/a11y/${encodeURIComponent(ruleId)}/explain`),
   acceptAllHeals: (execId: string) => call<{ test: TestCase; execution: Execution }>('POST', `/api/executions/${execId}/heals/accept-all`),
   aiEdit: (testId: string, instruction: string, sessionId?: string) => call<EditProposal>('POST', `/api/tests/${testId}/ai/edit`, { instruction, sessionId }),
   acceptEdit: (id: string) => call<TestCase>('POST', `/api/ai/edits/${id}/accept`),
@@ -163,6 +166,21 @@ export const integrationsApi = {
   remove: (ws: string, id: string) => call('DELETE', `${wsPath(ws)}/${id}`),
   test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
   deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
+};
+
+// --- bug reports from failed runs ---------------------------------------------------
+export interface BugCandidate { runId: string; testId: string; testName: string; source: 'studio' | 'ci'; startedAt: number; error?: string; failedStep?: number; stepName?: string; branch?: string; environment?: string }
+export interface BugReport {
+  title: string; testId: string; testName: string; summary: string;
+  environment: Array<{ label: string; value: string }>; steps: string[]; failedStep?: number;
+  expected: string; actual: string; error?: string;
+  evidence: { screenshot?: string; consoleErrors: string[]; pageErrors: string[]; failedRequests: string[] };
+  history: string[]; runId: string; source: 'studio' | 'ci'; createdAt: number;
+}
+export const bugsApi = {
+  list: (ws: string) => call<BugCandidate[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/bugs`),
+  report: (runId: string) => call<{ report: BugReport; markdown: string; jira: Array<{ id: string; name: string }> }>('GET', `/api/runs/${encodeURIComponent(runId)}/bug-report`),
+  fileJira: (runId: string, integrationId: string, title: string) => call<{ key?: string; url?: string }>('POST', `/api/runs/${encodeURIComponent(runId)}/bug-report/jira`, { integrationId, title }),
 };
 
 // --- QA test planner ---------------------------------------------------------------
