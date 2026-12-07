@@ -27,7 +27,7 @@ export function testLine(t0: AlertTest, kind: Alert['kind']): string {
   }
   if (kind === 'test.recovered') return `${t.testName}: passing again`;
   if (t.failedStep?.visual?.status === 'changed') return `${t.testName}: failed${step} · ${visualText(t.failedStep.visual)}`;
-  return `${t.testName}: failed${step}${t.error ? ` · ${clip(t.error, 160)}` : ''}`;
+  return `${t.testName}: failed${step}${t.error ? ` · ${clip(t.error, 160)}` : ''}${t.cause ? ` · why: ${clip(t.cause, 140)}` : ''}`;
 }
 
 const pctText = (r: number) => `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`;

@@ -1,3 +1,4 @@
+import type { Triage, TriageCluster } from '../triage/types.js';
 import type { BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
 
 /**
@@ -49,6 +50,8 @@ export interface TestRunResult {
   updatedFile?: string;
   /** Data-driven runs: the row this result is for. testId is then `${id}#${row + 1}`. */
   dataRow?: { index: number; label: string };
+  /** Why a failed or flaky test went wrong: category, evidence, owner and next step. */
+  triage?: Triage;
 }
 
 export interface RunReport {
@@ -72,6 +75,8 @@ export interface RunReport {
   };
   totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
   tests: TestRunResult[];
+  /** Failing and flaky tests grouped by shared root cause, biggest first. */
+  triage?: TriageCluster[];
 }
 
 export interface LoadedTest {
