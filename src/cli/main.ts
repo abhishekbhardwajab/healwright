@@ -22,6 +22,7 @@ import type { RunReport } from '../ci/types.js';
 import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
+import { resolveFlows } from '../flows/resolve.js';
 import type { BrowserName } from '../model/actions.js';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
@@ -311,7 +312,10 @@ async function run(args: string[], io: Io): Promise<number> {
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
-  let tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  // Shared steps (flows) run inside the tests that use them, never on their own.
+  let tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] }).filter((t) => t.test.kind !== 'flow');
+  const flowLibrary = new Map(all.filter((t) => t.test.kind === 'flow').map((t) => [t.test.id, t.test]));
+  const flows = (id: string) => flowLibrary.get(id);
   const earlier: RunReport[] = [];
   if (values['last-failed']) {
     const prev = readReport(path.resolve(io.cwd, values['last-failed']));
@@ -358,7 +362,7 @@ async function run(args: string[], io: Io): Promise<number> {
     if (!advisor) io.err('healwright: --a11y-explain needs ANTHROPIC_API_KEY; continuing without AI accessibility advice');
   }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
-  const missing = vaultFor(tests.map((t) => t.test), env).missing.filter((n) => environment?.secrets[n] === undefined);
+  const missing = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flows); } catch { return t.test; } }), env).missing.filter((n) => environment?.secrets[n] === undefined);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
 
   const snapshots = {
@@ -375,7 +379,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'],
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });

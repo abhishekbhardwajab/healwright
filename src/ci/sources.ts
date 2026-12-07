@@ -50,6 +50,7 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     // Where the test runs: a phone profile (mobile web), a native app or a Windows desktop app.
     ...sanitizeTargetFieldsOrConfigError(t as unknown as Record<string, unknown>),
     ...(t.dataRows !== undefined ? { dataRows: rows(t.dataRows) } : {}),
+    ...(t.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!t.reuseSession, ...(typeof t.sessionTtlMinutes === 'number' ? { sessionTtlMinutes: t.sessionTtlMinutes } : {}) } : {}),
   };
 }
 

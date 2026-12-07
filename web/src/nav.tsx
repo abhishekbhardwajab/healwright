@@ -9,10 +9,10 @@ import { useEffect, useState } from 'react';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci' | 'bugs' | 'environments';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci', 'bugs', 'environments'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci', 'bugs', 'environments', 'flows'];
 /** Pages listed under "Workspace" in the sidebar. */
-const WORKSPACE_PAGES: Page[] = ['ci', 'environments'];
+const WORKSPACE_PAGES: Page[] = ['ci', 'environments', 'flows'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
@@ -48,6 +48,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   dashboard: { label: 'Dashboard', icon: '📊', title: 'Dashboard', blurb: 'Pass rates, flaky tests and self-heal history' },
   ci: { label: 'Run in CI', icon: '🔁', title: 'Run in CI', blurb: 'Run tests on every push and send results back here' },
   environments: { label: 'Environments', icon: '🌐', title: 'Environments', blurb: 'Run the same tests on dev, staging or production' },
+  flows: { label: 'Shared steps', icon: '🧩', title: 'Shared steps', blurb: 'Steps like Log in, recorded once and used in many tests' },
 };
 
 interface NavItem { page?: Page; onClick?: () => void; testid: string; label: string; icon: string; badge?: string; hint: string }

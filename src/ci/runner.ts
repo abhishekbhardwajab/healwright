@@ -17,6 +17,8 @@ import { newSeed } from '../data/generators.js';
 import { rowLabel, type DataRow } from '../data/rows.js';
 import type { ResolvedEnvironment } from '../envs/types.js';
 import { applyEnvironment } from '../envs/apply.js';
+import { FlowError, resolveFlows, type FlowLookup } from '../flows/resolve.js';
+import { SessionCache } from '../flows/sessions.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
 export interface RunOptions {
@@ -65,6 +67,11 @@ export interface RunOptions {
   windowsDriverUrl?: string;
   /** Mobile web: run every web test on this device profile ("Pixel 7", "iPhone 15 landscape", "desktop"). */
   device?: string;
+  /**
+   * Where shared steps (flows) come from: by default the loaded tests marked
+   * kind "flow". Tests exported from the studio also carry their flows' steps.
+   */
+  flows?: FlowLookup;
 }
 
 export { recordedOrigin, withBaseUrl } from '../envs/baseUrl.js';
@@ -79,7 +86,8 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
     if (v === undefined) missing.add(name);
     else vault.set(name, v);
   };
-  for (const t of tests) for (const a of t.actions) {
+  const walk = (actions: Action[]): Action[] => actions.flatMap((a) => (a.type === 'useFlow' ? walk(a.steps ?? []) : [a]));
+  for (const t of tests) for (const a of walk(t.actions)) {
     if (a.disabled) continue;
     if (a.type === 'fill' && a.secretVariable) need(a.secretVariable);
     // API steps name secrets inline: ${secret.API_TOKEN}
@@ -114,8 +122,14 @@ export function expandDataRows(tests: LoadedTest[], rows?: DataRow[]): LoadedTes
   });
 }
 
-async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
-  const inEnv = applyEnvironment(item.test, o.environment, o.variables);
+async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault, sessions: SessionCache): Promise<TestRunResult> {
+  let resolved: TestCase;
+  try { resolved = resolveFlows(item.test, o.flows ?? (() => undefined)); }
+  catch (e) {
+    if (!(e instanceof FlowError)) throw e;
+    return { testId: item.test.id, name: item.test.name, projectId: item.test.projectId, source: item.source, outcome: 'failed', durationMs: 0, stepNames: item.test.actions.map((a) => a.name || describeAction(a)), attempts: [], healedSteps: 0, healProposals: [], error: e.message, browser };
+  }
+  const inEnv = applyEnvironment(resolved, o.environment, o.variables);
   const test = o.baseUrl ? withBaseUrl(inEnv.test, o.baseUrl) : inEnv.test;
   const rowKey = item.dataRow !== undefined ? `#${item.dataRow + 1}` : '';
   const attempts: Execution[] = [];
@@ -140,6 +154,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
       desktop: { driverUrl: o.windowsDriverUrl },
       env: o.env,
+      sessions,
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
@@ -182,7 +197,8 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
   // With several browsers only the first one writes fixes back, so two engines never race on one file.
   if (writeBack && o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
     // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
-    const safe = selectAutoApplicable(last.healProposals, o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
+    // Fixes inside shared steps belong to the flow's own file; they are reported, not written here.
+    const safe = selectAutoApplicable(last.healProposals.filter((h) => !h.flowId), o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
     let cur = item.test; // write against the original (un-rebased) test so recorded URLs stay as they were
     for (const p of safe) {
       try { cur = applyHealProposal(cur, p); p.status = 'accepted'; } catch { /* step no longer exists */ }
@@ -199,9 +215,16 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
 export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<RunReport> {
   const env = opts.env ?? process.env;
   const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts, seed: opts.seed || newSeed() };
-  const tests = expandDataRows(loaded, o.dataRows);
+  let tests = expandDataRows(loaded, o.dataRows);
   mkdirSync(o.artifactsDir, { recursive: true });
-  const { vault } = vaultFor(tests.map((t) => t.test), env);
+  // Shared steps are not tests of their own: they run inside the tests that use them.
+  const library = new Map(tests.filter((t) => t.test.kind === 'flow').map((t) => [t.test.id, t.test]));
+  const flowLookup: FlowLookup = (id) => opts.flows?.(id) ?? library.get(id);
+  tests = tests.filter((t) => t.test.kind !== 'flow');
+  // Saved sign-ins are kept per browser engine.
+  const sessionsByBrowser = new Map<BrowserName, SessionCache>();
+  const sessionsFor = (b: BrowserName) => { let c = sessionsByBrowser.get(b); if (!c) sessionsByBrowser.set(b, c = new SessionCache()); return c; };
+  const { vault } = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flowLookup); } catch { return t.test; } }), env);
   // Environment secrets (resolved from CI variables by the CLI) win over same-named process variables.
   for (const [k, v] of Object.entries(o.environment?.secrets ?? {})) vault.set(k, v);
   const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
@@ -215,7 +238,7 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
   const worker = async () => {
     while (next < jobs.length) {
       const i = next++;
-      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, o, vault);
+      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, { ...o, flows: flowLookup }, vault, sessionsFor(jobs[i].b));
       o.onResult?.(results[i], ++done, jobs.length);
     }
   };

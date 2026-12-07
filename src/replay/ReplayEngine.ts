@@ -17,7 +17,8 @@ import type { ApiAction, ApiResult } from '../model/actions.js';
 import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
-import type { HealProposal, SnapshotAction, VisualResult } from '../model/actions.js';
+import type { HealProposal, SnapshotAction, UseFlowAction, VisualResult } from '../model/actions.js';
+import { SessionCache, type SavedSession } from '../flows/sessions.js';
 import { A11yCollector, a11ySummary } from '../a11y/scan.js';
 import { createDataContext, interpolate, type DataContext } from '../data/generators.js';
 import { rowLabel } from '../data/csv.js';
@@ -61,6 +62,12 @@ export interface ReplayDeps {
   network?: BrowserNetworkPolicy;
   /** The live recording session emulates a touch device. */
   liveHasTouch?: boolean;
+  /**
+   * Saved sign-ins for shared steps marked "reuse session". Share one cache
+   * across runs (the studio keeps one per tenant, the CI runner one per suite).
+   * Unset = shared steps always run.
+   */
+  sessions?: SessionCache;
   /** Baseline store for visual snapshot steps. Without it, snapshot steps fail with an explanation. */
   snapshots?: SnapshotDeps;
 }
@@ -94,6 +101,10 @@ export class ReplayEngine extends EventEmitter {
   /** Generated data for this run (${fake.email}, ${unique}…): fresh per run, stable within it. */
   private data: DataContext;
   private row?: Record<string, string>;
+  /** Shared steps currently running (innermost last): heals found inside them are fixes to that flow. */
+  private flowStack: string[] = [];
+  /** The first useFlow step starts from a saved sign-in. */
+  private reuse?: { actionId: string; key: string; session: SavedSession };
   /** Evidence seen since the last step finished; handed to the step that finishes next. */
   private evidence: StepEvidence[] = [];
 
@@ -178,14 +189,16 @@ export class ReplayEngine extends EventEmitter {
         this.execution.browserVersion = browser.version();
         if (name !== 'chromium') this.log('info', `Replaying in ${browserLabel(name)} ${browser.version()}`);
         if (headed) this.log('info', 'Replaying in a live browser window');
+        this.reuse = this.findReusableSession(actions, indices);
         const device = effectiveDevice(this.test, this.options.device);
         const emulation = device ? deviceContextOptions(device, browser.browserType().name()) : { viewport: this.test.viewport };
         if (device) {
           this.execution.device = deviceLabel(device);
           this.log('info', `Emulating ${this.execution.device} (${emulation.viewport!.width}x${emulation.viewport!.height}, touch)`);
         }
-        this.context = await browser.newContext({ ...emulation, acceptDownloads: true });
+        this.context = await browser.newContext({ ...emulation, acceptDownloads: true, ...(this.reuse ? { storageState: this.reuse.session.storageState as never } : {}) });
         this.touch = !!emulation.hasTouch;
+        if (this.reuse) await this.context.addInitScript(restoreSessionStorage, this.reuse.session.sessionStorage);
         this.context.setDefaultTimeout(this.o.stepTimeoutMs);
         await guardContext(this.context, this.network);
         // The recorder script is loaded only for its selector engine (used by AI healing);
@@ -206,12 +219,15 @@ export class ReplayEngine extends EventEmitter {
         const step = ex.steps[i];
         if (!indices.includes(i) || actions[i].disabled) { step.status = 'skipped'; continue; }
         if (this.stopped) { step.status = 'skipped'; continue; }
-        if (failed && !this.o.continueOnFailure) { step.status = 'skipped'; continue; }
+        // Clean-up steps (always) still run after a failure.
+        if (failed && !this.o.continueOnFailure && !actions[i].always) { step.status = 'skipped'; continue; }
         if (this.o.stepDelayMs > 0 && i !== indices[0]) await this.pause(this.o.stepDelayMs);
-        const ok = await this.runStep(actions[i], step, dir);
+        const ok = await this.runAny(actions[i], step, dir, String(i + 1));
         if (!ok && !actions[i].optional) failed = true;
         if (this.a11y && !this.stopped) await this.scanAfter(actions[i], step);
       }
+      // A saved sign-in that led to a failed run may be stale: the next run signs in for real.
+      if (failed && this.reuse) { this.deps.sessions?.drop(this.reuse.key); this.log('info', 'Dropped the saved sign-in because this run failed'); }
       this.emitUpdate();
       ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';
       if (this.a11y) {
@@ -297,7 +313,103 @@ export class ReplayEngine extends EventEmitter {
     this.evidence.push(ev);
   }
 
-  private async runStep(a: Action, step: StepResult, dir: string): Promise<boolean> {
+  private runAny(a: Action, step: StepResult, dir: string, label: string): Promise<boolean> {
+    return a.type === 'useFlow' ? this.runFlow(a, step, dir, label) : this.runStep(a, step, dir, label);
+  }
+
+  /** Key for the saved sign-in of a flow step (workspace, flow, filled-in steps, variables). */
+  private sessionKey(a: UseFlowAction): string {
+    return SessionCache.key({ workspaceId: this.test.projectId, flowId: a.flowId, steps: a.steps, variables: { ...this.test.variables, ...this.options.variables } });
+  }
+
+  /** A run whose first step is reusable shared steps with a saved sign-in starts from it. */
+  private findReusableSession(actions: Action[], indices: number[]): ReplayEngine['reuse'] {
+    if (!this.deps.sessions || this.options.onlyStep !== undefined || this.options.fromStep !== undefined) return undefined;
+    const first = actions[indices.find((i) => !actions[i].disabled) ?? -1];
+    if (!first || first.type !== 'useFlow' || !first.reuseSession || !first.steps) return undefined;
+    const key = this.sessionKey(first);
+    const session = this.deps.sessions.get(key);
+    return session ? { actionId: first.id, key, session } : undefined;
+  }
+
+  /**
+   * Shared steps: each step of the flow runs (with its own retries and
+   * screenshots) and is reported as a child of the useFlow step. A failing
+   * step skips the rest of the flow, except its clean-up steps.
+   */
+  private async runFlow(a: UseFlowAction, step: StepResult, dir: string, label: string): Promise<boolean> {
+    step.status = 'running';
+    step.startedAt = Date.now();
+    step.logs = [];
+    const children = a.steps ?? [];
+    step.children = children.map((c, k) => ({ actionId: c.id, index: k, status: 'pending' }));
+    this.emitUpdate();
+    if (!a.steps) {
+      step.status = 'failed';
+      step.error = `Shared steps "${a.flowName}" were not loaded for this run`;
+      step.durationMs = 0;
+      this.log('error', `Step ${label} failed: ${step.error}`);
+      return false;
+    }
+    if (this.reuse?.actionId === a.id) {
+      const page = this.pages.get('page')!;
+      try {
+        assertNavigable(this.reuse.session.url);
+        await page.goto(this.reuse.session.url, { waitUntil: 'domcontentloaded', timeout: this.o.stepTimeoutMs });
+        for (const c of step.children) c.status = 'skipped';
+        step.status = 'passed';
+        step.reusedSession = true;
+        step.logs.push(`reused the sign-in saved ${Math.round((Date.now() - this.reuse.session.savedAt) / 1000)}s ago`);
+        step.durationMs = Date.now() - step.startedAt;
+        this.log('info', `Step ${label} passed (${step.durationMs}ms): ${describeAction(a)} [reused saved sign-in]`);
+        return true;
+      } catch (e) {
+        // Could not open the saved page: run the flow for real.
+        this.log('warn', `Step ${label}: saved sign-in could not be used (${cleanError(e).split('\n')[0]}); running the shared steps`);
+        this.deps.sessions?.drop(this.reuse.key);
+        this.reuse = undefined;
+      }
+    }
+    this.flowStack.push(a.flowId);
+    let failed = false;
+    try {
+      for (let k = 0; k < children.length; k++) {
+        const c = children[k];
+        const cs = step.children[k];
+        if (c.disabled || this.stopped) { cs.status = 'skipped'; continue; }
+        if (failed && !c.always) { cs.status = 'skipped'; continue; }
+        const ok = await this.runAny(c, cs, dir, `${label}.${k + 1}`);
+        if (!ok && !c.optional) failed = true;
+      }
+    } finally { this.flowStack.pop(); }
+    const bad = step.children.find((c) => c.status === 'failed' && !children[c.index]?.optional);
+    step.status = failed ? 'failed' : 'passed';
+    if (bad) { step.error = `Shared step ${label}.${bad.index + 1} failed: ${(bad.error ?? '').split('\n')[0]}`; step.screenshot = bad.screenshot; }
+    step.healed = step.children.some((c) => c.healed) || undefined;
+    step.durationMs = Date.now() - step.startedAt;
+    if (!failed && a.reuseSession && this.deps.sessions && this.context && !this.deps.livePages) await this.saveSession(a);
+    this.log(failed ? 'error' : 'info', `Step ${label} ${step.status} (${step.durationMs}ms): ${describeAction(a)}`);
+    return !failed;
+  }
+
+  private async saveSession(a: UseFlowAction) {
+    try {
+      const page = this.pages.get('page');
+      if (!page || page.isClosed()) return;
+      const storageState = await this.context!.storageState();
+      const saved: Record<string, Record<string, string>> = {};
+      const origin = await page.evaluate(() => location.origin).catch(() => '');
+      if (origin && origin !== 'null') {
+        saved[origin] = await page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage).filter(([k]) => k !== '__hw_restored'))).catch(() => ({} as Record<string, string>));
+      }
+      this.deps.sessions!.set(this.sessionKey(a), { storageState: storageState as SavedSession['storageState'], sessionStorage: saved, url: page.url() }, a.sessionTtlMinutes);
+      this.log('info', `Saved the sign-in from "${a.flowName}" for later runs`);
+    } catch (e) {
+      this.log('warn', `Could not save the sign-in from "${a.flowName}": ${cleanError(e).split('\n')[0]}`);
+    }
+  }
+
+  private async runStep(a: Action, step: StepResult, dir: string, label = String(step.index + 1)): Promise<boolean> {
     const attempts = 1 + Math.max(0, this.o.stepRetries);
     step.status = 'running';
     step.startedAt = Date.now();
@@ -315,7 +427,7 @@ export class ReplayEngine extends EventEmitter {
         step.error = this.deps.vault ? this.deps.vault.mask(cleanError(e)) : cleanError(e);
         step.logs.push(`attempt ${attempt} failed: ${step.error.split('\n')[0]}`);
         if (this.stopped) break;
-        if (attempt < attempts) this.log('warn', `Step ${step.index + 1} attempt ${attempt} failed, retrying`);
+        if (attempt < attempts) this.log('warn', `Step ${label} attempt ${attempt} failed, retrying`);
         else step.status = 'failed';
       }
     }
@@ -327,12 +439,12 @@ export class ReplayEngine extends EventEmitter {
     const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
     const shot = this.o.screenshots === 'every-step' || (this.o.screenshots === 'on-failure' && step.status === 'failed');
     if (page && shot && !page.isClosed()) {
-      const file = `${step.index + 1}.${step.status === 'failed' ? 'png' : 'jpg'}`;
+      const file = `${label}.${step.status === 'failed' ? 'png' : 'jpg'}`;
       await page.screenshot({ path: path.join(dir, file), type: step.status === 'failed' ? 'png' : 'jpeg', quality: step.status === 'failed' ? undefined : 50, timeout: 5000 })
         .then(() => { step.screenshot = `${this.execution.id}/${file}`; })
         .catch(() => {});
     }
-    this.log(step.status === 'passed' ? 'info' : 'error', `Step ${step.index + 1} ${step.status} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
+    this.log(step.status === 'passed' ? 'info' : 'error', `Step ${label} ${step.status} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
     return step.status === 'passed';
   }
 
@@ -427,7 +539,8 @@ export class ReplayEngine extends EventEmitter {
   private propose(p: Omit<HealProposal, 'id' | 'status'>) {
     const list = this.execution.healProposals!;
     if (list.some((x) => x.actionId === p.actionId && x.field === p.field)) return;
-    list.push({ ...p, id: newId('heal'), status: 'pending' });
+    const flowId = this.flowStack[this.flowStack.length - 1];
+    list.push({ ...p, ...(flowId ? { flowId } : {}), id: newId('heal'), status: 'pending' });
     this.emitUpdate();
   }
 
@@ -595,6 +708,7 @@ export class ReplayEngine extends EventEmitter {
       case 'assert': await this.assert(a, page, step, timeout); break;
       case 'switchTab': await page.bringToFront(); break;
       case 'closeTab': await page.close(); this.pages.delete(a.pageAlias); break;
+      case 'useFlow': throw new Error('Shared steps run through runFlow');
       case 'api': await this.api(a, page, step, timeout); break;
       case 'snapshot': await this.snapshot(a, page, step, timeout); break;
     }
@@ -725,6 +839,16 @@ export class ReplayEngine extends EventEmitter {
       case 'count': await m.toHaveCount(Number(as.expected ?? 0)); break;
     }
   }
+}
+
+/** Init script: puts saved sessionStorage back for its origin, once per tab, before the page's own scripts. */
+function restoreSessionStorage(saved: Record<string, Record<string, string>>) {
+  try {
+    const entries = saved[location.origin];
+    if (!entries || sessionStorage.getItem('__hw_restored') === '1') return;
+    for (const [k, v] of Object.entries(entries)) sessionStorage.setItem(k, v);
+    sessionStorage.setItem('__hw_restored', '1');
+  } catch { /* storage blocked */ }
 }
 
 function stripQuery(u: string): string {

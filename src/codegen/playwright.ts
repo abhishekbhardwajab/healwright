@@ -3,6 +3,7 @@ import { isGenerator } from '../data/generators.js';
 import type { Action, ElementTarget, TestCase, Assertion } from '../model/actions.js';
 import { describeAction } from '../model/actions.js';
 import { frameRootCode, jsInt, jsString, locatorCode } from '../selectors/locator.js';
+import { flattenFlows } from '../flows/resolve.js';
 
 export interface CodegenOptions {
   /** Hoist locators used more than once into named constants. */
@@ -54,9 +55,11 @@ const envVar = (s: string) => (/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(s) ? `proce
  */
 export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'dataRows' | 'device' | 'viewport'>>, opts: CodegenOptions = {}): string {
   const o = { reuseLocators: true, fallbackComments: false, stepComments: true, ...opts };
-  const actions = test.actions.filter((a) => !a.disabled);
+  // Shared steps are written out in place (resolve them first to include their steps).
+  const actions = flattenFlows(test.actions).filter((a) => !a.disabled);
   const lines: string[] = [];
-  const out = (s = '') => lines.push(s ? '  ' + s : '');
+  let pad = '  ';
+  const out = (s = '') => lines.push(s ? pad + s : '');
 
   // Test data: variables become env-overridable constants; secrets come only from env.
   const varNames = Object.keys(test.variables ?? {});
@@ -144,7 +147,10 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     return any ? '`' + tpl + '`' : q(v);
   };
 
-  for (const a of actions) {
+  // Clean-up steps run in a finally block, so they run even when a step fails.
+  const main = actions.filter((a) => !a.always);
+  const cleanup = actions.filter((a) => a.always);
+  const emit = (a: Action) => {
     const p = ident(a.pageAlias);
     if (o.stepComments) out(`// ${comment(a.name || describeAction(a))}`);
     const pre: string[] = [];
@@ -170,7 +176,21 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
       for (const s of a.target.selectors.slice(1, 4)) out(`//   fallback: ${comment(locatorCode(frameRootCode(p, a.target.framePath), s))}`);
     }
     if (o.stepComments) out();
-  }
+  };
+  if (cleanup.length) {
+    out('try {');
+    pad = '    ';
+    main.forEach(emit);
+    while (lines[lines.length - 1] === '') lines.pop();
+    pad = '  ';
+    out('} finally {');
+    pad = '    ';
+    out('// Clean-up: runs even if a step above failed');
+    cleanup.forEach(emit);
+    while (lines[lines.length - 1] === '') lines.pop();
+    pad = '  ';
+    out('}');
+  } else main.forEach(emit);
   while (lines[lines.length - 1] === '') lines.pop();
   lines.push('});');
   if (rows) {
@@ -229,6 +249,7 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     case 'assert': return assertionCode(a.assertion, p, a.target ? loc(p, a.target) : undefined, fillValue);
     case 'switchTab': return `await ${p}.bringToFront();`;
     case 'closeTab': return `await ${p}.close();`;
+    case 'useFlow': return `// Shared steps "${a.flowName.replace(/\n/g, ' ')}" were not loaded: export the test from the studio to include them`;
     case 'api': return apiCode(a, p, fillValue);
     case 'snapshot': {
       // Playwright Test keeps its own baselines (<spec>-snapshots/), created by the first run with --update-snapshots.

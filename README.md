@@ -21,6 +21,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
 | 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
+| 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
@@ -121,6 +122,12 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 
 ![Environments page](docs/screenshots/environments.png)
 
+### Shared steps, saved sign-in and clean-up
+
+**🧩 Shared steps** turns steps that many tests repeat (Log in, Add to cart) into one reusable piece: pick a test and a step range, name it, and the test now runs it with a single step. Add it to other tests from the same page, with per-test values for its `${name}` placeholders. When the sign-in page changes, fix the shared steps once; fixes found during a run inside them are offered as fixes to the shared steps. Tick **Reuse sign-in** and only the first test of a run signs in: later ones start from the saved cookies and storage (memory only, 15 minutes by default). Mark a step **Always run** for clean-up that must happen even after a failure. See **[docs/SHARED_STEPS.md](docs/SHARED_STEPS.md)**.
+
+![Shared steps page](docs/screenshots/shared-steps.png)
+
 ### Bug reports from failed runs
 
 After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page) turns it into a report a developer can act on: the steps to reproduce in plain words, what should have happened and what did ("the heading should read “Order placed”" / "It was “Sign in”"), the failure screenshot, browser console errors and failed requests, and when the test last passed. Edit the title, then copy it as Markdown, download it, or file it in Jira through your Jira integration. In CI, `healwright run` writes a `bugs/<test>.md` for every failed test. See **[docs/BUG_REPORTS.md](docs/BUG_REPORTS.md)**.
@@ -212,6 +219,7 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
 | [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) | Environment profiles: base URL, variables, secrets, protected environments, `--env` in CI |
+| [docs/SHARED_STEPS.md](docs/SHARED_STEPS.md) | Shared steps, reuse sign-in, always-run clean-up steps |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -454,6 +462,7 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # 14 accessibility tests (WCAG knowledge base, axe-core scans per page, keyboard check, fail gate,
                   # secret masking, CLI reports, history/insights, AI advice, studio UI and dashboard),
                   # 5 environment tests (roles, sealed secrets, protected runs, --env in CI, the Environments page),
+                  # 6 shared-steps tests (resolving, saved sign-in reuse, clean-up steps, heals into flows, CI, the page),
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
                   # 19 Windows desktop tests (UIA locators, replay, fallback and AI healing, recorder conversion,
                   # WebdriverIO export, CLI, studio allow list) against a fake Windows driver,
