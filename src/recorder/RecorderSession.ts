@@ -9,6 +9,7 @@ import {
 } from '../model/actions.js';
 import { SecretVault } from './secrets.js';
 import { assertNavigable } from '../net/navigation.js';
+import { browserNetworkFromEnv, guardContext, type BrowserNetworkPolicy } from '../net/browserGuard.js';
 import { buildLocator, frameRoot } from '../selectors/locator.js';
 import { mergeAction, rawEventToAction, sameTarget, type RawEvent } from './normalize.js';
 
@@ -21,6 +22,8 @@ export type RecorderMode = 'record' | 'paused' | 'assert' | 'off';
 
 export interface RecorderOptions {
   artifactsDir: string;
+  /** What the recording browser may reach (see src/net/browserGuard.ts). Default: BROWSER_NETWORK. */
+  network?: BrowserNetworkPolicy;
   uploadsDir: string;
   viewport?: { width: number; height: number };
   /** 'vault' keeps secret values in memory for replay, 'never' discards them. */
@@ -77,6 +80,7 @@ export class RecorderSession extends EventEmitter {
     mkdirSync(opts.uploadsDir, { recursive: true });
   }
 
+  private get network(): BrowserNetworkPolicy { return this.opts.network ?? browserNetworkFromEnv(); }
   get viewport() { return this.opts.viewport ?? { width: 1280, height: 800 }; }
   get page(): Page { return this.pages.get(this.activeAlias)!; }
   get live() { return !!this.opts.live; }
@@ -84,6 +88,7 @@ export class RecorderSession extends EventEmitter {
   async start(url?: string) {
     const browser = await getBrowser({ headed: this.live });
     this.context = await browser.newContext({ viewport: this.viewport, acceptDownloads: true });
+    await guardContext(this.context, this.network);
     await this.context.exposeBinding('__rp_emit', (source, ev: RawEvent) => {
       // serialize: preserves event order and lets async enrichment finish in order
       this.queue = this.queue.then(() => this.onRawEvent(source.frame, source.page, ev)).catch((e) => this.log('error', String(e)));
@@ -333,7 +338,7 @@ export class RecorderSession extends EventEmitter {
   // ---------------------------------------------------------------------------
   async navigate(url: string) {
     if (!/^[a-zA-Z][\w+.-]*:/.test(url)) url = 'https://' + url;
-    assertNavigable(url, { allowAboutBlank: true });
+    assertNavigable(url, { allowAboutBlank: true, network: this.network });
     if (!this.page) {
       // Live window closed by the user: open a fresh one that continues as the main tab.
       if (!this.live || this.closed) throw new Error('No open tab');

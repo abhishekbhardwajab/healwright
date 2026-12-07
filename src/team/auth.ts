@@ -1,4 +1,4 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { newId } from '../model/actions.js';
 import type { TeamStore } from '../store/Store.js';
@@ -61,9 +61,35 @@ export function verifyPassword(password: string, stored: string): boolean {
   return got.length === expected.length && timingSafeEqual(got, expected);
 }
 
+const scryptAsync = (pw: string, salt: Buffer, len: number, o: ScryptOptions) =>
+  new Promise<Buffer>((resolve, reject) => scrypt(pw, salt, len, o, (e, k) => (e ? reject(e) : resolve(k))));
+
+/**
+ * Async versions for request handlers: scrypt runs on the libuv thread pool
+ * instead of blocking the event loop (a sync check stalls every other request
+ * for its whole duration). Same hash format as hashPassword/verifyPassword.
+ */
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await scryptAsync(password, salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64url'), hash.toString('base64url')].join('$');
+}
+
+export async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
+  const [alg, n, r, p, salt, hash] = stored.split('$');
+  if (alg !== 'scrypt' || !salt || !hash) return false;
+  const expected = Buffer.from(hash, 'base64url');
+  // Parameters come from the stored hash; refuse absurd ones (memory) rather than trusting them.
+  const N = Number(n), R = Number(r), P = Number(p);
+  if (!(N >= 2 && N <= 1 << 20 && R >= 1 && R <= 32 && P >= 1 && P <= 16)) return false;
+  const got = await scryptAsync(password, Buffer.from(salt, 'base64url'), expected.length, { N, r: R, p: P, maxmem: 256 * N * R + 1024 * 1024 });
+  return got.length === expected.length && timingSafeEqual(got, expected);
+}
+
 /** Spend the same time as a real check when the account does not exist (no user enumeration by timing). */
 const DUMMY_HASH = hashPassword(randomBytes(8).toString('hex'));
 export const burnPasswordCheck = (password: string) => { verifyPassword(password, DUMMY_HASH); };
+export const burnPasswordCheckAsync = async (password: string) => { await verifyPasswordAsync(password, DUMMY_HASH); };
 
 export function checkPasswordStrength(pw: unknown): string {
   if (typeof pw !== 'string' || pw.length < 10) throw new Error('Password must be at least 10 characters');

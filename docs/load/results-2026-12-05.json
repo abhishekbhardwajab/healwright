@@ -1,0 +1,286 @@
+{
+  "meta": {
+    "at": "2026-12-04T23:24:17.802Z",
+    "node": "v22.23.5",
+    "cpus": 4,
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+    "durationS": 15,
+    "concurrency": 32,
+    "seededTests": 300,
+    "seededBatches": 200
+  },
+  "results": [
+    {
+      "name": "health",
+      "requests": 168518,
+      "rps": 11228.5,
+      "errors": 0,
+      "statuses": {
+        "200": 168518
+      },
+      "p50": 2.4,
+      "p90": 4.7,
+      "p99": 8.7,
+      "max": 83.1,
+      "server": {
+        "loopP50": 10.9,
+        "loopP99": 16.3,
+        "loopMax": 86.5,
+        "rssMb": 461.3,
+        "heapMb": 158.9
+      }
+    },
+    {
+      "name": "auth-me",
+      "requests": 144901,
+      "rps": 9655.3,
+      "errors": 0,
+      "statuses": {
+        "200": 144901
+      },
+      "p50": 3.2,
+      "p90": 5,
+      "p99": 8.9,
+      "max": 24.3,
+      "server": {
+        "loopP50": 11,
+        "loopP99": 16.6,
+        "loopMax": 31.5,
+        "rssMb": 461.3,
+        "heapMb": 270.7
+      }
+    },
+    {
+      "name": "list-tests",
+      "requests": 8760,
+      "rps": 581.7,
+      "errors": 0,
+      "statuses": {
+        "200": 8760
+      },
+      "p50": 50.3,
+      "p90": 66.8,
+      "p99": 109.9,
+      "max": 166.1,
+      "server": {
+        "loopP50": 49.7,
+        "loopP99": 82.2,
+        "loopMax": 83.5,
+        "rssMb": 479.2,
+        "heapMb": 147
+      }
+    },
+    {
+      "name": "get-test",
+      "requests": 135634,
+      "rps": 9040.9,
+      "errors": 0,
+      "statuses": {
+        "200": 135634
+      },
+      "p50": 2.7,
+      "p90": 6,
+      "p99": 11.1,
+      "max": 61.7,
+      "server": {
+        "loopP50": 11.1,
+        "loopP99": 18,
+        "loopMax": 66.5,
+        "rssMb": 485,
+        "heapMb": 191
+      }
+    },
+    {
+      "name": "export-spec",
+      "requests": 129025,
+      "rps": 8599.9,
+      "errors": 0,
+      "statuses": {
+        "200": 129025
+      },
+      "p50": 3.1,
+      "p90": 5.8,
+      "p99": 8.7,
+      "max": 24,
+      "server": {
+        "loopP50": 11.6,
+        "loopP99": 15.7,
+        "loopMax": 21.3,
+        "rssMb": 485.7,
+        "heapMb": 186
+      }
+    },
+    {
+      "name": "insights",
+      "requests": 96086,
+      "rps": 6402.2,
+      "errors": 0,
+      "statuses": {
+        "200": 96086
+      },
+      "p50": 4.2,
+      "p90": 7.5,
+      "p99": 13.1,
+      "max": 42.8,
+      "server": {
+        "loopP50": 11.9,
+        "loopP99": 18.7,
+        "loopMax": 26,
+        "rssMb": 488,
+        "heapMb": 122.8
+      }
+    },
+    {
+      "name": "run-history",
+      "requests": 6772,
+      "rps": 449.6,
+      "errors": 0,
+      "statuses": {
+        "200": 6772
+      },
+      "p50": 64.2,
+      "p90": 92.2,
+      "p99": 142.3,
+      "max": 215.5,
+      "server": {
+        "loopP50": 64,
+        "loopP99": 95.3,
+        "loopMax": 119,
+        "rssMb": 496.9,
+        "heapMb": 179.4
+      }
+    },
+    {
+      "name": "autosave",
+      "requests": 86221,
+      "rps": 5742.5,
+      "errors": 0,
+      "statuses": {
+        "200": 86221
+      },
+      "p50": 3.7,
+      "p90": 7.7,
+      "p99": 57,
+      "max": 97.2,
+      "server": {
+        "loopP50": 11.4,
+        "loopP99": 68.6,
+        "loopMax": 88.5,
+        "rssMb": 534.8,
+        "heapMb": 186.2
+      }
+    },
+    {
+      "name": "ci-upload",
+      "requests": 20210,
+      "rps": 1344.1,
+      "errors": 0,
+      "statuses": {
+        "200": 20210
+      },
+      "p50": 1.7,
+      "p90": 5.4,
+      "p99": 40.2,
+      "max": 825.2,
+      "server": {
+        "loopP50": 10.9,
+        "loopP99": 55.4,
+        "loopMax": 780.1,
+        "rssMb": 514.2,
+        "heapMb": 204.9
+      }
+    },
+    {
+      "name": "login",
+      "requests": 1605,
+      "rps": 106.6,
+      "errors": 0,
+      "statuses": {
+        "200": 1605
+      },
+      "p50": 59.1,
+      "p90": 75.3,
+      "p99": 715.2,
+      "max": 825.5,
+      "server": {
+        "loopP50": 10.1,
+        "loopP99": 14.7,
+        "loopMax": 770.2,
+        "rssMb": 529.8,
+        "heapMb": 134.2
+      }
+    },
+    {
+      "name": "ws-fanout",
+      "requests": 8717,
+      "rps": 581.2,
+      "errors": 0,
+      "statuses": {
+        "200": 8717
+      },
+      "p50": 10.1,
+      "p90": 17,
+      "p99": 28.9,
+      "max": 795.6,
+      "server": {
+        "loopP50": 14.3,
+        "loopP99": 22.4,
+        "loopMax": 762.8,
+        "rssMb": 530.3,
+        "heapMb": 142.2
+      },
+      "sockets": 100,
+      "delivered": 1743400
+    },
+    {
+      "name": "rate-limited",
+      "requests": 88550,
+      "rps": 17706.3,
+      "errors": 0,
+      "statuses": {
+        "200": 349,
+        "429": 88201
+      },
+      "p50": 1.6,
+      "p90": 2.9,
+      "p99": 4.9,
+      "max": 80.1,
+      "server": {
+        "loopP50": 10.3,
+        "loopP99": 13.3,
+        "loopMax": 18.2,
+        "rssMb": 417.8,
+        "heapMb": 117.9
+      }
+    },
+    {
+      "name": "login-limited",
+      "requests": 70129,
+      "rps": 14025.3,
+      "errors": 0,
+      "statuses": {
+        "401": 22,
+        "429": 70107
+      },
+      "p50": 0.2,
+      "p90": 0.4,
+      "p99": 1.3,
+      "max": 38.1,
+      "server": {
+        "loopP50": 10,
+        "loopP99": 12.5,
+        "loopMax": 13.4,
+        "rssMb": 470.1,
+        "heapMb": 289.2
+      }
+    }
+  ],
+  "notes": [
+    "ws-fanout: 100/100 sockets open, 1743400 messages delivered for 8717 saves (200 per save)",
+    "replay: 12 runs requested at once, 2 accepted, 10 refused with \"capacity reached\" (maxExecutions); accepted runs took p50 1044 ms, max 1044 ms; wall 1060.3 ms",
+    "replay sustained: 28 five-step runs in 15s with 2 slots = 112 runs/min; p50 931 ms, p90 1464 ms",
+    "server after replays: rss 534 MB",
+    "rate limit on: 349 served, 88201 refused with 429 over 5 s (default: burst 300, 10 req/s per client)",
+    "password guessing: 22 attempts checked, 70107 refused with 429 in 5 s"
+  ]
+}

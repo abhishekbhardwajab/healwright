@@ -88,6 +88,8 @@ export interface RunHistoryStore {
   deleteRuns(workspaceId: string): number;
   getBatch(id: string): RunBatch | undefined;
   saveBatch(b: RunBatch): void;
+  /** Optional: a number that changes whenever run history changes, so the dashboard can cache. */
+  readonly runsVersion?: number;
   /** Newest first. */
   listBatches(workspaceId: string, limit?: number): RunBatch[];
 }
@@ -174,6 +176,8 @@ export class JsonFileStore implements Store {
   private db: Db = emptyDb();
   private file: string;
   private timer?: NodeJS.Timeout;
+  private runCount?: number;
+  private lastWriteMs = 0;
   private keys?: KeyProvider;
   private scope: string;
   /** True when the file on disk is (or, after the first write, will be) encrypted. */
@@ -198,20 +202,30 @@ export class JsonFileStore implements Store {
   }
 
   private serialize(): string {
-    const json = JSON.stringify(this.db, null, 2);
+    // Pretty-printed only when people may read the file; ciphertext gains nothing from it.
+    const json = this.keys ? JSON.stringify(this.db) : JSON.stringify(this.db, null, 2);
     return this.keys ? JSON.stringify(seal(json, this.keys, this.scope)) : json;
   }
 
   private writeNow() {
+    const t0 = performance.now();
     const tmp = this.file + '.tmp';
     writeFileSync(tmp, this.serialize(), { mode: 0o600 });
     try { chmodSync(tmp, 0o600); } catch { /* not supported on this filesystem */ }
     renameAtomic(tmp, this.file);
+    this.lastWriteMs = performance.now() - t0;
   }
 
+  /**
+   * Schedules a write. A throttle, not a debounce: a pending write is kept, so
+   * changes made under constant load (autosave, CI uploads) still reach disk
+   * within ~50 ms instead of waiting for a quiet moment that may never come.
+   */
   private flush() {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.writeNow(), 50);
+    if (this.timer) return;
+    // Each write rewrites the whole file and blocks the event loop while it does. Waiting 4x as
+    // long as the last write took keeps writing under ~20% of the server's time as the file grows.
+    this.timer = setTimeout(() => { this.timer = undefined; this.writeNow(); }, Math.max(50, Math.min(5000, 4 * this.lastWriteMs)));
   }
 
   /** Write pending changes immediately (on shutdown). */
@@ -316,11 +330,20 @@ export class JsonFileStore implements Store {
   }
 
   // --- run history ------------------------------------------------------------------
+  /** Bumped on every change to run history (lets readers cache what they computed from it). */
+  runsVersion = 0;
+
   saveRun(r: RunRecord) {
+    this.runsVersion++;
+    const isNew = !this.db.runs[r.id];
     this.db.runs[r.id] = r;
-    const ids = Object.keys(this.db.runs);
-    if (ids.length > MAX_RUN_RECORDS) {
-      const oldest = Object.values(this.db.runs).sort((a, b) => a.startedAt - b.startedAt).slice(0, ids.length - MAX_RUN_RECORDS);
+    if (isNew) this.runCount = (this.runCount ?? Object.keys(this.db.runs).length - 1) + 1;
+    if (this.runCount! > MAX_RUN_RECORDS) {
+      // Trim to 95% in one go, so the sort happens once per few thousand saves instead of on every save.
+      const ids = Object.keys(this.db.runs);
+      const keep = Math.floor(MAX_RUN_RECORDS * 0.95);
+      const oldest = Object.values(this.db.runs).sort((a, b) => a.startedAt - b.startedAt).slice(0, Math.max(0, ids.length - keep));
+      this.runCount = ids.length - oldest.length;
       for (const o of oldest) delete this.db.runs[o.id];
     }
     this.flush();
@@ -337,24 +360,26 @@ export class JsonFileStore implements Store {
     const h = this.db.runs[runId]?.heals.find((x) => x.id === healId);
     if (!h) return false;
     h.status = status; h.decidedBy = by; h.decidedAt = at; delete h.auto;
+    this.runsVersion++;
     this.flush();
     return true;
   }
   moveRuns(testId: string, fromWorkspace: string, toWorkspace: string) {
     let n = 0;
     for (const r of Object.values(this.db.runs)) if (r.testId === testId && r.workspaceId === fromWorkspace) { r.workspaceId = toWorkspace; n++; }
-    if (n) this.flush();
+    if (n) { this.runsVersion++; this.flush(); }
     return n;
   }
   deleteRuns(workspaceId: string) {
     let n = 0;
     for (const [k, r] of Object.entries(this.db.runs)) if (r.workspaceId === workspaceId) { delete this.db.runs[k]; n++; }
     for (const [k, b] of Object.entries(this.db.batches)) if (b.workspaceId === workspaceId) delete this.db.batches[k];
+    this.runsVersion++; this.runCount = undefined;
     this.flush();
     return n;
   }
   getBatch(id: string) { return this.db.batches[id]; }
-  saveBatch(b: RunBatch) { this.db.batches[b.id] = b; this.flush(); }
+  saveBatch(b: RunBatch) { this.db.batches[b.id] = b; this.runsVersion++; this.flush(); }
   listBatches(workspaceId: string, limit = 50) {
     return Object.values(this.db.batches).filter((b) => b.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
   }

@@ -14,6 +14,7 @@
     "demo:dashboard": "tsx scripts/demo-dashboard.ts",
     "build:extension": "tsx scripts/build-extension.ts",
     "demo:screenshots": "tsx scripts/demo-screenshots.ts",
+    "load-test": "tsx scripts/load-test.ts",
     "demo:pages": "tsx scripts/page-screenshots.ts"
   },
   "author": "",

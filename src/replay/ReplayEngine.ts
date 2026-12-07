@@ -10,6 +10,7 @@ import {
 } from '../model/actions.js';
 import { buildLocator, frameRoot, selectorLabel } from '../selectors/locator.js';
 import { assertNavigable } from '../net/navigation.js';
+import { assertRequestAllowed, browserNetworkFromEnv, guardContext, type BrowserNetworkPolicy } from '../net/browserGuard.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { clip, evaluate, extractValue, type ApiResponseView } from '../api/checks.js';
 import type { ApiAction, ApiResult } from '../model/actions.js';
@@ -52,6 +53,8 @@ export interface ReplayDeps {
    * Unset = no restriction (local CLI runs of the user's own tests).
    */
   fileRoots?: string[];
+  /** What the replay browser may reach (see src/net/browserGuard.ts). Default: BROWSER_NETWORK. */
+  network?: BrowserNetworkPolicy;
   /** Baseline store for visual snapshot steps. Without it, snapshot steps fail with an explanation. */
   snapshots?: SnapshotDeps;
 }
@@ -104,6 +107,8 @@ export class ReplayEngine extends EventEmitter {
   }
 
   private get o() { return { ...DEFAULTS, ...this.options }; }
+  private _network?: BrowserNetworkPolicy;
+  private get network(): BrowserNetworkPolicy { return (this._network ??= this.deps.network ?? browserNetworkFromEnv()); }
   private get aiHealing() { return this.deps.ai ? (this.options.aiHealing ?? 'suggest') : 'off'; }
   private healer?: AiHealer;
   private a11y?: A11yCollector;
@@ -149,6 +154,7 @@ export class ReplayEngine extends EventEmitter {
         if (headed) this.log('info', 'Replaying in a live browser window');
         this.context = await browser.newContext({ viewport: this.test.viewport, acceptDownloads: true });
         this.context.setDefaultTimeout(this.o.stepTimeoutMs);
+        await guardContext(this.context, this.network);
         // The recorder script is loaded only for its selector engine (used by AI healing);
         // without the recording binding it captures nothing.
         if (this.aiHealing !== 'off') await this.context.addInitScript({ content: INJECTED });
@@ -158,7 +164,7 @@ export class ReplayEngine extends EventEmitter {
         const first = actions[indices[0]];
         if (first && first.type !== 'navigate' && first.type !== 'api' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
           this.log('info', `Opening ${first.metadata.url} to start from step ${indices[0] + 1}`);
-          assertNavigable(first.metadata.url);
+          assertNavigable(first.metadata.url, { network: this.network });
           await page.goto(first.metadata.url, { waitUntil: 'domcontentloaded' });
         }
       }
@@ -419,6 +425,7 @@ export class ReplayEngine extends EventEmitter {
     const result: ApiResult = { method: r.method, url: mask(url), checks: [] };
     step.api = result;
     assertNavigable(url);
+    await assertRequestAllowed(url, this.network);
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(r.headers ?? {})) if (k.trim()) headers[k.trim()] = this.valueWithSecrets(v);
     const body = r.body !== undefined && r.body !== '' && !['GET', 'HEAD'].includes(r.method) ? this.valueWithSecrets(r.body) : undefined;
@@ -431,7 +438,9 @@ export class ReplayEngine extends EventEmitter {
       if (type === 'json' && body !== undefined && !has('content-type')) headers['content-type'] = 'application/json';
       const started = Date.now();
       const res = await ctx.fetch(url, {
-        method: r.method, headers, timeout, failOnStatusCode: false, maxRedirects: 5,
+        method: r.method, headers, timeout, failOnStatusCode: false,
+        // In "public" mode a redirect could lead to the server's own network, past the check above.
+        maxRedirects: this.network.mode === 'public' ? 0 : 5,
         ...(body === undefined ? {} : type === 'form' ? { form: Object.fromEntries(new URLSearchParams(body)) } : { data: body }),
       });
       const text = r.method === 'HEAD' ? '' : await res.text();
@@ -492,7 +501,7 @@ export class ReplayEngine extends EventEmitter {
     const download = a.signals?.download ? page.waitForEvent('download', { timeout }) : null;
 
     switch (a.type) {
-      case 'navigate': { const url = this.value(a.url); assertNavigable(url); await page.goto(url, { timeout, waitUntil: 'domcontentloaded' }); break; }
+      case 'navigate': { const url = this.value(a.url); assertNavigable(url, { network: this.network }); await page.goto(url, { timeout, waitUntil: 'domcontentloaded' }); break; }
       case 'goBack': await page.goBack({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'goForward': await page.goForward({ timeout, waitUntil: 'domcontentloaded' }); break;
       case 'reload': await page.reload({ timeout, waitUntil: 'domcontentloaded' }); break;

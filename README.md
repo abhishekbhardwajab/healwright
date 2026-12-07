@@ -197,6 +197,8 @@ See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full tes
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
+| [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | Load test: how to run it, measured throughput and latency, bottlenecks |
+| [docs/SECURITY.md](docs/SECURITY.md) | Security reviews: findings, fixes, residual risks, hardening checklist |
 | [docs/schema.sql](docs/schema.sql) | PostgreSQL schema (target design) |
 
 ## How to run (step by step)
@@ -344,6 +346,8 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `AUTH_PROXY_SECRET`, `AUTH_PROXY_EMAIL_HEADER`, `AUTH_PROXY_NAME_HEADER`, `AUTH_ADMINS` | | `AUTH_MODE=proxy` settings (docs/TEAM.md) |
 | `SSO_GOOGLE_*`, `SSO_MICROSOFT_*`, `SSO_OIDC_*`, `SSO_ALLOWED_DOMAINS`, `PUBLIC_URL` | | Single sign-on providers and who may sign in (`AUTH_MODE=sso`, or `local` for passwords plus SSO). See [docs/SSO.md](docs/SSO.md). |
 | `ALLOWED_HOSTS` | loopback | Comma-separated extra hostnames accepted in the `Host` header (anti DNS-rebinding). Add your public hostname when exposing the studio. |
+| `BROWSER_NETWORK` | `default` | What the recording/replay browser may reach. `default`: any http(s) site except cloud metadata endpoints. `public`: also refuses private, loopback and link-local addresses for every request a page makes. Use `public` for shared studios. |
+| `BROWSER_ALLOWED_HOSTS` | unset | With `BROWSER_NETWORK=public`: internal hosts (`host` or `host:port`, comma-separated) you still test, e.g. a staging site |
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
 | `ANTHROPIC_API_KEY` | unset | Enables AI self-healing, prompt editing and AI-written test plans with Claude |
@@ -382,7 +386,8 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **Loopback by default.** It binds `127.0.0.1`, so nothing on your network can reach it. Expose it deliberately with `HOST=0.0.0.0`, which then requires sign-in or a `STUDIO_TOKEN`.
 - **Accounts and roles when shared.** With `AUTH_MODE=local`, `sso` or `proxy`, every API call, WebSocket message and screenshot is checked against the caller's workspace role; outsiders cannot even learn that a test exists. Passwords are scrypt-hashed, session cookies are `HttpOnly` and `SameSite=Strict`, and sign-ins are rate limited and audited (docs/TEAM.md).
 - **Same-origin only.** The API and WebSocket reject requests from other websites (Origin/Host checks), so a page you happen to be visiting can't drive your studio or watch your recordings. The one exception is the healwright Chrome extension, allowed by its exact id (`EXTENSION_ORIGINS`), which still needs the same token or account as any other client.
-- **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked.
+- **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked, and cloud metadata endpoints (169.254.169.254 and friends) are never opened. For a shared studio, `BROWSER_NETWORK=public` also keeps the browser off the server's own network.
+- **Safe code export.** Every value from a test (names, selectors, numbers, page variables, regexes) is escaped or validated before it is written into an exported `.spec.ts`, so an imported or teammate-edited test cannot smuggle code into a file someone later runs.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
 - **Encrypted at rest.** `data/db.json` is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. An existing plain-text `db.json` is encrypted on the next start.
 - **Rate limited.** Each client gets a budget of API calls (300 burst, 10/s), a tighter one for starting recordings, runs and AI calls (20 burst, one every 2 s), and at most 20 WebSocket connections. JSON bodies are capped at 2 MB (15 MB for file uploads) and WebSocket messages at 256 KB. Normal use never hits these.
@@ -425,6 +430,8 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
                   # 19 Windows desktop tests (UIA locators, replay, fallback and AI healing, recorder conversion,
                   # WebdriverIO export, CLI, studio allow list) against a fake Windows driver,
+                  # 26 security-sweep tests (code-export injection, setup takeover, browser network guard,
+                  # viewport limits, IPv6 SSRF forms),
                   # 7 API step tests (paths and checks, cookie session, saved values, secret masking,
                   # generated code run by Playwright Test, CLI report, UI),
                   # 10 visual snapshot tests (pixel diff, baseline store, masks, AI noise check, approval API,
@@ -433,6 +440,7 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # flakiness and alerts; Firefox/WebKit parts skip when those engines are not installed),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
+npm run load-test # starts a throwaway studio and load-tests it (docs/LOAD_TEST.md)
 npm run typecheck
 ```
 

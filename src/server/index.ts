@@ -42,6 +42,14 @@ import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
 import { BUILTIN_PROVIDERS } from '../integrations/providers/index.js';
 import type { IntegrationProvider } from '../integrations/types.js';
+import { browserNetworkFromEnv, type BrowserNetworkPolicy } from '../net/browserGuard.js';
+
+/** Browser viewports are clamped: a huge one costs the server gigabytes of memory per page. */
+export function clampViewport(v: unknown, fallback = { width: 1280, height: 800 }): { width: number; height: number } {
+  const o = (v && typeof v === 'object' ? v : {}) as { width?: unknown; height?: unknown };
+  const dim = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(Math.max(Math.round(x), 200), 4000) : d);
+  return { width: dim(o.width, fallback.width), height: dim(o.height, fallback.height) };
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '../..');
@@ -108,6 +116,11 @@ export interface ServerConfig {
   ai?: AiModel | null;
   /** Dashboard: minutes saved per accepted heal. Default HEAL_MINUTES_SAVED, else 15. */
   minutesPerHeal?: number;
+  /**
+   * What the recording and replay browsers may reach. Default: BROWSER_NETWORK env ("default":
+   * anything but cloud metadata; "public": no private or loopback addresses). See src/net/browserGuard.ts.
+   */
+  browserNetwork?: BrowserNetworkPolicy;
   /** Alerts to Slack, Teams, Jira and webhooks. false turns the feature off. See docs/INTEGRATIONS.md. */
   integrations?: IntegrationsConfig | false;
   /** QA test planner. false turns it off. */
@@ -176,6 +189,7 @@ export async function startServer(cfg: ServerConfig) {
     providers: [...BUILTIN_PROVIDERS.filter((b) => !ic.providers?.some((p) => p.kind === b.kind)), ...(ic.providers ?? [])],
   }) : undefined;
   const edits = new Map<string, EditProposal>();
+  const network = cfg.browserNetwork ?? browserNetworkFromEnv();
 
   const app = express();
   app.disable('x-powered-by');
@@ -356,7 +370,7 @@ export async function startServer(cfg: ServerConfig) {
     // Check access before a browser is started.
     const existing = testId ? test(req, testId, 'editor') : undefined;
     const wsId = existing?.projectId ?? (workspaceId ? (access.require(p, workspaceId, 'editor'), workspaceId) : access.defaultWorkspaceFor(p));
-    const s = new RecorderSession({ artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), viewport, live: !!live });
+    const s = new RecorderSession({ artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), viewport: viewport === undefined ? undefined : clampViewport(viewport), live: !!live, network });
     sessions.set(s.id, s);
     sessionMeta.set(s.id, { workspaceId: wsId, userId: p.user.id });
     if (existing) { s.testId = existing.id; s.actions = JSON.parse(JSON.stringify(existing.actions)); const v = vaults.get(existing.id); if (v) s.vault.mergeFrom(v); }
@@ -444,7 +458,7 @@ export async function startServer(cfg: ServerConfig) {
     const now = Date.now();
     const t = store.saveTest({
       id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
-      viewport: body.viewport ?? { width: 1280, height: 800 }, variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
+      viewport: clampViewport(body.viewport), variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
       ...(body.platform ? { platform: body.platform } : {}), ...(body.app ? { app: body.app } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
@@ -457,6 +471,7 @@ export async function startServer(cfg: ServerConfig) {
     const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
     // Optional optimistic locking: a client that sends the version it edited gets 409 instead of overwriting a teammate's change.
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
+    if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
     const saved = store.saveTest({ ...t, ...body, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id });
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
@@ -584,7 +599,7 @@ export async function startServer(cfg: ServerConfig) {
     if (live) vault.mergeFrom(live.vault);
     const engine = createEngine(t, options, {
       artifactsDir, vault, livePages: t.platform === 'windows' ? undefined : live?.pages, ai, fileRoots: [uploadsDir],
-      snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id },
+      snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
       // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
       desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
     });
@@ -851,6 +866,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     console.error('AUTH_MODE=proxy on a network address needs AUTH_PROXY_SECRET, so identity headers cannot be forged by clients that bypass the proxy.');
     process.exit(1);
   }
+  let browserNetwork: BrowserNetworkPolicy;
+  try { browserNetwork = browserNetworkFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
+  if (!isLoopback && authMode !== 'none' && browserNetwork.mode !== 'public') {
+    console.warn('Shared studio: anyone who can edit a test can point the server\'s browser at your internal network. Set BROWSER_NETWORK=public (and BROWSER_ALLOWED_HOSTS for internal sites you test) to prevent it.');
+  }
   const allowedHosts = process.env.ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean);
   const encryptAtRest = process.env.ENCRYPT_AT_REST !== 'false';
   const rateLimit = process.env.RATE_LIMIT === 'off' ? false as const : undefined;
@@ -866,7 +886,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     confluence: process.env.CONFLUENCE_IMPORT !== 'off',
   };
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, planner }).then((s) => {
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
