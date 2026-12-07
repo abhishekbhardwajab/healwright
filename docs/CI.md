@@ -34,6 +34,10 @@ npx healwright run healwright-tests --base-url http://localhost:3000
 | `--tenant <id>` | The tenant (data scope) the tests belong to. Default `default`. |
 | `--workers <n>` | Tests in parallel, each in its own browser context. |
 | `--retries <n>` | Re-run a failed test. Passing on a re-run is reported as **flaky**. `--fail-on-flaky` makes that fail the build. |
+| `--retry-on <which>` | `transient` (default): only re-run environment problems, timeouts and elements that never appeared; product bugs and failed checks fail at once. `any`: re-run every failure. See [RETRIES.md](RETRIES.md). |
+| `--retry-delay <sec>` | Wait before a re-run, doubling each time (max 60). |
+| `--step-retries <n>` | Tries of a failing step inside one run before it fails (default 1). |
+| `--quarantine <mode>` | `run` (default): quarantined tests run but never fail the build. `skip` or `off`. Mark tests with `healwright quarantine add <files>` or in the studio. |
 | `--test-timeout`, `--step-timeout` | Seconds per test attempt (300) and per step (10). |
 | `--var name=value` | Non-secret test variables (`${name}` in step values). Secrets used by API steps (`${secret.NAME}`) come from environment variables, like recorded passwords. |
 | `--data-rows <file>` | Run every selected test once per row of a `.csv` or `.json` file; columns become variables. See [TEST_DATA.md](TEST_DATA.md). |
@@ -53,7 +57,7 @@ test needs is not set.
 
 | Code | Meaning |
 |---|---|
-| 0 | Every test passed (flaky tests count as passed unless `--fail-on-flaky`). |
+| 0 | Every test passed (flaky tests count as passed unless `--fail-on-flaky`; quarantined tests never fail the build). |
 | 1 | At least one test failed. |
 | 2 | Nothing ran: bad options, no tests found, unreadable test files, unreachable studio. `--allow-no-tests` turns "no tests" into 0. |
 

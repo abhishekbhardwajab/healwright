@@ -381,7 +381,7 @@ export function CommentsPanel({ testId, actions, comments, me, role, focusStep, 
 // ---------------------------------------------------------------------------------
 const VERBS: Record<string, string> = {
   'test.created': 'created test', 'test.updated': 'edited test', 'test.renamed': 'renamed test', 'test.deleted': 'deleted test',
-  'test.cloned': 'cloned a test as', 'test.shared': 'shared a copy of', 'test.moved_in': 'moved in test', 'test.moved_out': 'moved out test',
+  'test.cloned': 'cloned a test as', 'test.shared': 'shared a copy of', 'test.moved_in': 'moved in test', 'test.moved_out': 'moved out test', 'test.quarantined': 'quarantined test', 'test.released': 'took out of quarantine',
   'run.started': 'started a run of', 'run.finished': 'run finished for', 'recording.started': 'started recording',
   'heal.accepted': 'accepted an AI fix in', 'heal.rejected': 'rejected an AI fix in', 'heal.auto_applied': 'auto-applied AI fixes in',
   'ai.edit_accepted': 'applied an AI edit to', 'comment.added': 'commented on', 'comment.resolved': 'resolved a comment',

@@ -93,6 +93,7 @@ export function mergeReports(reports: RunReport[]): RunReport {
     totals: {
       total: tests.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
       healedSteps: tests.reduce((n, t) => n + t.healedSteps, 0),
+      ...(tests.some((t) => t.quarantined) ? { quarantined: tests.filter((t) => t.quarantined).length } : {}),
     },
     tests,
   };

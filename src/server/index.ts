@@ -23,7 +23,9 @@ import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
 import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
 import type { IncomingMessage } from 'node:http';
-import { newId, type Action, type ExecutionOptions, type TestCase } from '../model/actions.js';
+import { newId, describeAction, type Action, type Execution, type ExecutionOptions, type TestCase } from '../model/actions.js';
+import { decideRetry, retryDelayFor, isRetryOn, MAX_RETRIES, MAX_RETRY_DELAY_MS, type RetryPolicy } from '../triage/retry.js';
+import { sanitizeQuarantine } from '../model/quarantine.js';
 import { browserInfo, browserInstalled, browserLabel, closeBrowser, isBrowserName, liveBrowserAvailable } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { AiUnavailableError } from '../ai/types.js';
@@ -193,6 +195,9 @@ export async function startServer(cfg: ServerConfig) {
   /** Which workspace each recording session belongs to, and who started it. */
   const sessionMeta = new Map<string, { workspaceId: string; userId: string; target: Pick<TestCase, 'platform' | 'app' | 'device'> }>();
   const runs = new Map<string, Engine>();
+  /** Runs someone pressed Stop on: no whole-test retry follows them. */
+  const stopRequested = new Set<string>();
+  let closing = false;
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
   const windowsApps = cfg.windows?.allowedApps ?? allowedAppsFromEnv();
@@ -517,7 +522,8 @@ export async function startServer(cfg: ServerConfig) {
   app.put('/api/tests/:id', wrap((req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
-    const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
+    // Quarantine has its own endpoints (stamped and logged), so an editor saving a stale copy never flips it.
+    const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, quarantine: _q, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
     // Optional optimistic locking: a client that sends the version it edited gets 409 instead of overwriting a teammate's change.
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
     if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
@@ -527,6 +533,28 @@ export async function startServer(cfg: ServerConfig) {
     const saved = store.saveTest(definedOnly({ ...t, ...body, ...where, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id }) as TestCase);
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
+    return saved;
+  }));
+  // Quarantine: a known-flaky test keeps running and reporting, but its failures stop failing CI builds and sending alerts.
+  app.post('/api/tests/:id/quarantine', wrap((req) => {
+    const p = who(req);
+    const t = test(req, req.params.id, 'editor');
+    const reason = (req.body as { reason?: unknown }).reason;
+    if (reason !== undefined && typeof reason !== 'string') throw new Error('reason must be text');
+    const quarantine = sanitizeQuarantine({ reason, by: p.user.id, at: Date.now() })!;
+    const saved = store.saveTest({ ...t, quarantine, updatedBy: p.user.id });
+    access.log(p, { workspaceId: t.projectId, action: 'test.quarantined', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, ...(quarantine.reason ? { reason: quarantine.reason } : {}) } });
+    pushTest(saved);
+    return saved;
+  }));
+  app.delete('/api/tests/:id/quarantine', wrap((req) => {
+    const p = who(req);
+    const t = test(req, req.params.id, 'editor');
+    if (!t.quarantine) return t;
+    const { quarantine: _q, ...rest } = t;
+    const saved = store.saveTest({ ...rest, updatedBy: p.user.id });
+    access.log(p, { workspaceId: t.projectId, action: 'test.released', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
+    pushTest(saved);
     return saved;
   }));
   // Test doctor: static checks with one-click fixes.
@@ -680,28 +708,69 @@ export async function startServer(cfg: ServerConfig) {
     // Environment secrets win over ones remembered from recording: they are what that environment needs.
     if (env) for (const [k, v] of Object.entries(env.secrets)) vault.set(k, v);
     const { test: runTest, variables } = applyEnvironment(withFlows(t), env, options.variables);
-    const engine = createEngine(runTest, { ...options, variables }, {
-      artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai, fileRoots: [uploadsDir],
-      sessions: flowSessions, snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
-      // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
-      desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
-    });
+    // Whole-test retries: a failed attempt is re-run (fresh data, same settings) when the retry policy says a re-run can help.
+    const policy = retryPolicyFrom(options, !!live);
+    const runEngine = (attempt: number, prev?: Execution) => {
+      // A fixed seed reproduces the first attempt; later attempts derive their own, so a retry does not clash with data the failed attempt created.
+      const seed = attempt > 1 && options.seed ? `${options.seed}/retry${attempt}` : options.seed;
+      const engine = createEngine(runTest, { ...options, ...(seed !== undefined ? { seed } : {}), variables }, {
+        artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai, fileRoots: [uploadsDir],
+        sessions: flowSessions, snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
+        // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
+        desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
+      });
+      if (env) {
+        engine.execution.environment = { id: env.id, name: env.name, ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}) };
+        engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Environment: ${env.name}${env.baseUrl ? ` (${env.baseUrl})` : ''}` });
+      }
+      engine.execution.workspaceId = t.projectId;
+      engine.execution.startedBy = p.user.id;
+      if (policy.retries > 0) engine.execution.attempt = attempt;
+      if (prev) {
+        engine.execution.retryOf = prev.id;
+        engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Attempt ${attempt} of ${1 + policy.retries}: ${prev.retry?.reason ?? 'retrying'}` });
+      }
+      if (t.quarantine) engine.execution.quarantined = true;
+      return engine;
+    };
     if (t.platform === 'windows' && !windowsApps.length) throw new Error('Windows desktop runs are off on this server. Set WINDOWS_APPS to the apps it may launch (see docs/WINDOWS.md).');
-    if (env) {
-      engine.execution.environment = { id: env.id, name: env.name, ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}) };
-      engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Environment: ${env.name}${env.baseUrl ? ` (${env.baseUrl})` : ''}` });
-    }
-    engine.execution.workspaceId = t.projectId;
-    engine.execution.startedBy = p.user.id;
-    runs.set(engine.execution.id, engine);
-    engine.on('update', (e) => broadcastTo(t.projectId, { t: 'execution', execution: e }));
-    access.log(p, { workspaceId: t.projectId, action: 'run.started', targetType: 'execution', targetId: engine.execution.id, testId: t.id, details: { name: t.name } });
+    const first = runEngine(1);
+    const chain: string[] = [];
+    const earlier: Execution[] = [];
     const prevMode = live?.mode;
     if (live) await live.setMode('off'); // never record our own replay
-    const timeout = setTimeout(() => engine.stop(), cfg.executionTimeoutMs ?? 5 * 60_000);
-    void engine.run().then((e) => {
-      clearTimeout(timeout);
-      runs.delete(e.id);
+    const start = (engine: Engine, attempt: number) => {
+      chain.push(engine.execution.id);
+      runs.set(engine.execution.id, engine);
+      engine.on('update', (e) => broadcastTo(t.projectId, { t: 'execution', execution: e }));
+      if (attempt === 1) access.log(p, { workspaceId: t.projectId, action: 'run.started', targetType: 'execution', targetId: engine.execution.id, testId: t.id, details: { name: t.name } });
+      let timedOut = false;
+      const timeout = setTimeout(() => { timedOut = true; engine.stop(); }, cfg.executionTimeoutMs ?? 5 * 60_000);
+      void engine.run().then(async (e) => {
+        clearTimeout(timeout);
+        runs.delete(e.id);
+        // Retry? Never after someone pressed Stop, and never once the server is shutting down.
+        const userStopped = chain.some((id) => stopRequested.has(id)) || (e.status === 'stopped' && !timedOut);
+        if (e.status !== 'passed' && !userStopped && !closing) {
+          const d = decideRetry(e, attempt, policy, t.actions.map((a) => a.name || describeAction(a)));
+          if (policy.retries > 0) {
+            e.retry = { retried: d.retry, reason: d.reason };
+            e.logs.push({ ts: Date.now(), level: d.retry ? 'warn' : 'info', message: d.reason });
+          }
+          if (d.retry) {
+            store.saveExecution(e);
+            broadcastTo(t.projectId, { t: 'execution', execution: e });
+            earlier.push(e);
+            const wait = retryDelayFor(policy, attempt + 1);
+            if (wait) await new Promise((r) => setTimeout(r, wait));
+            if (!chain.some((id) => stopRequested.has(id)) && !closing && store.getTest(t.id)) { start(runEngine(attempt + 1, e), attempt + 1); return; }
+          }
+        }
+        finish(e);
+      });
+    };
+    const finish = (e: Execution) => {
+      for (const id of chain) stopRequested.delete(id);
       let cur = store.getTest(t.id);
       const autoApplied = new Set<string>();
       if (ai && options.aiHealing === 'auto' && e.healProposals?.length && cur) {
@@ -725,13 +794,14 @@ export async function startServer(cfg: ServerConfig) {
       store.saveExecution(e);
       // A test moved to another workspace mid-run reports there.
       const wsNow = cur?.projectId ?? t.projectId;
-      const record = runFromExecution(e, { ...t, ...(cur ? { name: cur.name } : {}), projectId: wsNow }, { autoApplied });
+      const record = runFromExecution(e, { ...t, ...(cur ? { name: cur.name } : {}), projectId: wsNow }, { autoApplied, earlier });
       if (record) { store.saveRun(record); broadcastTo(wsNow, { t: 'runsChanged', workspaceId: wsNow }); alerts?.onRuns(wsNow, [record]); }
       broadcastTo(wsNow, { t: 'execution', execution: e });
-      access.log(p, { workspaceId: wsNow, action: 'run.finished', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, status: e.status } });
+      access.log(p, { workspaceId: wsNow, action: 'run.finished', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, status: record?.outcome ?? e.status, ...(earlier.length ? { attempts: earlier.length + 1 } : {}) } });
       if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode);
-    });
-    return { executionId: engine.execution.id };
+    };
+    start(first, 1);
+    return { executionId: first.execution.id };
   }));
   // --- visual snapshots: baselines --------------------------------------------------
   const BROWSERS = ['chromium', 'firefox', 'webkit'];
@@ -881,6 +951,9 @@ export async function startServer(cfg: ServerConfig) {
 
   app.post('/api/executions/:id/stop', wrap((req) => {
     const e = execution(req, req.params.id, 'editor');
+    // Also cancels any whole-test retry still to come for this run.
+    stopRequested.add(e.id);
+    setTimeout(() => stopRequested.delete(e.id), 10 * 60_000).unref?.();
     runs.get(e.id)?.stop();
   }));
   app.get('/api/executions/:id', wrap((req) => execution(req, req.params.id, 'viewer')));
@@ -917,6 +990,7 @@ export async function startServer(cfg: ServerConfig) {
     authMode: auth.mode,
     alerts,
     async close() {
+      closing = true;
       for (const s of sessions.values()) await s.stop();
       // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);
@@ -999,4 +1073,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const shutdown = async () => { await closeBrowser(); process.exit(0); };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+}
+
+/** Whole-test retry settings for a studio run, checked and clamped. Replays inside a recording session never retry (its page state moved on). */
+export function retryPolicyFrom(o: ExecutionOptions, live: boolean): RetryPolicy {
+  const n = (v: unknown, name: string, max: number) => {
+    if (v === undefined || v === null) return 0;
+    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new Error(`${name} must be a whole number from 0`);
+    return Math.min(max, v);
+  };
+  const retries = n(o.testRetries, 'testRetries', MAX_RETRIES);
+  if (o.retryOn !== undefined && !isRetryOn(o.retryOn)) throw new Error('retryOn must be transient or any');
+  return { retries: live ? 0 : retries, retryOn: o.retryOn ?? 'transient', delayMs: n(o.retryDelayMs, 'retryDelayMs', MAX_RETRY_DELAY_MS) };
 }

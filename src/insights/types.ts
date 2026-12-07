@@ -76,7 +76,7 @@ export interface RunRecord {
   startedAt: number;
   finishedAt: number;
   durationMs: number;
-  /** Attempts it took (CI retries). 1 for studio runs. */
+  /** Attempts it took (whole-test retries, CI or studio). */
   attempts: number;
   /** Who started it (studio) or uploaded it (CI). */
   actorId?: string;
@@ -95,6 +95,8 @@ export interface RunRecord {
   a11y?: RunA11yRecord;
   /** Emulated device (mobile web) or native platform + device the run used. */
   device?: string;
+  /** The test was quarantined: its failure is kept in history but does not alert. */
+  quarantined?: boolean;
 }
 
 /** Compact accessibility result kept in history (no HTML snippets). */

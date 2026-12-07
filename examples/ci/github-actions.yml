@@ -46,6 +46,9 @@ jobs:
           base-url: http://localhost:3000
           workers: 2
           retries: 1          # a test that passes on the re-run is reported as flaky
+          # retry-on: transient # default: only re-run failures a re-run can fix; "any" re-runs every failure
+          # retry-delay: 5      # seconds before a re-run (doubles each time)
+          # quarantine: run     # quarantined tests run but never fail the job; "skip" leaves them out
           # ai-healing: suggest  # needs ANTHROPIC_API_KEY below; fixes are listed in the report
         env:
           TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}

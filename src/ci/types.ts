@@ -1,5 +1,5 @@
 import type { Triage, TriageCluster } from '../triage/types.js';
-import type { BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
+import type { BrowserName, Execution, HealProposal, TestCase, TestQuarantine } from '../model/actions.js';
 import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
 import type { A11ySuiteSummary } from '../a11y/report.js';
 import type { A11yStandard } from '../a11y/standards.js';
@@ -59,6 +59,10 @@ export interface TestRunResult {
   triage?: Triage;
   /** Emulated device (mobile web) or native platform + device of the deciding attempt. */
   device?: string;
+  /** Retries were on but this failure was not re-run, and why (e.g. "Not retried: looks like a product bug…"). */
+  retryNote?: string;
+  /** The test is quarantined: its failure is reported but does not fail the build. */
+  quarantined?: TestQuarantine;
 }
 
 export interface RunReport {
@@ -75,6 +79,14 @@ export interface RunReport {
     environment?: string;
     workers: number;
     retries: number;
+    /** Which failures were re-run: transient (default) or any. Absent in older reports = any. */
+    retryOn?: 'any' | 'transient';
+    /** Wait before a re-run (ms, doubling). */
+    retryDelayMs?: number;
+    /** Re-attempts of a failing step inside one run, when set (--step-retries). */
+    stepRetries?: number;
+    /** How quarantined tests were handled: run, skip or off. */
+    quarantine?: 'run' | 'skip' | 'off';
     aiHealing: 'off' | 'suggest' | 'auto';
     failOnFlaky: boolean;
     accessibility?: { mode: A11yMode; standard: A11yStandard; failOn?: A11yImpact; ignoreRules?: string[] };
@@ -83,7 +95,7 @@ export interface RunReport {
     /** Engines every test ran in (absent in older reports = ["chromium"]). */
     browsers?: BrowserName[];
   };
-  totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
+  totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number; quarantined?: number };
   /** Suite-wide accessibility roll-up (rules across all tests), when --a11y was on. */
   accessibility?: A11ySuiteSummary;
   tests: TestRunResult[];

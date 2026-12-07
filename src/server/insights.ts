@@ -62,6 +62,15 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
     return req.params.id;
   };
 
+  /** Current quarantine state (not cached: it changes without a new run). Flaky tests are marked, and every quarantined test is listed. */
+  const withQuarantine = (workspaceId: string, value: ReturnType<typeof computeInsights>) => {
+    const q = new Map(store.listTests(workspaceId).filter((t) => t.quarantine).map((t) => [t.id, t]));
+    return {
+      ...value,
+      flaky: value.flaky.map((f) => { const t = q.get(f.testId.split('#')[0]); return t ? { ...f, quarantined: t.quarantine } : f; }),
+      quarantined: [...q.values()].map((t) => ({ testId: t.id, testName: t.name, ...t.quarantine! })).sort((a, b) => b.at - a.at),
+    };
+  };
   app.get('/api/workspaces/:id/insights', wrap((req) => {
     workspace(req, 'viewer');
     const days = intParam(req.query.days, 1, 365, 30);
@@ -74,7 +83,7 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
     const key = `${req.params.id}|${days}|${source ?? ''}|${browser ?? ''}|${minutesPerHeal}|${tzOffsetMinutes}`;
     const version = store.runsVersion;
     const hit = insightsCache.get(key);
-    if (hit && version !== undefined && hit.version === version && Date.now() - hit.at < 60_000) return hit.value;
+    if (hit && version !== undefined && hit.version === version && Date.now() - hit.at < 60_000) return withQuarantine(req.params.id, hit.value);
     const now = Date.now();
     // Two windows: the current one and the one before it, for the pass-rate change.
     const runs = store.listRuns({ workspaceId: req.params.id, since: now - 2 * days * 86_400_000, limit: 50_000 });
@@ -83,7 +92,7 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
       if (insightsCache.size >= 200) insightsCache.delete(insightsCache.keys().next().value!);
       insightsCache.set(key, { version, at: now, value });
     }
-    return value;
+    return withQuarantine(req.params.id, value);
   }));
 
   app.get('/api/workspaces/:id/runs', wrap((req) => {
