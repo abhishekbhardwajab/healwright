@@ -7,6 +7,8 @@
  * future other engines) consume it.
  */
 
+import type { StepEvidence, Triage } from '../triage/types.js';
+
 export type SelectorStrategy =
   | 'testid'
   | 'role'
@@ -377,6 +379,8 @@ export interface StepResult {
   children?: StepResult[];
   /** Shared steps skipped because a saved sign-in from an earlier run was reused. */
   reusedSession?: boolean;
+  /** Server errors, failed requests, console and page errors seen while the step ran (masked, capped). */
+  evidence?: StepEvidence[];
   /** API steps: what was sent and what came back (secrets masked, body clipped). */
   api?: ApiResult;
   /** Outcome of a visual snapshot step. */
@@ -500,6 +504,8 @@ export interface Execution {
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
+  /** Why the run failed (category, evidence, next step), set when it fails. */
+  triage?: Triage;
 }
 
 let counter = 0;

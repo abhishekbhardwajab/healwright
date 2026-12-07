@@ -35,6 +35,7 @@ import { mountIntegrationRoutes } from './integrations.js';
 import { mountFlowRoutes } from './flows.js';
 import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
 import { SessionCache } from '../flows/sessions.js';
+import { mountBugRoutes } from './bugs.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
@@ -340,6 +341,7 @@ export async function startServer(cfg: ServerConfig) {
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
   mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
+  mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
     const pc = cfg.planner ?? {};

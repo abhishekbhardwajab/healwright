@@ -18,6 +18,8 @@ import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
 import type { HealProposal, SnapshotAction, UseFlowAction, VisualResult } from '../model/actions.js';
 import { SessionCache, type SavedSession } from '../flows/sessions.js';
+import type { StepEvidence } from '../triage/types.js';
+import { triageExecution } from '../triage/classify.js';
 import type { SnapshotStore } from '../visual/store.js';
 import { changedRegions, comparePng } from '../visual/compare.js';
 
@@ -88,6 +90,8 @@ export class ReplayEngine extends EventEmitter {
   private flowStack: string[] = [];
   /** The first useFlow step starts from a saved sign-in. */
   private reuse?: { actionId: string; key: string; session: SavedSession };
+  /** Evidence seen since the last step finished; handed to the step that finishes next. */
+  private evidence: StepEvidence[] = [];
 
   /** Variables set by API steps during this run (extract rules), usable as ${name} in later steps. */
   private runVars: Record<string, string> = {};
@@ -186,6 +190,9 @@ export class ReplayEngine extends EventEmitter {
       this.log('error', `Execution error: ${(e as Error).message}`);
     } finally {
       ex.finishedAt = Date.now();
+      if (ex.status === 'failed' || ex.status === 'stopped') {
+        try { ex.triage = triageExecution({ execution: ex, stepNames: actions.map((a) => a.name || describeAction(a)) }); } catch { /* triage is best-effort */ }
+      }
       if (!this.deps.livePages) await this.context?.close().catch(() => {});
       this.log('info', `Execution ${ex.status} in ${ex.finishedAt - ex.startedAt}ms`);
     }
@@ -209,7 +216,34 @@ export class ReplayEngine extends EventEmitter {
     this.pages.set(alias, page);
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') this.log('warn', `[${alias} console.${m.type()}] ${m.text()}`); });
     page.on('pageerror', (e) => this.log('error', `[${alias} page error] ${e.message}`));
-    page.on('requestfailed', (r) => this.log('warn', `[${alias} request failed] ${r.method()} ${r.url().split('?')[0]} ${r.failure()?.errorText ?? ''}`));
+    page.on('requestfailed', (r) => {
+      const err = r.failure()?.errorText ?? '';
+      this.log('warn', `[${alias} request failed] ${r.method()} ${r.url().split('?')[0]} ${err}`);
+      // Aborted sub-resources are normal when a page navigates away.
+      if (/ERR_ABORTED/.test(err) && r.resourceType() !== 'document') return;
+      this.note({ kind: 'network', method: r.method(), url: r.url(), resourceType: r.resourceType(), errorText: err, message: `${r.method()} ${shortUrl(r.url())} failed: ${err}` });
+    });
+    page.on('response', (r) => {
+      const status = r.status();
+      const type = r.request().resourceType();
+      if (status < 400 || !['document', 'xhr', 'fetch'].includes(type)) return;
+      this.note({ kind: 'http', status, method: r.request().method(), url: r.url(), resourceType: type, message: `${r.request().method()} ${shortUrl(r.url())} -> ${status} ${r.statusText()}`.trim() });
+    });
+    page.on('console', (m) => {
+      if (m.type() !== 'error' || /^Failed to load resource/.test(m.text())) return; // network failures are recorded from the response
+      this.note({ kind: 'console', message: `console.error: ${m.text().split('\n')[0]}` });
+    });
+    page.on('pageerror', (e) => this.note({ kind: 'pageerror', message: `${e.name}: ${e.message}`.split('\n')[0] }));
+  }
+
+  /** Keeps a masked, bounded record of what the page did, for failure triage. */
+  private note(e: StepEvidence) {
+    if (this.evidence.length >= 30) return;
+    const mask = (s: string) => (this.deps.vault ? this.deps.vault.mask(s) : s);
+    const ev: StepEvidence = { ...e, message: mask(e.message).slice(0, 300) };
+    if (e.url) ev.url = mask(stripQuery(e.url));
+    if (this.evidence.some((x) => x.message === ev.message)) return;
+    this.evidence.push(ev);
   }
 
   private runAny(a: Action, step: StepResult, dir: string, label: string): Promise<boolean> {
@@ -332,6 +366,9 @@ export class ReplayEngine extends EventEmitter {
     }
     if (step.status === 'running') step.status = 'failed';
     step.durationMs = Date.now() - step.startedAt!;
+    // Let responses to the step's last request arrive, so a failing step carries its server errors.
+    if (step.status === 'failed') await new Promise((r) => setTimeout(r, 100));
+    if (this.evidence.length) { step.evidence = this.evidence.slice(0, 10); this.evidence = []; }
     const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
     const shot = this.o.screenshots === 'every-step' || (this.o.screenshots === 'on-failure' && step.status === 'failed');
     if (page && shot && !page.isClosed()) {
@@ -726,6 +763,15 @@ function restoreSessionStorage(saved: Record<string, Record<string, string>>) {
     sessionStorage.setItem('__hw_restored', '1');
   } catch { /* storage blocked */ }
 }
+
+function stripQuery(u: string): string {
+  try { const x = new URL(u); return x.origin + x.pathname; } catch { return u.split(/[?#]/)[0]; }
+}
+
+function shortUrl(u: string): string {
+  try { const x = new URL(u); return x.pathname.length > 80 ? x.pathname.slice(0, 79) + '…' : x.pathname; } catch { return u.split(/[?#]/)[0].slice(0, 80); }
+}
+
 const looksJson = (s: string) => /^\s*[[{]/.test(s);
 const pct = (r: number) => `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`;
 

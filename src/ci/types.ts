@@ -1,3 +1,4 @@
+import type { Triage, TriageCluster } from '../triage/types.js';
 import type { BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
 
 /**
@@ -47,6 +48,8 @@ export interface TestRunResult {
   healProposals: HealProposal[];
   /** Set when --update-tests wrote fixes back to the test file. */
   updatedFile?: string;
+  /** Why a failed or flaky test went wrong: category, evidence, owner and next step. */
+  triage?: Triage;
 }
 
 export interface RunReport {
@@ -68,6 +71,8 @@ export interface RunReport {
   };
   totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
   tests: TestRunResult[];
+  /** Failing and flaky tests grouped by shared root cause, biggest first. */
+  triage?: TriageCluster[];
 }
 
 export interface LoadedTest {

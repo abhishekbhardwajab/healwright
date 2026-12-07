@@ -177,6 +177,21 @@ export const flowsApi = {
   forgetSessions: (ws: string) => call<{ cleared: number }>('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/flows/sessions`),
 };
 
+// --- bug reports from failed runs ---------------------------------------------------
+export interface BugCandidate { runId: string; testId: string; testName: string; source: 'studio' | 'ci'; startedAt: number; error?: string; failedStep?: number; stepName?: string; branch?: string; environment?: string }
+export interface BugReport {
+  title: string; testId: string; testName: string; summary: string;
+  environment: Array<{ label: string; value: string }>; steps: string[]; failedStep?: number;
+  expected: string; actual: string; error?: string;
+  evidence: { screenshot?: string; consoleErrors: string[]; pageErrors: string[]; failedRequests: string[] };
+  history: string[]; runId: string; source: 'studio' | 'ci'; createdAt: number;
+}
+export const bugsApi = {
+  list: (ws: string) => call<BugCandidate[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/bugs`),
+  report: (runId: string) => call<{ report: BugReport; markdown: string; jira: Array<{ id: string; name: string }> }>('GET', `/api/runs/${encodeURIComponent(runId)}/bug-report`),
+  fileJira: (runId: string, integrationId: string, title: string) => call<{ key?: string; url?: string }>('POST', `/api/runs/${encodeURIComponent(runId)}/bug-report/jira`, { integrationId, title }),
+};
+
 // --- QA test planner ---------------------------------------------------------------
 export type { CaseCoverage, CaseType, DocKind, DomainPack, Limit, PlanCase, PlanRisk, Requirement, SourceDocSummary, TestPlan, TestPlanSummary } from '@planner/types';
 import type { CaseCoverage, CaseType, DocKind, DomainPack, Limit, PlanCase, Requirement, SourceDoc, SourceDocSummary, TestPlan, TestPlanSummary } from '@planner/types';
