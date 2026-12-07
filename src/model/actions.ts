@@ -558,10 +558,19 @@ export interface HealProposal {
 /** Browser engines a test can be replayed in. Recording always uses Chromium. */
 export const BROWSER_NAMES = ['chromium', 'firefox', 'webkit'] as const;
 export type BrowserName = typeof BROWSER_NAMES[number];
+/**
+ * Branded browsers a Chromium replay can use instead of Playwright's own
+ * Chromium build: Google Chrome and Microsoft Edge, each in its release
+ * channels (stable, beta, dev, canary). They must be installed on the machine.
+ */
+export const BROWSER_CHANNELS = ['chrome', 'chrome-beta', 'chrome-dev', 'chrome-canary', 'msedge', 'msedge-beta', 'msedge-dev', 'msedge-canary'] as const;
+export type BrowserChannel = typeof BROWSER_CHANNELS[number];
 
 export interface ExecutionOptions {
   /** Engine to replay in (default chromium). Live browser mode and live-session replays are Chromium only. */
   browser?: BrowserName;
+  /** Chromium only: replay in installed Google Chrome or Microsoft Edge (a release channel) instead of Playwright's Chromium. */
+  channel?: BrowserChannel;
   /** Run only this one step index. */
   onlyStep?: number;
   /** Start from this step index (navigates to that step's recorded URL first). */
@@ -618,6 +627,8 @@ export interface Execution {
   browser?: BrowserName;
   /** Browser version string reported by Playwright, e.g. "155.0". */
   browserVersion?: string;
+  /** Branded browser the run used (Chromium runs only), e.g. "msedge". */
+  channel?: BrowserChannel;
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;

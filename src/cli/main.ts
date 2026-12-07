@@ -23,9 +23,9 @@ import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 import { resolveFlows } from '../flows/resolve.js';
-import type { BrowserName, NetworkRule } from '../model/actions.js';
+import type { BrowserChannel, BrowserName, NetworkRule } from '../model/actions.js';
 import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
-import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
+import { BROWSER_CHANNELS, browserInfo, browserInstalled, channelInfo, channelInstallHint, channelInstalled, channelLabel, isBrowserChannel, parseBrowsers, playwrightVersion } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -40,6 +40,7 @@ Usage:
   healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
   healwright merge <results.json...> [--report-dir <dir>]   (combine shard reports into one)
+  healwright browsers      Browser engines and branded browsers (Chrome, Edge) installed here, and the Playwright version
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -67,6 +68,10 @@ Running:
                            Comma-separated or repeated, e.g. --browser chromium,firefox. Each needs its
                            Playwright build: npx playwright install --with-deps firefox webkit
                            (default: HEALWRIGHT_BROWSERS)
+  --channel <name>         Run the Chromium runs in an installed branded browser instead of Playwright's
+                           Chromium: chrome, chrome-beta, chrome-dev, chrome-canary, msedge, msedge-beta,
+                           msedge-dev or msedge-canary (default: HEALWRIGHT_CHANNEL). "healwright browsers"
+                           lists what is installed.
   --base-url <url>         Run against another environment: replaces the origin tests were recorded on
                            (default: HEALWRIGHT_BASE_URL)
   --workers <n>            Tests in parallel (default 1)
@@ -166,6 +171,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
   try {
     if (cmd === 'run') return await run(rest, io);
     if (cmd === 'export') return await exportCmd(rest, io);
+    if (cmd === 'browsers') return browsersCmd(io);
     if (cmd === 'upload') return await uploadCmd(rest, io);
     if (cmd === 'desktop') return await desktopCmd(rest, io);
     if (cmd === 'lint') return await lintCmd(rest, io);
@@ -228,6 +234,7 @@ async function run(args: string[], io: Io): Promise<number> {
       'env-file': { type: 'string' },
       'confirm-protected': { type: 'boolean' },
       browser: { type: 'string', multiple: true },
+      channel: { type: 'string' },
       workers: { type: 'string' },
       retries: { type: 'string' },
       'test-timeout': { type: 'string' },
@@ -297,6 +304,10 @@ async function run(args: string[], io: Io): Promise<number> {
   try { checkNetworkRules(network); } catch (e) { throw new ConfigError(`--block: ${(e as Error).message}`); }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
+  const channelArg = values.channel ?? env.HEALWRIGHT_CHANNEL;
+  if (channelArg && !isBrowserChannel(channelArg)) throw new ConfigError(`Unknown --channel "${channelArg}". Use one of: ${BROWSER_CHANNELS.join(', ')}`);
+  const channel = channelArg as BrowserChannel | undefined;
+  if (channel && !browsers.includes('chromium')) throw new ConfigError(`--channel ${channel} needs chromium in --browser (it replaces Playwright's Chromium with ${channelLabel(channel)})`);
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
@@ -359,6 +370,7 @@ async function run(args: string[], io: Io): Promise<number> {
   if (tests.some((t) => (t.test.platform ?? 'web') === 'web')) {
     const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
     if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
+    if (channel && !channelInstalled(channel)) throw new ConfigError(channelInstallHint(channel));
   }
 
   let ai: AiModel | undefined;
@@ -384,10 +396,10 @@ async function run(args: string[], io: Io): Promise<number> {
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
   const runCount = expandDataRows(tests, dataRows).length;
-  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.map((b) => (b === 'chromium' && channel ? `${b}: ${channelLabel(channel)}` : b)).join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
+    artifactsDir, tenant, baseUrl, environment, browsers, ...(channel ? { channel } : {}), workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows, network,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
@@ -417,6 +429,16 @@ function snapshotStoreFor(src: TestSource, dir: string | undefined, positionals:
   let base = first;
   try { if (!statSync(first).isDirectory()) base = path.dirname(first); } catch { base = cwd; }
   return new FileSnapshotStore(path.join(base, '__snapshots__'), { tenantDirs: false });
+}
+
+/** What --browser and --channel can use on this machine. */
+function browsersCmd(io: Io): number {
+  io.out(`Playwright ${playwrightVersion()}`);
+  io.out('Engines (--browser):');
+  for (const b of browserInfo()) io.out(`  ${b.installed ? '✓' : '✗'} ${b.name.padEnd(14)} ${b.label}${b.installed ? '' : `  (npx playwright install --with-deps ${b.name})`}`);
+  io.out('Branded browsers for Chromium runs (--channel):');
+  for (const c of channelInfo()) io.out(`  ${c.installed ? '✓' : '✗'} ${c.channel.padEnd(14)} ${c.label}`);
+  return EXIT.OK;
 }
 
 async function exportCmd(args: string[], io: Io): Promise<number> {

@@ -1,7 +1,7 @@
 import type { CiMetadata } from '../ci/types.js';
 import type { A11yImpact, A11yTotals } from '../a11y/types.js';
 import type { TriageCategory } from '../triage/types.js';
-import type { BrowserName } from '../model/actions.js';
+import type { BrowserChannel, BrowserName } from '../model/actions.js';
 
 /**
  * Run history: one record per test run, from the studio or from CI.
@@ -73,6 +73,9 @@ export interface RunRecord {
   outcome: RunOutcome;
   /** Engine the run used. Absent on older records and means Chromium. */
   browser?: BrowserName;
+  /** Branded browser (Chrome, Edge…) a Chromium run used, and the browser's version. */
+  channel?: BrowserChannel;
+  browserVersion?: string;
   startedAt: number;
   finishedAt: number;
   durationMs: number;

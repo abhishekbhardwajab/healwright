@@ -98,3 +98,21 @@ the engine name.
 - WebKit on Linux is close to, but not the same as, Safari on macOS. For real
   Safari, run the CLI on a Mac with `--browser webkit`.
 - Real mobile devices are not covered; viewport size comes from the test.
+
+## Google Chrome and Microsoft Edge (branded browsers and versions)
+
+Playwright's Chromium is the open-source build that Chrome and Edge are made from. To check the browsers your users actually run, replay Chromium tests in an installed **Google Chrome** or **Microsoft Edge**, in any release channel:
+
+| Channel | Browser |
+|---|---|
+| `chrome`, `chrome-beta`, `chrome-dev`, `chrome-canary` | Google Chrome stable, beta, dev, canary |
+| `msedge`, `msedge-beta`, `msedge-dev`, `msedge-canary` | Microsoft Edge stable, beta, dev, canary |
+
+Release channels are how you test other browser versions: beta is the next version, dev and canary the ones after.
+
+- **Studio:** Run settings → **Chromium build** lists the ones installed on the studio's machine.
+- **CI:** `healwright run tests/ --channel msedge` (or `HEALWRIGHT_CHANNEL`). It applies to the Chromium runs, so `--browser chromium,firefox --channel chrome` runs each test in Chrome and Firefox. The run stops with exit code 2 if the browser is not installed.
+- `healwright browsers` prints the Playwright version and which engines and channels are installed. `npx playwright install chrome` (or `msedge`, `chrome-beta`, `msedge-beta`) installs a branded browser.
+- Every run keeps the channel and the exact browser version: the studio's result header shows it (e.g. "Edge 142"), `results.json` has `channel` per test and `browserVersion` per attempt, and run history keeps both.
+
+The browser is found where its installer puts it (`/opt/google/chrome`, `/Applications/Google Chrome.app`, `%PROGRAMFILES%\Google\Chrome\Application`…).

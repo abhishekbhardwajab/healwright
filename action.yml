@@ -18,6 +18,10 @@ inputs:
     description: Engines to run every test in, comma separated - chromium, firefox, webkit, or all. Each is installed by the action.
     required: false
     default: chromium
+  channel:
+    description: Run the Chromium runs in an installed Google Chrome or Microsoft Edge instead of Playwright's Chromium - chrome, chrome-beta, chrome-dev, chrome-canary, msedge, msedge-beta, msedge-dev or msedge-canary. GitHub's Ubuntu runners have chrome and msedge.
+    required: false
+    default: ''
   workers:
     description: Tests to run in parallel.
     required: false
@@ -166,6 +170,7 @@ runs:
         HW_BASE_URL: ${{ inputs.base-url }}
         HW_WORKERS: ${{ inputs.workers }}
         HW_BROWSERS: ${{ inputs.browsers }}
+        HW_CHANNEL: ${{ inputs.channel }}
         HW_RETRIES: ${{ inputs.retries }}
         HW_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
         HW_AI_HEALING: ${{ inputs.ai-healing }}
@@ -197,6 +202,7 @@ runs:
         fi
         [ -n "$HW_BASE_URL" ] && args+=(--base-url "$HW_BASE_URL")
         [ -n "$HW_BROWSERS" ] && args+=(--browser "$HW_BROWSERS")
+        [ -n "$HW_CHANNEL" ] && args+=(--channel "$HW_CHANNEL")
         if [ -n "$HW_UPLOAD_URL" ]; then
           args+=(--upload "$HW_UPLOAD_URL")
           [ -n "$HW_WORKSPACE" ] && args+=(--workspace "$HW_WORKSPACE")
