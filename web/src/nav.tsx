@@ -9,8 +9,10 @@ import { useEffect, useState } from 'react';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci' | 'bugs';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci', 'bugs'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci' | 'bugs' | 'environments';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci', 'bugs', 'environments'];
+/** Pages listed under "Workspace" in the sidebar. */
+const WORKSPACE_PAGES: Page[] = ['ci', 'environments'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
@@ -45,6 +47,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   bugs: { label: 'Bug reports', icon: '🐞', title: 'Bug reports', blurb: 'Ready-to-file bug reports from failed runs' },
   dashboard: { label: 'Dashboard', icon: '📊', title: 'Dashboard', blurb: 'Pass rates, flaky tests and self-heal history' },
   ci: { label: 'Run in CI', icon: '🔁', title: 'Run in CI', blurb: 'Run tests on every push and send results back here' },
+  environments: { label: 'Environments', icon: '🌐', title: 'Environments', blurb: 'Run the same tests on dev, staging or production' },
 };
 
 interface NavItem { page?: Page; onClick?: () => void; testid: string; label: string; icon: string; badge?: string; hint: string }
@@ -80,7 +83,7 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
       </div>
       <div className="space-y-0.5">
         <div className="px-2.5 text-[10px] uppercase tracking-wide text-slate-400 font-semibold">Workspace</div>
-        {!items?.ci?.hidden && link({ page: 'ci', testid: 'nav-ci', label: PAGE_INFO.ci.label, icon: PAGE_INFO.ci.icon, hint: PAGE_INFO.ci.blurb }, page === 'ci')}
+        {WORKSPACE_PAGES.filter((p) => !items?.[p]?.hidden).map((p) => link({ page: p, testid: `nav-${p}`, label: PAGE_INFO[p].label, icon: PAGE_INFO[p].icon, hint: PAGE_INFO[p].blurb, badge: items?.[p]?.badge }, page === p))}
         {extra.map((it) => link(it, false))}
       </div>
     </nav>

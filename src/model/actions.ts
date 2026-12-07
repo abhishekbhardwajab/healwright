@@ -516,6 +516,10 @@ export interface ExecutionOptions {
    * to turn emulation off. Absent = the test's own device setting.
    */
   device?: string;
+  /** Environment profile (id or name) to run against; '' or 'none' = the recorded site. Unset = the workspace default. */
+  environment?: string;
+  /** Required to run against a protected (production-like) environment. */
+  confirmProtected?: boolean;
 }
 
 export interface Execution {
@@ -539,6 +543,8 @@ export interface Execution {
   accessibility?: A11yReport;
   /** Test data used by this run: the seed for generated values, the data row, and what was generated. */
   data?: { seed: string; row?: number; rowLabel?: string; generated: Record<string, string> };
+  /** Environment the run used (dev, staging…), if any. */
+  environment?: { id?: string; name: string; baseUrl?: string };
   /** Why the run failed (category, evidence, next step), set when it fails. */
   triage?: Triage;
   /** Device profile the run was emulated on (mobile web), or the native platform. */

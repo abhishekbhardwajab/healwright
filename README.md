@@ -20,6 +20,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🩺 | [Test doctor](#test-doctor) | Finds fixed waits, fragile locators, missing checks, plain-text passwords and copied steps, with one-click fixes, in the studio and CI | [TEST_DOCTOR.md](docs/TEST_DOCTOR.md) |
 | 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
+| 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
@@ -114,6 +115,12 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 
 ![Accessibility on the dashboard](docs/screenshots/a11y-dashboard.png)
 
+### Environments: dev, staging, production
+
+**🌐 Environments** keeps one profile per place your app runs. A profile has a **base URL** (it replaces the site the test was recorded on), **variables** for `${name}` in steps, and **secrets** such as a staging password (encrypted, write-only). Pick the environment next to **▶ Run test**, mark one as the default, and mark production as **protected** so every run has to confirm it. The page also checks a test against an environment before you run it: which URLs move, which variables come from where, and which secrets are missing. In CI, download the profiles as `healwright.environments.json` and run `healwright run --env staging`; secrets come from the CI variables the file names. See **[docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md)**.
+
+![Environments page](docs/screenshots/environments.png)
+
 ### Bug reports from failed runs
 
 After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page) turns it into a report a developer can act on: the steps to reproduce in plain words, what should have happened and what did ("the heading should read “Order placed”" / "It was “Sign in”"), the failure screenshot, browser console errors and failed requests, and when the test last passed. Edit the title, then copy it as Markdown, download it, or file it in Jira through your Jira integration. In CI, `healwright run` writes a `bugs/<test>.md` for every failed test. See **[docs/BUG_REPORTS.md](docs/BUG_REPORTS.md)**.
@@ -204,6 +211,7 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 | [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
+| [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) | Environment profiles: base URL, variables, secrets, protected environments, `--env` in CI |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -445,6 +453,7 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
                   # 14 accessibility tests (WCAG knowledge base, axe-core scans per page, keyboard check, fail gate,
                   # secret masking, CLI reports, history/insights, AI advice, studio UI and dashboard),
+                  # 5 environment tests (roles, sealed secrets, protected runs, --env in CI, the Environments page),
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
                   # 19 Windows desktop tests (UIA locators, replay, fallback and AI healing, recorder conversion,
                   # WebdriverIO export, CLI, studio allow list) against a fake Windows driver,

@@ -20,6 +20,8 @@ import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js'
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
 import type { RunReport } from '../ci/types.js';
 import { desktopCmd } from '../desktop/cli.js';
+import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
+import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 import type { BrowserName } from '../model/actions.js';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
@@ -53,6 +55,12 @@ Selecting tests:
   --durations <file>       results.json from an earlier run, to balance shards by test duration
 
 Running:
+  --env <name>             Environment profile (dev, staging…) from the environments file: base URL,
+                           variables, and secrets read from the CI variables it names (default: HEALWRIGHT_ENV,
+                           else the profile marked "default", else none)
+  --env-file <file>        Environment profiles (default: ./healwright.environments.json; export it from the
+                           studio's Environments page)
+  --confirm-protected      Allow running against a protected (production-like) environment
   --browser <list>         Engines to run every test in: chromium (default), firefox, webkit, or "all".
                            Comma-separated or repeated, e.g. --browser chromium,firefox. Each needs its
                            Playwright build: npx playwright install --with-deps firefox webkit
@@ -212,6 +220,9 @@ async function run(args: string[], io: Io): Promise<number> {
       ...common,
       list: { type: 'boolean' },
       'base-url': { type: 'string' },
+      env: { type: 'string' },
+      'env-file': { type: 'string' },
+      'confirm-protected': { type: 'boolean' },
       browser: { type: 'string', multiple: true },
       workers: { type: 'string' },
       retries: { type: 'string' },
@@ -258,6 +269,21 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   const baseUrl = values['base-url'] ?? env.HEALWRIGHT_BASE_URL ?? undefined;
   if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
+  let environment: ResolvedEnvironment | undefined;
+  {
+    const envName = values.env ?? env.HEALWRIGHT_ENV ?? undefined;
+    const file = path.resolve(io.cwd, values['env-file'] ?? env.HEALWRIGHT_ENV_FILE ?? DEFAULT_ENV_FILE);
+    const explicitFile = values['env-file'] !== undefined || env.HEALWRIGHT_ENV_FILE !== undefined;
+    if (envName || explicitFile || existsSync(file)) {
+      try {
+        if (!existsSync(file) && envName) throw new ConfigError(`--env ${envName} needs an environments file: ${path.relative(io.cwd, file) || file} not found (export it from the studio's Environments page, or pass --env-file)`);
+        const picked = pickEnvironment(readEnvFile(file), envName, env);
+        environment = picked.env;
+        if (environment?.protected && !values['confirm-protected']) throw new ConfigError(`"${environment.name}" is a protected environment; add --confirm-protected to run against it`);
+        if (picked.missing.length) io.err(`healwright: warning: environment "${environment!.name}" needs CI variable(s) that are not set: ${picked.missing.join(', ')}`);
+      } catch (e) { if (e instanceof EnvironmentError) throw new ConfigError(e.message); throw e; }
+    }
+  }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
   const workers = int(values.workers, 'workers', 1, 1);
@@ -332,7 +358,7 @@ async function run(args: string[], io: Io): Promise<number> {
     if (!advisor) io.err('healwright: --a11y-explain needs ANTHROPIC_API_KEY; continuing without AI accessibility advice');
   }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
-  const { missing } = vaultFor(tests.map((t) => t.test), env);
+  const missing = vaultFor(tests.map((t) => t.test), env).missing.filter((n) => environment?.secrets[n] === undefined);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
 
   const snapshots = {
@@ -344,10 +370,10 @@ async function run(args: string[], io: Io): Promise<number> {
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
   const runCount = expandDataRows(tests, dataRows).length;
-  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
+    artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'],
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,

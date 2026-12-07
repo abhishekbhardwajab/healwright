@@ -71,6 +71,8 @@ export interface RunReport {
   ci: CiMetadata;
   options: {
     baseUrl?: string;
+    /** Environment profile name (--env). */
+    environment?: string;
     workers: number;
     retries: number;
     aiHealing: 'off' | 'suggest' | 'auto';

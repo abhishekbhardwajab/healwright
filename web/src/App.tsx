@@ -9,6 +9,7 @@ import { parseCsv, rowLabel } from '@data/csv';
 import { GENERATORS } from '@data/generators';
 import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
+import { EnvRunPicker, EnvironmentsPage } from './environments';
 import { BugsPage } from './bugs';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
@@ -50,6 +51,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
   const [page, go] = useRoute();
+  const [envVersion, setEnvVersion] = useState(0);
+  // Environment for runs: undefined = workspace default, '' = recorded site.
+  const [runEnv, setRunEnv] = useState<{ id?: string; confirmed: boolean }>({ confirmed: false });
   // Run to open on the Bug reports page (?run=<id> in links from alerts and the API).
   const [bugRun, setBugRun] = useState<string | null>(params.get('run'));
   const [runsVersion, setRunsVersion] = useState(0);
@@ -134,6 +138,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
     else if (m.t === 'members') void refreshMe();
     else if (m.t === 'runsChanged' && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
+    else if (m.t === 'environmentsChanged' && m.workspaceId === teamRef.current.workspaceId) setEnvVersion((v) => v + 1);
   }), []);
   useEffect(() => () => ws.close(), [ws]);
 
@@ -229,8 +234,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const run = (extra: ExecutionOptions = {}) => guard(async () => {
     const id = await saveDraft();
     const live = sessionId && (extra.onlyStep !== undefined) ? sessionId : undefined;
-    // A single step replays inside the recording session, which is always Chromium.
-    const { executionId } = await api.run(id, { ...runOpts, ...extra, ...(live ? { browser: undefined } : {}) }, live);
+    // A single step replays inside the recording session, which is always Chromium and the site it is on.
+    const env = live ? {} : { ...(runEnv.id !== undefined ? { environment: runEnv.id } : {}), ...(runEnv.confirmed ? { confirmProtected: true } : {}) };
+    const { executionId } = await api.run(id, { ...runOpts, ...env, ...extra, ...(live ? { browser: undefined } : {}) }, live);
     setCurrentExec(executionId);
     if (extra.onlyStep === undefined) setPanel('results');
   })();
@@ -294,7 +300,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   const switchWorkspace = (id: string) => guard(async () => {
     if (sessionId) throw new Error('Stop the current recording first');
-    setWorkspaceId(id); setDraft(EMPTY); setCurrentExec(null); setProposal(null);
+    setWorkspaceId(id); setDraft(EMPTY); setCurrentExec(null); setProposal(null); setRunEnv({ confirmed: false });
   })();
   const createWorkspace = (name: string) => guard(async () => {
     const w = await teamApi.createWorkspace(name);
@@ -337,7 +343,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
-          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current },
+          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -367,6 +373,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have run in CI from a file)'); }} />}
         {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
+        {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
         {page === 'dashboard' && current && (
           <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => go('studio')}
             onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); if (tests.some((t) => t.id === id)) openTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
@@ -391,6 +398,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           </>}</MenuButton>
           <div className="flex-1" />
           <span className="text-xs text-slate-500 hidden xl:inline">{draft.id ? `${draft.actions.length} steps` : 'Not saved yet'}</span>
+          {current && <EnvRunPicker workspaceId={current.id} refreshKey={envVersion + (page === 'studio' ? 1 : 0)} value={runEnv.id} confirmed={runEnv.confirmed} onChange={(id, confirmed) => setRunEnv({ id, confirmed })} />}
           <Btn data-testid="run" variant="primary" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()} title="Save and replay the whole test">▶ Run test</Btn>
         </div>
       <div className="flex-1 min-h-0 flex gap-3 p-3">

@@ -15,14 +15,18 @@ import { adviseReport } from '../a11y/advice.js';
 import { blocking } from '../a11y/scan.js';
 import { newSeed } from '../data/generators.js';
 import { rowLabel, type DataRow } from '../data/rows.js';
+import type { ResolvedEnvironment } from '../envs/types.js';
+import { applyEnvironment } from '../envs/apply.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
 export interface RunOptions {
   /** Folder for screenshots and other per-run artifacts. */
   artifactsDir: string;
   tenant?: string;
-  /** Replace the origin the tests were recorded on (e.g. http://localhost:3000) with this one. */
+  /** Replace the origin the tests were recorded on (e.g. http://localhost:3000) with this one. Wins over the environment's. */
   baseUrl?: string;
+  /** Environment profile (--env): base URL, variables and secrets. */
+  environment?: ResolvedEnvironment;
   workers?: number;
   /** Re-runs of a failed test. A test that passes on a re-run is reported as flaky. */
   retries?: number;
@@ -63,35 +67,8 @@ export interface RunOptions {
   device?: string;
 }
 
-/** Origin a test was recorded against: startUrl, else the first navigate step. */
-export function recordedOrigin(t: TestCase): string | undefined {
-  const first = t.startUrl ?? t.actions.find((a): a is Extract<Action, { type: 'navigate' }> => a.type === 'navigate')?.url ?? t.actions[0]?.metadata?.url;
-  try { const u = new URL(first ?? ''); return /^https?:$/.test(u.protocol) ? u.origin : undefined; } catch { return undefined; }
-}
-
-/**
- * Points a test at another environment: every URL on the recorded origin
- * (navigate steps, recorded page URLs, expected navigations, literal URL
- * assertions) is moved to `baseUrl`'s origin. URLs on other sites are left
- * alone, as are regex assertions. The original test is not modified.
- */
-export function withBaseUrl(t: TestCase, baseUrl: string): TestCase {
-  const from = recordedOrigin(t);
-  let to: string;
-  try { to = new URL(baseUrl).origin; } catch { throw new Error(`Invalid base URL: ${baseUrl}`); }
-  if (!from || from === to) return t;
-  const move = (u?: string) => (u && (u === from || u.startsWith(from + '/') || u.startsWith(from + '?') || u.startsWith(from + '#')) ? to + u.slice(from.length) : u);
-  const next = structuredClone(t);
-  next.startUrl = move(next.startUrl);
-  for (const a of next.actions) {
-    a.metadata.url = move(a.metadata.url) ?? a.metadata.url;
-    if (a.type === 'navigate') a.url = move(a.url)!;
-    if (a.signals?.navigation) a.signals.navigation.url = move(a.signals.navigation.url)!;
-    if (a.target?.framePath) for (const h of a.target.framePath) h.url = move(h.url);
-    if (a.type === 'assert' && a.assertion.kind === 'url' && !a.assertion.regex) a.assertion.expected = move(a.assertion.expected);
-  }
-  return next;
-}
+export { recordedOrigin, withBaseUrl } from '../envs/baseUrl.js';
+import { withBaseUrl } from '../envs/baseUrl.js';
 
 /** Secrets the tests need, read from the environment, so they are masked in logs and reports. */
 export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: SecretVault; missing: string[] } {
@@ -138,7 +115,8 @@ export function expandDataRows(tests: LoadedTest[], rows?: DataRow[]): LoadedTes
 }
 
 async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
-  const test = o.baseUrl ? withBaseUrl(item.test, o.baseUrl) : item.test;
+  const inEnv = applyEnvironment(item.test, o.environment, o.variables);
+  const test = o.baseUrl ? withBaseUrl(inEnv.test, o.baseUrl) : inEnv.test;
   const rowKey = item.dataRow !== undefined ? `#${item.dataRow + 1}` : '';
   const attempts: Execution[] = [];
   const started = Date.now();
@@ -149,7 +127,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       stepTimeoutMs: o.stepTimeoutMs,
       device: o.device,
       screenshots: o.screenshots ?? 'on-failure',
-      variables: o.variables,
+      variables: inEnv.variables,
       // Fresh data per test, row and attempt (a retry must not clash with what the failed attempt created), all derived from the run seed.
       seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
       dataRow: item.dataRow,
@@ -224,6 +202,8 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
   const tests = expandDataRows(loaded, o.dataRows);
   mkdirSync(o.artifactsDir, { recursive: true });
   const { vault } = vaultFor(tests.map((t) => t.test), env);
+  // Environment secrets (resolved from CI variables by the CLI) win over same-named process variables.
+  for (const [k, v] of Object.entries(o.environment?.secrets ?? {})) vault.set(k, v);
   const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
   const startedAt = Date.now();
   // Test-major order: every browser of the first test, then the next test, so results group by test.
@@ -253,7 +233,8 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
     options: {
-      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers,
+      baseUrl: o.baseUrl ?? o.environment?.baseUrl, ...(o.environment ? { environment: o.environment.name } : {}),
+      workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers,
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
     },
     totals: {

@@ -42,6 +42,8 @@ import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
+import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
+import { applyEnvironment } from '../envs/apply.js';
 import { mountBugRoutes } from './bugs.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
@@ -363,6 +365,7 @@ export async function startServer(cfg: ServerConfig) {
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
+  mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
@@ -640,13 +643,22 @@ export async function startServer(cfg: ServerConfig) {
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
     if (options.device !== undefined && options.device !== '') parseDeviceOverride(options.device); // unknown device: 400 before anything starts
-    const engine = createEngine(t, options, {
+    // A live replay runs in the recording browser, on whatever site it is on: no environment swap. Desktop apps have no site.
+    const env = live || t.platform === 'windows' ? undefined : environmentForRun({ store, keys: secretKeys, tenant: cfg.tenant ?? 'default' }, t.projectId, options.environment, options.confirmProtected);
+    // Environment secrets win over ones remembered from recording: they are what that environment needs.
+    if (env) for (const [k, v] of Object.entries(env.secrets)) vault.set(k, v);
+    const { test: runTest, variables } = applyEnvironment(t, env, options.variables);
+    const engine = createEngine(runTest, { ...options, variables }, {
       artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai, fileRoots: [uploadsDir],
       snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
       // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
       desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
     });
     if (t.platform === 'windows' && !windowsApps.length) throw new Error('Windows desktop runs are off on this server. Set WINDOWS_APPS to the apps it may launch (see docs/WINDOWS.md).');
+    if (env) {
+      engine.execution.environment = { id: env.id, name: env.name, ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}) };
+      engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Environment: ${env.name}${env.baseUrl ? ` (${env.baseUrl})` : ''}` });
+    }
     engine.execution.workspaceId = t.projectId;
     engine.execution.startedBy = p.user.id;
     runs.set(engine.execution.id, engine);

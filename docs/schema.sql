@@ -323,6 +323,29 @@ CREATE TABLE integration_deliveries (
   is_test        boolean NOT NULL DEFAULT false
 );
 
+-- Environment profiles (dev, staging, production) per workspace. Secrets are sealed
+-- with the tenant key and bound to (environment id, workspace id).
+CREATE TABLE environments (
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id    uuid NOT NULL,
+  name          text NOT NULL,
+  base_url      text,
+  variables     jsonb NOT NULL DEFAULT '{}',
+  secrets       jsonb,                             -- sealed blob, never returned by the API
+  secret_hints  jsonb NOT NULL DEFAULT '{}',
+  color         text,
+  is_default    boolean NOT NULL DEFAULT false,
+  protected     boolean NOT NULL DEFAULT false,
+  created_at    timestamptz NOT NULL,
+  created_by    text NOT NULL,
+  updated_at    timestamptz NOT NULL,
+  updated_by    text NOT NULL,
+  UNIQUE (tenant_id, project_id, lower(name))
+);
+CREATE UNIQUE INDEX ON environments (tenant_id, project_id) WHERE is_default;
+ALTER TABLE run_records ADD COLUMN environment text;
+
 CREATE INDEX ON integrations (tenant_id, project_id);
 CREATE INDEX ON integration_deliveries (tenant_id, integration_id, at DESC);
 

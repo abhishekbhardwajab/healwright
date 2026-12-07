@@ -83,6 +83,8 @@ export interface RunRecord {
   /** The CI upload this run came from. */
   batchId?: string;
   ci?: CiMetadata;
+  /** Environment profile the run used (e.g. "staging"). */
+  environment?: string;
   error?: string;
   failedStep?: number;
   /** Failure triage verdict (failed and flaky runs). */
@@ -114,6 +116,7 @@ export interface RunBatch {
   startedAt: number;
   finishedAt: number;
   ci: CiMetadata;
+  environment?: string;
   /** Engines the uploaded run covered (absent = chromium only). */
   browsers?: BrowserName[];
   totals: { total: number; passed: number; failed: number; flaky: number; healedSteps: number };
