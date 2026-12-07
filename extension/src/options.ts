@@ -116,14 +116,12 @@ async function testConnection(keepWorkspace?: string) {
 
 async function init() {
   $('extId').textContent = chrome.runtime.id;
-  const { settings } = await chrome.storage.local.get('settings');
-  const s: Settings = { ...DEFAULT_SETTINGS, ...(settings as Partial<Settings> | undefined) };
-  $<HTMLInputElement>('serverUrl').value = s.serverUrl;
-  for (const r of radios()) r.checked = r.value === s.auth;
-  $<HTMLInputElement>('token').value = s.token ?? '';
-  ssoSession = s.sso;
-  syncTokenRow();
-  for (const r of radios()) r.addEventListener('change', syncTokenRow);
+  // Listeners go on before settings load, and a field someone already changed is not overwritten:
+  // loading is async, and on a slow machine the page can be used before it finishes.
+  const touched = new Set<string>();
+  $('serverUrl').addEventListener('input', () => touched.add('serverUrl'));
+  $('token').addEventListener('input', () => touched.add('token'));
+  for (const r of radios()) r.addEventListener('change', () => { touched.add('auth'); syncTokenRow(); });
   $('serverUrl').addEventListener('change', () => { if (authKind() === 'sso') void loadProviders(); });
   $('ssoSignOut').addEventListener('click', () => void signOut());
   $('test').addEventListener('click', () => void testConnection());
@@ -135,7 +133,14 @@ async function init() {
     $('saved').textContent = 'Saved ✓';
     setTimeout(() => { $('saved').textContent = ''; }, 2000);
   });
-  if (settings) await testConnection(s.workspaceId);
+  const { settings } = await chrome.storage.local.get('settings');
+  const s: Settings = { ...DEFAULT_SETTINGS, ...(settings as Partial<Settings> | undefined) };
+  if (!touched.has('serverUrl')) $<HTMLInputElement>('serverUrl').value = s.serverUrl;
+  if (!touched.has('auth')) for (const r of radios()) r.checked = r.value === s.auth;
+  if (!touched.has('token')) $<HTMLInputElement>('token').value = s.token ?? '';
+  ssoSession = s.sso;
+  if (!touched.has('auth')) syncTokenRow();
+  if (settings && !touched.size) await testConnection(s.workspaceId);
 }
 
 void init();
