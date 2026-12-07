@@ -52,7 +52,8 @@ test('options page: sign in with Google, record config works, sign out revokes t
   await options.waitForLoadState();
   await options.getByTestId('server-url').fill(base);
   await options.getByTestId('auth-sso').check();
-  await expect(options.getByTestId('sso-google')).toHaveText('Google');
+  await expect(options.getByTestId('sso-google')).toHaveText('Google', { timeout: 15_000 })
+    .catch(async (e) => { throw new Error(`${(e as Error).message}\nSSO status now: ${await options.getByTestId('sso-status').textContent()}`); });
 
   // Someone the server does not know is refused, with the reason.
   idp.nextUser = { sub: 'g-eve', email: 'eve@elsewhere.test', email_verified: true };

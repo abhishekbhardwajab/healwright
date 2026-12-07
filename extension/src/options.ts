@@ -9,6 +9,8 @@ const serverUrl = () => normalizeServerUrl($<HTMLInputElement>('serverUrl').valu
 
 /** The single sign-on session, kept until sign-out or until the server URL changes. */
 let ssoSession: SsoSession | undefined;
+/** Bumped on each providers load, so a slower earlier load never overwrites a newer one. */
+let providersLoad = 0;
 
 function read(): Settings {
   const auth = authKind();
@@ -34,6 +36,7 @@ function syncTokenRow() {
 
 /** Shows who is signed in, or the server's sign-in buttons. */
 async function loadProviders() {
+  const load = ++providersLoad;
   const status = $('ssoStatus');
   const box = $('ssoProviders');
   const server = serverUrl();
@@ -50,6 +53,7 @@ async function loadProviders() {
   status.textContent = 'Checking which sign-in options the server offers…';
   try {
     const info = await new HealwrightClient(server, new NoAuth()).authInfo();
+    if (load !== providersLoad) return;
     const providers = info.sso ?? [];
     status.textContent = providers.length ? 'Sign in with:' : 'This server does not offer single sign-on. Use an API token instead.';
     box.replaceChildren(...providers.map((p) => {
@@ -73,6 +77,7 @@ async function loadProviders() {
       return b;
     }));
   } catch (e) {
+    if (load !== providersLoad) return;
     status.className = 'error';
     status.textContent = e instanceof Error ? e.message : String(e);
     box.replaceChildren();

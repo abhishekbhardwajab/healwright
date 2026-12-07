@@ -201,8 +201,8 @@ test('studio API: first run makes the baseline; a change is approved from the ru
   // History keeps the visual outcome, the dashboard counts checks.
   const runs = await (await request.get(`${api}/tests/${t.id}/runs`)).json();
   expect(runs.some((r: { steps: { visual?: { status: string; approved?: boolean } }[] }) => r.steps[2].visual?.status === 'changed')).toBe(true);
-  const ins = await (await request.get(`${api}/workspaces/default/insights`)).json();
-  expect(ins.summary.visual.checks).toBeGreaterThanOrEqual(3);
+  // The run record is saved just after the execution reports done, so poll.
+  await expect.poll(async () => (await (await request.get(`${api}/workspaces/default/insights`)).json()).summary.visual.checks, { timeout: 10_000 }).toBeGreaterThanOrEqual(3);
 
   const clone: TestCase = await (await request.post(`${api}/tests/${t.id}/clone`)).json();
   expect((await request.get(`${api}/tests/${clone.id}/snapshots/snap`)).status()).toBe(200);
