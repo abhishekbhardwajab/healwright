@@ -226,7 +226,7 @@ test('exported code: generators become plain JavaScript, rows become a loop, and
   mkdirSync(tc, { recursive: true });
   writeFileSync(path.join(tc, 'signup.spec.ts'), code);
   writeFileSync(path.join(tc, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', types: ['node'], skipLibCheck: true, typeRoots: [path.join(ROOT, 'node_modules/@types')], baseUrl: ROOT, paths: { '@playwright/test': [path.join(ROOT, 'node_modules/@playwright/test')] } }, files: ['signup.spec.ts'] }));
-  execFileSync(path.join(ROOT, 'node_modules/.bin/tsc'), ['-p', path.join(tc, 'tsconfig.json')], { stdio: 'pipe' });
+  execFileSync(process.execPath, [path.join(ROOT, 'node_modules/typescript/bin/tsc'), '-p', path.join(tc, 'tsconfig.json')], { stdio: 'pipe' });
   const dir = path.join(DIR, 'generated');
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, 'signup.spec.ts'), code);
