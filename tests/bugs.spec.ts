@@ -178,7 +178,8 @@ test('Bug reports page: open from a failed run, read and copy the report', async
   await page.getByTestId('bug-title').fill('Login does not reach the dashboard');
   await page.getByTestId('bug-copy').click();
   await expect(page.getByTestId('bug-notice')).toContainText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^## Login does not reach the dashboard\n/);
+  // The Windows clipboard stores text with CRLF line endings; compare the text, not the platform's newlines.
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toMatch(/^## Login does not reach the dashboard\n/);
   await expect(page.getByTestId('bug-row').first()).toContainText('Checkout UI');
   await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/bug-report.png') });
 });
