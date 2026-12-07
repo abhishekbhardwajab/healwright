@@ -20,6 +20,7 @@ function description(a: Alert, t: AlertTest): string {
     `||Test|${wiki(t.testName)}|`,
     `||Where|${wiki(contextLine(a))}|`,
     ...(t.failedStep ? [`||Failed step|${t.failedStep.index + 1}. ${wiki(t.failedStep.name)}|`] : []),
+    ...(t.cause ? [`||Likely cause|${wiki(t.cause)}|`] : []),
     `||Attempts|${t.attempts}|`,
     ...(a.links.run ? [`||CI run|[View run|${a.links.run}]|`] : []),
     ...(a.links.dashboard ? [`||Dashboard|[Open in healwright|${a.links.dashboard}]|`] : []),

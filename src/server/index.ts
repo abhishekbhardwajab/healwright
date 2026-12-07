@@ -34,6 +34,7 @@ import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
 import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
 import { applyEnvironment } from '../envs/apply.js';
+import { mountBugRoutes } from './bugs.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
@@ -332,6 +333,7 @@ export async function startServer(cfg: ServerConfig) {
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
   mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
+  mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
     const pc = cfg.planner ?? {};

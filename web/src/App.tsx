@@ -6,6 +6,7 @@ import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, S
 import { Dashboard } from './dashboard';
 import { IntegrationsModal } from './integrations';
 import { EnvRunPicker, EnvironmentsPage } from './environments';
+import { BugsPage } from './bugs';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 import { MenuButton, MenuItem, PAGE_INFO, Sidebar, useRoute } from './nav';
 import { TestsPage } from './pages/tests';
@@ -48,6 +49,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [envVersion, setEnvVersion] = useState(0);
   // Environment for runs: undefined = workspace default, '' = recorded site.
   const [runEnv, setRunEnv] = useState<{ id?: string; confirmed: boolean }>({ confirmed: false });
+  // Run to open on the Bug reports page (?run=<id> in links from alerts and the API).
+  const [bugRun, setBugRun] = useState<string | null>(params.get('run'));
   const [runsVersion, setRunsVersion] = useState(0);
   const current = me.workspaces.find((w) => w.id === workspaceId) ?? me.workspaces[0];
   const role = current?.role;
@@ -306,7 +309,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
-          runs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current },
+          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -333,6 +336,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         )}
         {page === 'planner' && current && <PlannerPage workspace={current} canEdit={canEdit} onError={setError} onTestsChanged={() => void refreshTests()}
           onOpenTest={(id) => { void refreshTests().then(() => openTest(id)); }} />}
+        {page === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have run in CI from a file)'))} />}
         {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'))} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
         {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
@@ -448,6 +452,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             )}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
             {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals}
+              onBugReport={exec?.status === 'failed' ? () => { setBugRun(exec.id); go('bugs'); } : undefined}
               onApproveSnapshot={canEdit && exec ? (i) => guard(async () => { await api.approveSnapshot(exec.id, i); })() : undefined} />}
             {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
             {panel === 'activity' && <ActivityPanel events={activity} scope={activityScope} onScope={setActivityScope} hasTest={!!draft.id} />}
