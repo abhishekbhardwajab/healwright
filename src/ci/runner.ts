@@ -7,6 +7,7 @@ import { closeBrowser } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
+import { clusterFailures, triageExecution } from '../triage/classify.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
@@ -142,6 +143,10 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     healProposals,
     ...(outcome === 'failed' ? firstFailure(last) : {}),
   };
+  if (outcome !== 'passed') {
+    const triage = triageExecution({ execution: last, outcome, earlier: attempts.slice(0, -1), stepNames: test.actions.map((a) => a.name || describeAction(a)) });
+    if (triage) result.triage = triage;
+  }
 
   // With several browsers only the first one writes fixes back, so two engines never race on one file.
   if (writeBack && o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
@@ -198,6 +203,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
       healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),
     },
     tests: results,
+    triage: clusterFailures(results),
   };
 }
 

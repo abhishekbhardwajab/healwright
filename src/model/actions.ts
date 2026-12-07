@@ -7,6 +7,8 @@
  * future other engines) consume it.
  */
 
+import type { StepEvidence, Triage } from '../triage/types.js';
+
 export type SelectorStrategy =
   | 'testid'
   | 'role'
@@ -373,6 +375,8 @@ export interface StepResult {
   logs?: string[];
   /** Set when the element was found by the AI healer. */
   ai?: { model: string; confidence: number; reasoning: string };
+  /** Server errors, failed requests, console and page errors seen while the step ran (masked, capped). */
+  evidence?: StepEvidence[];
   /** API steps: what was sent and what came back (secrets masked, body clipped). */
   api?: ApiResult;
   /** Outcome of a visual snapshot step. */
@@ -498,6 +502,8 @@ export interface Execution {
   startedBy?: string;
   /** Per network rule: how many requests it matched. */
   network?: NetworkRuleResult[];
+  /** Why the run failed (category, evidence, next step), set when it fails. */
+  triage?: Triage;
 }
 
 let counter = 0;
