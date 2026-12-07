@@ -8,7 +8,7 @@ import type { AiModel } from '../ai/types.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
 import { detectCi, exitCodeFor, exportBaselines, exportTests, runSuite, vaultFor } from '../ci/runner.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
-import { consoleLine, publishToGitHub, writeReports } from '../ci/reporters.js';
+import { consoleLine, publishToGitHub, triageLines, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
 import type { RunReport } from '../ci/types.js';
@@ -251,6 +251,8 @@ async function run(args: string[], io: Io): Promise<number> {
   publishToGitHub(report, files, env, io.out);
   const T = report.totals;
   io.out(`\n${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky, ${T.healedSteps} healed step(s) in ${((report.finishedAt - report.startedAt) / 1000).toFixed(1)}s`);
+  const causes = triageLines(report);
+  if (causes.length) io.out(`\nWhy tests failed (${causes.length} root cause${causes.length > 1 ? 's' : ''}):\n${causes.map((l) => `  - ${l}`).join('\n')}`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
   const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;
   if (uploadTo) await sendReport(report, uploadTo, values.workspace ?? env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? env.STUDIO_TOKEN, io);

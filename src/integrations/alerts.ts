@@ -1,3 +1,4 @@
+import { CATEGORY_LABEL } from '../triage/types.js';
 import { newId } from '../model/actions.js';
 import type { Store } from '../store/Store.js';
 import type { KeyProvider } from '../store/crypto.js';
@@ -42,6 +43,7 @@ interface Classified {
 const testOf = (r: RunRecord): AlertTest => ({
   testId: r.testId, testName: r.testName, outcome: r.outcome, ...(r.browser && r.browser !== 'chromium' ? { browser: r.browser } : {}), runId: r.id, source: r.source, attempts: r.attempts, durationMs: r.durationMs,
   error: r.error,
+  ...(r.triage ? { cause: `${CATEGORY_LABEL[r.triage.category]}: ${r.triage.headline}` } : {}),
   failedStep: r.failedStep !== undefined ? (() => {
     const s = r.steps.find((x) => x.index === r.failedStep);
     return { index: r.failedStep, name: s?.name ?? `Step ${r.failedStep + 1}`, ...(s?.visual ? { visual: s.visual } : {}) };
