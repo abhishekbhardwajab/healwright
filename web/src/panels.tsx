@@ -2,7 +2,7 @@ import { A11yPanel } from './a11y';
 import { useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
-import type { EditProposal } from './api';
+import type { CodegenResult, EditProposal, ExportFormat } from './api';
 import { describeAction } from '@model/actions';
 import { CATEGORY_LABEL } from '@triage/types';
 
@@ -324,16 +324,38 @@ export function Modal({ title, children, onClose }: { title: string; children: R
 }
 
 // ------------------------------------------------------------------------------------
-export function CodePanel({ code, fileName }: { code: string; fileName: string }) {
+export function CodePanel({ result, fallbackName, formats, format, onFormat }: {
+  result: CodegenResult; fallbackName: string; formats: ExportFormat[]; format: string; onFormat: (f: string) => void;
+}) {
   const [copied, setCopied] = useState(false);
+  const { code } = result;
+  const fileName = result.fileName ?? fallbackName;
+  const current = formats.find((f) => f.id === format);
   return (
     <div className="flex flex-col h-full">
-      <div className="flex gap-2 p-2 border-b border-slate-200">
+      <div className="flex flex-wrap items-center gap-2 p-2 border-b border-slate-200">
+        {formats.length > 0 && (
+          <label className="text-xs text-slate-600 flex items-center gap-1">Export as
+            <select className="border border-slate-300 rounded px-1 py-0.5 text-xs" value={format} onChange={(e) => onFormat(e.target.value)} data-testid="code-format">
+              {[...new Set(formats.map((f) => f.framework))].map((fw) => (
+                <optgroup key={fw} label={fw}>
+                  {formats.filter((f) => f.framework === fw).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+        )}
         <Btn onClick={() => { void navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy code'}</Btn>
-        <Btn onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download .spec.ts</Btn>
+        <Btn onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download {fileName}</Btn>
+        {current && current.id !== 'playwright-ts' && <span className="text-[11px] text-slate-500">{current.framework} {current.version}. Whole folders with a pinned project file: <code>healwright export --format {current.id}</code></span>}
       </div>
+      {!!result.warnings?.length && (
+        <ul className="text-[11px] text-amber-800 bg-amber-50 border-b border-amber-200 px-3 py-1 list-disc list-inside" data-testid="code-warnings">
+          {result.warnings.map((w) => <li key={w}>{w}</li>)}
+        </ul>
+      )}
       <div className="flex-1 min-h-0" data-testid="code">
-        <Editor language="typescript" value={code} theme="vs" options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, wordWrap: 'on' }}
+        <Editor language={result.editorLanguage ?? 'typescript'} value={code} theme="vs" options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, wordWrap: 'on' }}
           loading={<pre className="p-2 text-xs">{code}</pre>} />
       </div>
       <pre className="sr-only" data-testid="code-text">{code}</pre>
