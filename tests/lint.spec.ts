@@ -47,6 +47,11 @@ test('each rule fires on the habit it is about', () => {
 
   // ends without a check; sign-up with a fixed email; very long test
   expect(rules(tc('Click only', [step({ type: 'click', target: target(sel('role', 'button')) }), check(), step({ type: 'click', target: target(sel('role', 'button')) })]))).toEqual(['ends-without-check']);
+  // API steps with checks and visual snapshots count as checks; an API step without checks does not.
+  const api = (asserts: unknown[]) => step({ type: 'api', request: { method: 'GET', url: 'http://app.test/api/me' }, asserts } as Partial<Action> & { type: 'api' });
+  expect(rules(tc('API checked', [step({ type: 'navigate', url: 'http://app.test/' }), api([{ kind: 'status', op: 'equals', expected: '200' }])]))).toEqual([]);
+  expect(rules(tc('API unchecked', [step({ type: 'navigate', url: 'http://app.test/' }), api([])]))).toEqual(['no-assertion']);
+  expect(rules(tc('Looks right', [step({ type: 'navigate', url: 'http://app.test/' }), step({ type: 'snapshot' } as Partial<Action> & { type: 'snapshot' })]))).toEqual([]);
   expect(rules(tc('Sign up', [step({ type: 'fill', target: target(sel('label', 'Email')), value: 'ab@example.com' }), check()]))).toEqual(['hardcoded-unique-data']);
   expect(rules(tc('Profile', [step({ type: 'fill', target: target(sel('label', 'Email')), value: 'ab@example.com' }), check()]))).toEqual([]);
   expect(rules(tc('Long', [...Array.from({ length: 41 }, () => step({ type: 'click', target: target(sel('role', 'button')) })), check()]))).toContain('long-test');

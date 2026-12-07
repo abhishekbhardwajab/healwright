@@ -136,10 +136,12 @@ export function lintTest(t: TestCase): Finding[] {
     }
   });
 
-  const checks = live.filter((a) => a.type === 'assert');
+  // A check is an assertion, a visual snapshot, or an API step with at least one check of the response.
+  const isCheck = (a: Action) => a.type === 'assert' || a.type === 'snapshot' || (a.type === 'api' && a.asserts.length > 0);
+  const checks = live.filter(isCheck);
   if (live.length && !checks.length) {
     push('no-assertion', { message: 'The test never checks anything', why: 'A test that only clicks passes even when the page shows an error. Add at least one check of what the user should see.' });
-  } else if (live.length && !['assert', 'wait'].includes(live[live.length - 1].type)) {
+  } else if (live.length && !isCheck(live[live.length - 1]) && live[live.length - 1].type !== 'wait') {
     const last = live[live.length - 1];
     push('ends-without-check', { step: acts.indexOf(last), message: `The last step (${last.name || describeAction(last)}) is not checked`, why: 'The final action could fail silently (nothing saved, an error toast) and the test still passes.' });
   }
