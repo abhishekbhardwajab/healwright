@@ -18,7 +18,11 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
 | 🩺 | [Failure triage](#failure-triage) | Every failure labelled product bug, environment, test data, behaviour change, broken locator, slowness or flaky, with the evidence and grouped by root cause | [TRIAGE.md](docs/TRIAGE.md) |
 | 🩺 | [Test doctor](#test-doctor) | Finds fixed waits, fragile locators, missing checks, plain-text passwords and copied steps, with one-click fixes, in the studio and CI | [TEST_DOCTOR.md](docs/TEST_DOCTOR.md) |
+| 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
+| 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
+| 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
+| 🛰 | [Network rules](#network-rules-block-fake-or-slow-down-requests) | Block flaky third parties, fake API answers and errors, slow an API down, fail when a call never happens | [NETWORK.md](docs/NETWORK.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
@@ -26,6 +30,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
 | 🪟 | [Windows desktop apps](#windows-desktop-apps) | Record and replay Win32/WPF/UWP apps through WinAppDriver or Appium, with the same self-healing; healwright also runs on Windows | [WINDOWS.md](docs/WINDOWS.md) |
+| 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
 
 ### Finding your way around
 
@@ -89,6 +94,10 @@ Every failed or flaky test gets a verdict: **product bug** (a 500 or a JavaScrip
 
 The **🩺** tab scores the open test and lists what will make it flaky, slow or unsafe: fixed waits, CSS/XPath locators, locators that matched several elements, no checks, passwords stored in plain text, tokens in URLs, hard-coded sign-up emails. Most have a **Fix** button (a fixed wait becomes "wait for the next element", a fragile locator is swapped for a recorded role or label, a password moves to a secret). `healwright lint` runs the same checks in CI, `--fix` applies them, and across a workspace it finds duplicate tests and sign-in steps copied into many tests. See **[docs/TEST_DOCTOR.md](docs/TEST_DOCTOR.md)**.
 
+### Test data
+
+Type `${fake.email}`, `${unique}`, `${date:+3d}` or `${random.int:1:100}` into any value, and each run gets fresh data, so tests stop failing with "already registered". Values stay the same within a run (fill `${fake.email}`, then check the page says `Welcome ${fake.email}`) and every run records a seed to replay the exact same values. Paste a CSV under **Data rows** to run one test once per row (admin, editor, viewer), in the studio, in CI (`--data-rows users.csv`) and in exported Playwright code. See **[docs/TEST_DATA.md](docs/TEST_DATA.md)**.
+
 ### Run in CI
 
 Export tests, commit them with your app, and run them headless on every change. `healwright run` writes JUnit XML, a single-file HTML report, `results.json` and screenshots, retries failures and reports tests that pass only on a retry as flaky, and exits 0 / 1 / 2 for passed / failed / configuration error.
@@ -107,6 +116,24 @@ The repository is also a GitHub Action (`uses: abhishekbhardwajab/healwright@mai
 Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a test reaches is checked with axe-core, plus a healwright check that every element the test clicks or types into works from the keyboard. Results list each rule with its impact, WCAG criterion, who it blocks and how to fix it; Claude can explain any violation and propose corrected HTML. `--a11y-fail-on serious` turns it into a CI gate, and the dashboard tracks accessibility debt over time. See **[docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)**.
 
 ![Accessibility on the dashboard](docs/screenshots/a11y-dashboard.png)
+
+### Environments: dev, staging, production
+
+**🌐 Environments** keeps one profile per place your app runs. A profile has a **base URL** (it replaces the site the test was recorded on), **variables** for `${name}` in steps, and **secrets** such as a staging password (encrypted, write-only). Pick the environment next to **▶ Run test**, mark one as the default, and mark production as **protected** so every run has to confirm it. The page also checks a test against an environment before you run it: which URLs move, which variables come from where, and which secrets are missing. In CI, download the profiles as `healwright.environments.json` and run `healwright run --env staging`; secrets come from the CI variables the file names. See **[docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md)**.
+
+![Environments page](docs/screenshots/environments.png)
+
+### Shared steps, saved sign-in and clean-up
+
+**🧩 Shared steps** turns steps that many tests repeat (Log in, Add to cart) into one reusable piece: pick a test and a step range, name it, and the test now runs it with a single step. Add it to other tests from the same page, with per-test values for its `${name}` placeholders. When the sign-in page changes, fix the shared steps once; fixes found during a run inside them are offered as fixes to the shared steps. Tick **Reuse sign-in** and only the first test of a run signs in: later ones start from the saved cookies and storage (memory only, 15 minutes by default). Mark a step **Always run** for clean-up that must happen even after a failure. See **[docs/SHARED_STEPS.md](docs/SHARED_STEPS.md)**.
+
+![Shared steps page](docs/screenshots/shared-steps.png)
+
+### Network rules: block, fake or slow down requests
+
+**🛰 Network** gives each test control over what its browser talks to. Block analytics, ads and chat widgets (one click for the common ones) so they stop slowing tests down and failing at random; give an API a **fake answer** or an **error** to test empty and error screens without touching the backend; **slow down** an API to check loading states; or **watch** a call and fail the run if it never happens ("checkout must call /api/orders"). After a run, each rule shows how many requests it matched. Rules travel with the test into CI and into the exported Playwright code; `healwright run --block trackers` blocks the common third parties for a whole run. See **[docs/NETWORK.md](docs/NETWORK.md)**.
+
+![Network rules for a test](docs/screenshots/network.png)
 
 ### Bug reports from failed runs
 
@@ -175,6 +202,14 @@ npx healwright run notepad.json --windows-driver http://127.0.0.1:4723
 
 See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full test suite also run on Windows, checked in CI on `windows-latest`.
 
+### Mobile web and native apps
+
+Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record: clicks become taps and drags become swipes, with the device's viewport, user agent and touch. Run the same test on another device from *Run settings* or with `healwright run --device "Pixel 7"`. Pick **Android app** or **iOS app** instead to record a native app through Appium: the device screen appears in the studio, and each tap gets ranked locators (accessibility id, resource id, text). Native tests replay with fallback healing and export as a WebdriverIO script. See **[docs/MOBILE.md](docs/MOBILE.md)**.
+
+| Mobile web on an iPhone | Native Android app |
+|---|---|
+| ![Recording on an emulated iPhone](docs/screenshots/mobile-web-recording.png) | ![Recording an Android app](docs/screenshots/mobile-native-recording.png) |
+
 ## Documentation
 
 | Document | What it covers |
@@ -183,12 +218,16 @@ See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full tes
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Feature status, architecture, sequence diagram, roadmap, known limitations, AI design |
 | [docs/TRIAGE.md](docs/TRIAGE.md) | Failure triage: evidence, categories, root-cause groups |
 | [docs/TEST_DOCTOR.md](docs/TEST_DOCTOR.md) | Test doctor checks, fixes, `healwright lint`, API |
+| [docs/TEST_DATA.md](docs/TEST_DATA.md) | Generated values, seeds, data-driven runs |
 | [docs/API_STEPS.md](docs/API_STEPS.md) | API request steps: checks, cookies, secrets, saved values, generated code |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
 | [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
+| [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) | Environment profiles: base URL, variables, secrets, protected environments, `--env` in CI |
+| [docs/SHARED_STEPS.md](docs/SHARED_STEPS.md) | Shared steps, reuse sign-in, always-run clean-up steps |
+| [docs/NETWORK.md](docs/NETWORK.md) | Network rules: block, fake answers, errors, delays, must-call checks, `--block` in CI |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -196,7 +235,10 @@ See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full tes
 | [docs/SSO.md](docs/SSO.md) | Google, Microsoft and OIDC set-up, sign-in rules, the extension |
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
+| [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
 | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
+| [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | Load test: how to run it, measured throughput and latency, bottlenecks |
+| [docs/SECURITY.md](docs/SECURITY.md) | Security reviews: findings, fixes, residual risks, hardening checklist |
 | [docs/schema.sql](docs/schema.sql) | PostgreSQL schema (target design) |
 
 ## How to run (step by step)
@@ -344,6 +386,8 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `AUTH_PROXY_SECRET`, `AUTH_PROXY_EMAIL_HEADER`, `AUTH_PROXY_NAME_HEADER`, `AUTH_ADMINS` | | `AUTH_MODE=proxy` settings (docs/TEAM.md) |
 | `SSO_GOOGLE_*`, `SSO_MICROSOFT_*`, `SSO_OIDC_*`, `SSO_ALLOWED_DOMAINS`, `PUBLIC_URL` | | Single sign-on providers and who may sign in (`AUTH_MODE=sso`, or `local` for passwords plus SSO). See [docs/SSO.md](docs/SSO.md). |
 | `ALLOWED_HOSTS` | loopback | Comma-separated extra hostnames accepted in the `Host` header (anti DNS-rebinding). Add your public hostname when exposing the studio. |
+| `BROWSER_NETWORK` | `default` | What the recording/replay browser may reach. `default`: any http(s) site except cloud metadata endpoints. `public`: also refuses private, loopback and link-local addresses for every request a page makes. Use `public` for shared studios. |
+| `BROWSER_ALLOWED_HOSTS` | unset | With `BROWSER_NETWORK=public`: internal hosts (`host` or `host:port`, comma-separated) you still test, e.g. a staging site |
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
 | `ANTHROPIC_API_KEY` | unset | Enables AI self-healing, prompt editing and AI-written test plans with Claude |
@@ -362,6 +406,8 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |
 | `WINDOWS_APPS` | unset | Windows desktop apps the studio may launch (paths, exe names, UWP ids; `attach`, `*`). Unset = Windows runs off. See docs/WINDOWS.md. |
 | `WINDOWS_DRIVER_URL` | `http://127.0.0.1:4723` | WinAppDriver / Appium URL for Windows desktop tests |
+| `APPIUM_URL` | `http://127.0.0.1:4723` | Appium server for native app tests (docs/MOBILE.md) |
+| `APPIUM_ALLOWED_URLS` | unset | Other Appium servers or device-cloud hubs tests may use, comma-separated; cloud credentials go here, never in tests |
 | `PLANNER` | on | `off` turns the QA test planner off |
 | `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
 | `CONFLUENCE_ALLOWED_HOSTS` | `INTEGRATION_ALLOWED_HOSTS` | Private hosts the planner may read Confluence pages from (a self-hosted Confluence). See docs/PLANNER.md. |
@@ -382,7 +428,8 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **Loopback by default.** It binds `127.0.0.1`, so nothing on your network can reach it. Expose it deliberately with `HOST=0.0.0.0`, which then requires sign-in or a `STUDIO_TOKEN`.
 - **Accounts and roles when shared.** With `AUTH_MODE=local`, `sso` or `proxy`, every API call, WebSocket message and screenshot is checked against the caller's workspace role; outsiders cannot even learn that a test exists. Passwords are scrypt-hashed, session cookies are `HttpOnly` and `SameSite=Strict`, and sign-ins are rate limited and audited (docs/TEAM.md).
 - **Same-origin only.** The API and WebSocket reject requests from other websites (Origin/Host checks), so a page you happen to be visiting can't drive your studio or watch your recordings. The one exception is the healwright Chrome extension, allowed by its exact id (`EXTENSION_ORIGINS`), which still needs the same token or account as any other client.
-- **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked.
+- **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked, and cloud metadata endpoints (169.254.169.254 and friends) are never opened. For a shared studio, `BROWSER_NETWORK=public` also keeps the browser off the server's own network.
+- **Safe code export.** Every value from a test (names, selectors, numbers, page variables, regexes) is escaped or validated before it is written into an exported `.spec.ts`, so an imported or teammate-edited test cannot smuggle code into a file someone later runs.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
 - **Encrypted at rest.** `data/db.json` is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. An existing plain-text `db.json` is encrypted on the next start.
 - **Rate limited.** Each client gets a budget of API calls (300 burst, 10/s), a tighter one for starting recordings, runs and AI calls (20 burst, one every 2 s), and at most 20 WebSocket connections. JSON bodies are capped at 2 MB (15 MB for file uploads) and WebSocket messages at 256 KB. Normal use never hits these.
@@ -407,7 +454,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 219 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 309 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
@@ -422,9 +469,17 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # delivery against fake servers, flaky vs real failures, cool-downs, retries, UI),
                   # 14 accessibility tests (WCAG knowledge base, axe-core scans per page, keyboard check, fail gate,
                   # secret masking, CLI reports, history/insights, AI advice, studio UI and dashboard),
+                  # 5 environment tests (roles, sealed secrets, protected runs, --env in CI, the Environments page),
+                  # 6 shared-steps tests (resolving, saved sign-in reuse, clean-up steps, heals into flows, CI, the page),
+                  # 6 network-rule tests (validation, block/fake/fail/delay/watch in real Chromium, code export,
+                  # API, --block in CI, the Network page),
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
                   # 19 Windows desktop tests (UIA locators, replay, fallback and AI healing, recorder conversion,
                   # WebdriverIO export, CLI, studio allow list) against a fake Windows driver,
+                  # 26 security-sweep tests (code-export injection, setup takeover, browser network guard,
+                  # viewport limits, IPv6 SSRF forms),
+                  # 16 mobile tests (device emulation, tap/swipe recording and replay, generated device specs,
+                  # native Appium engine/recorder/locators against a fake Appium server, API, CLI --device, UI),
                   # 7 API step tests (paths and checks, cookie session, saved values, secret masking,
                   # generated code run by Playwright Test, CLI report, UI),
                   # 10 visual snapshot tests (pixel diff, baseline store, masks, AI noise check, approval API,
@@ -433,6 +488,7 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # flakiness and alerts; Firefox/WebKit parts skip when those engines are not installed),
                   # plus 2 live-Claude tests that are skipped unless ANTHROPIC_API_KEY is set
 npm run metrics   # writes docs/TEST_RESULTS.md from the last run
+npm run load-test # starts a throwaway studio and load-tests it (docs/LOAD_TEST.md)
 npm run typecheck
 ```
 

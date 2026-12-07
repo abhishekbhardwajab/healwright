@@ -9,6 +9,8 @@ interface Props {
   /** The session records in a live browser window; this view mirrors it. */
   live?: boolean;
   windowClosed?: boolean;
+  /** Touch device (emulated phone or native app): clicks are taps, drags are swipes. */
+  touch?: string;
 }
 
 /**
@@ -16,12 +18,13 @@ interface Props {
  * keyboard input to the real Chromium page, where Playwright dispatches it as
  * trusted input (so the injected recorder sees genuine user events).
  */
-export function BrowserView({ sessionId, viewport, send, registerFrameSink, mode, live, windowClosed }: Props) {
+export function BrowserView({ sessionId, viewport, send, registerFrameSink, mode, live, windowClosed, touch }: Props) {
   const img = useRef<HTMLImageElement>(null);
   const lastMove = useRef(0);
 
   useEffect(() => {
-    registerFrameSink((data) => { if (img.current) img.current.src = `data:image/jpeg;base64,${data}`; });
+    // Web sessions stream JPEG; native app sessions send PNG screenshots.
+    registerFrameSink((data) => { if (img.current) img.current.src = `data:image/${data.startsWith('iVBOR') ? 'png' : 'jpeg'};base64,${data}`; });
   }, [registerFrameSink]);
 
   const pos = (e: React.MouseEvent | React.WheelEvent) => {
@@ -37,7 +40,7 @@ export function BrowserView({ sessionId, viewport, send, registerFrameSink, mode
         <div className="max-w-sm text-center space-y-1">
           <div className="text-2xl" aria-hidden>⏺️</div>
           <p className="font-medium text-slate-700">The browser opens here when you record</p>
-          <p className="text-xs">Enter any URL above and press Record. Tick "Live window" to record in a real browser window instead of this view.</p>
+          <p className="text-xs">Enter any URL above and press Record. Pick a phone to test the mobile site, or an Android/iOS app. Tick "Live window" to record in a real browser window instead of this view.</p>
         </div>
       </div>
     );
@@ -69,6 +72,7 @@ export function BrowserView({ sessionId, viewport, send, registerFrameSink, mode
       />
       {live && !windowClosed && <div data-testid="live-banner" className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-indigo-600/90 text-white text-xs px-3 py-1 rounded shadow pointer-events-none">Live window: work in the browser window that opened. This view mirrors it.</div>}
       {live && windowClosed && <div data-testid="live-closed" className="absolute inset-0 flex items-center justify-center bg-slate-800/90 text-white text-sm p-6 text-center">The live browser window was closed. Press Stop to save, or enter a URL to open it again.</div>}
+      {touch && mode === 'record' && <div data-testid="touch-banner" className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-slate-900/80 text-white text-[11px] px-3 py-1 rounded shadow pointer-events-none whitespace-nowrap">{touch}: click = tap · drag = swipe · type = text</div>}
       {mode === 'assert' && <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-orange-500 text-white text-xs px-3 py-1 rounded shadow">Click an element to add an assertion</div>}
       {mode === 'paused' && <div className="absolute top-2 left-1/2 -translate-x-1/2 bg-amber-500 text-white text-xs px-3 py-1 rounded shadow">Recording paused: interactions are not captured</div>}
     </div>

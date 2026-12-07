@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mobile shop</title><link rel="stylesheet" href="style.css">
+<style>
+  .menu-btn{display:none} .desktop-nav{display:block}
+  @media (max-width:600px){ .menu-btn{display:inline-block} .desktop-nav{display:none} }
+  #drawer{display:none;border:1px solid #ddd;padding:8px} #drawer.open{display:block}
+  .carousel{overflow:hidden;width:100%;border:1px solid #ccc;border-radius:8px;touch-action:pan-y;user-select:none}
+  .track{display:flex;transition:transform .2s} .slide{min-width:100%;height:140px;display:flex;align-items:center;justify-content:center;font-size:20px}
+  .slide:nth-child(1){background:#fee2e2}.slide:nth-child(2){background:#dcfce7}.slide:nth-child(3){background:#dbeafe}
+</style></head>
+<body>
+<header>
+  <h1>Mobile shop</h1>
+  <button class="menu-btn" aria-label="Open menu" aria-expanded="false">☰</button>
+  <nav class="desktop-nav" aria-label="Main"><a href="#">Deals</a> <a href="#">Cart</a></nav>
+  <div id="drawer" role="navigation" aria-label="Mobile menu"><a href="#deals">Deals</a><br><a href="#cart">Cart</a></div>
+</header>
+<p>Input: <strong id="input-kind">unknown</strong></p>
+<section aria-label="Offers">
+  <div class="carousel" id="carousel"><div class="track" id="track">
+    <div class="slide">Offer 1 of 3</div><div class="slide">Offer 2 of 3</div><div class="slide">Offer 3 of 3</div>
+  </div></div>
+  <p id="slide-status" role="status">Showing offer 1</p>
+</section>
+<button id="add">Add to cart</button>
+<p id="cart-status">Cart: 0</p>
+<div class="spacer"></div>
+<p>End of page</p>
+<script>
+  document.getElementById('input-kind').textContent = ('ontouchstart' in window) && navigator.maxTouchPoints > 0 ? 'touch' : 'mouse';
+  const btn = document.querySelector('.menu-btn'), drawer = document.getElementById('drawer');
+  btn.addEventListener('click', () => { const open = drawer.classList.toggle('open'); btn.setAttribute('aria-expanded', String(open)); });
+  let n = 0; document.getElementById('add').addEventListener('click', () => { document.getElementById('cart-status').textContent = 'Cart: ' + (++n); });
+  // Touch carousel: swipe left/right to change slide (touch events only, like most mobile carousels).
+  let idx = 0, x0 = null; const track = document.getElementById('track'), c = document.getElementById('carousel');
+  const show = () => { track.style.transform = `translateX(${-idx * 100}%)`; document.getElementById('slide-status').textContent = 'Showing offer ' + (idx + 1); };
+  c.addEventListener('touchstart', (e) => { x0 = e.changedTouches[0].clientX; }, { passive: true });
+  c.addEventListener('touchend', (e) => {
+    if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 40) { idx = Math.max(0, Math.min(2, idx + (dx < 0 ? 1 : -1))); show(); }
+  });
+</script>
+</body></html>

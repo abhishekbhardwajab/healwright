@@ -83,6 +83,8 @@ export interface RunRecord {
   /** The CI upload this run came from. */
   batchId?: string;
   ci?: CiMetadata;
+  /** Environment profile the run used (e.g. "staging"). */
+  environment?: string;
   error?: string;
   failedStep?: number;
   /** Failure triage verdict (failed and flaky runs). */
@@ -91,6 +93,8 @@ export interface RunRecord {
   heals: HealRecord[];
   /** Accessibility scan summary, when the run checked WCAG. */
   a11y?: RunA11yRecord;
+  /** Emulated device (mobile web) or native platform + device the run used. */
+  device?: string;
 }
 
 /** Compact accessibility result kept in history (no HTML snippets). */
@@ -112,6 +116,7 @@ export interface RunBatch {
   startedAt: number;
   finishedAt: number;
   ci: CiMetadata;
+  environment?: string;
   /** Engines the uploaded run covered (absent = chromium only). */
   browsers?: BrowserName[];
   totals: { total: number; passed: number; failed: number; flaky: number; healedSteps: number };

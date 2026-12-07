@@ -1,6 +1,9 @@
+import { generatedCode } from '../data/codegen.js';
+import { isGenerator } from '../data/generators.js';
 import type { Action, ElementTarget, TestCase, Assertion } from '../model/actions.js';
 import { describeAction } from '../model/actions.js';
-import { frameRootCode, locatorCode } from '../selectors/locator.js';
+import { frameRootCode, jsInt, jsString, locatorCode } from '../selectors/locator.js';
+import { flattenFlows } from '../flows/resolve.js';
 
 export interface CodegenOptions {
   /** Hoist locators used more than once into named constants. */
@@ -11,18 +14,52 @@ export interface CodegenOptions {
   stepComments?: boolean;
 }
 
-const q = (s: string) => `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
-const re = (s: string) => `/${s.replace(/\//g, '\\/')}/`;
+// Everything below writes values from a test into TypeScript source. A test can
+// come from an imported file or a teammate's edit, so no value is trusted to be
+// well-formed: strings go through jsString, numbers through jsInt, identifiers
+// through ident, and comments through comment (all line terminators removed).
+const q = jsString;
+/**
+ * A regular expression literal. Every "/" is escaped, every backslash keeps
+ * its partner, and line terminators become escapes, so no pattern can end the
+ * literal early. A pattern that is not a valid regular expression becomes
+ * new RegExp('...'), which fails at run time instead of breaking the file.
+ */
+const re = (raw: unknown) => {
+  const s = String(raw ?? '');
+  try { new RegExp(s); } catch { return `new RegExp(${q(s)})`; }
+  const lt: Record<string, string> = { '\n': 'n', '\r': 'r', '\u2028': 'u2028', '\u2029': 'u2029' };
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\') {
+      const n = s[i + 1];
+      if (n === undefined) out += '\\\\';
+      else { out += '\\' + (lt[n] ?? n); i++; }
+    } else if (c === '/') out += '\\/';
+    else if (lt[c]) out += '\\' + lt[c];
+    else out += c;
+  }
+  return `/${out || '(?:)'}/`;
+};
+/** One-line comment text: CR, LF, U+2028 and U+2029 all end a // comment in JavaScript. */
+const comment = (s: unknown) => String(s ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ');
+/** Page variables are page, page1, page2...; anything else falls back to page. */
+const ident = (s: unknown, fallback = 'page') => (typeof s === 'string' && /^page\d{0,4}$/.test(s) ? s : fallback);
+/** Environment variable names for secrets. */
+const envVar = (s: string) => (/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(s) ? `process.env.${s}` : `process.env[${q(s)}]`);
 
 /**
  * Generate a standalone @playwright/test spec from the action model.
  * Pure function: no browser needed, safe to call on every edit.
  */
-export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'>, opts: CodegenOptions = {}): string {
+export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'dataRows' | 'device' | 'viewport' | 'network'>>, opts: CodegenOptions = {}): string {
   const o = { reuseLocators: true, fallbackComments: false, stepComments: true, ...opts };
-  const actions = test.actions.filter((a) => !a.disabled);
+  // Shared steps are written out in place (resolve them first to include their steps).
+  const actions = flattenFlows(test.actions).filter((a) => !a.disabled);
   const lines: string[] = [];
-  const out = (s = '') => lines.push(s ? '  ' + s : '');
+  let pad = '  ';
+  const out = (s = '') => lines.push(s ? pad + s : '');
 
   // Test data: variables become env-overridable constants; secrets come only from env.
   const varNames = Object.keys(test.variables ?? {});
@@ -55,15 +92,69 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     return hoisted.get(code) ?? code;
   };
 
-  lines.push(`import { test, expect } from '@playwright/test';`);
+  // ${name} references: variables, data-row columns, generators.
+  const rows = test.dataRows?.length ? test.dataRows : undefined;
+  const rowCols = new Set(rows?.flatMap((r) => Object.keys(r)) ?? []);
+  const texts = actions.flatMap((a) => (a.type === 'fill' && !a.secretVariable ? [a.value] : a.type === 'select' ? a.values : a.type === 'assert' && !a.assertion.regex && a.assertion.expected ? [a.assertion.expected] : []));
+  const exprs = texts.flatMap((v) => [...v.matchAll(/\$\{([^{}]+)\}/g)].map((m) => m[1]));
+  const gen = generatedCode(exprs.filter((e) => !varNames.includes(e) && !rowCols.has(e)));
+
+  const device = test.device;
+  const usesSwipe = actions.some((a) => a.type === 'swipe');
+  lines.push(`import { test, expect${device ? ', devices' : ''} } from '@playwright/test';`);
+  if (usesSwipe) lines.push(`import type { Locator, Page } from '@playwright/test';`);
   lines.push('');
+  if (device) {
+    // defaultBrowserType is dropped: it can only be set per project, and the test should run in any browser.
+    lines.push(`// Mobile web: emulates ${device.name}${device.landscape ? ' in landscape' : ''} (viewport, user agent, touch).`);
+    lines.push(`const { defaultBrowserType: _browser, ...device } = devices[${q(device.name)}];`);
+    if (device.landscape && test.viewport) lines.push(`test.use({ ...device, viewport: { width: ${jsInt(test.viewport.width)}, height: ${jsInt(test.viewport.height)} } });`);
+    else lines.push('test.use(device);');
+    lines.push('');
+  }
   if (varNames.length) {
     lines.push('const testData = {');
     for (const v of varNames) lines.push(`  ${safeKey(v)}: process.env.${envName(v)} ?? ${q(test.variables[v])},`);
     lines.push('};');
     lines.push('');
   }
-  lines.push(`test(${q(test.name || 'Recorded flow')}, async ({ page }) => {`);
+  lines.push(...gen.prelude);
+  const testStart = lines.length;
+  if (rows) {
+    lines.push(`// Data-driven: one test per row; each column is available as row.<column>.`);
+    lines.push(`const rows: Array<Record<string, string>> = ${JSON.stringify(rows, null, 2).replace(/\n/g, '\n')};`);
+    lines.push('');
+    lines.push('for (const [i, row] of rows.entries()) {');
+    lines.push(`test(\`\${${q(test.name || 'Recorded flow')}} [row \${i + 1}]\`, async ({ page }) => {`);
+  } else lines.push(`test(${q(test.name || 'Recorded flow')}, async ({ page }) => {`);
+  if (gen.init) { out(gen.init); if (!hoisted.size) out(); }
+  const rules = (Array.isArray(test.network) ? test.network : []).filter((r) => !r.disabled);
+  const counters: Array<{ name: string; url: string }> = [];
+  if (rules.length) {
+    out('// Network rules (healwright): fake, block or watch requests for every tab');
+    rules.forEach((r, i) => {
+      // A /regex/ goes through re() (escaped literal), so a rule can never inject code into the spec.
+      const rx = /^\/(.+)\/([gimsuy]*)$/.exec(String(r.url ?? ''));
+      const flags = rx ? [...new Set(rx[2])].join('') : '';
+      const lit = rx ? re(rx[1]) : '';
+      const matcher = !rx ? q(r.url) : lit.startsWith('/') ? lit + flags : `new RegExp(${q(rx[1])}, ${q(flags)})`;
+      const counter = r.expectCalled ? `calls${i + 1}` : '';
+      if (counter) { out(`let ${counter} = 0;`); counters.push({ name: counter, url: r.url }); }
+      const body: string[] = [];
+      if (r.method) body.push(`if (route.request().method() !== ${q(r.method)}) return route.fallback();`);
+      if (counter) body.push(`${counter}++;`);
+      switch (r.action) {
+        case 'block': body.push(`await route.abort('blockedbyclient');`); break;
+        case 'mock': case 'fail': body.push(`await route.fulfill({ status: ${jsInt(r.status ?? (r.action === 'fail' ? 500 : 200))}${r.contentType ? `, contentType: ${q(r.contentType)}` : ''}, body: ${q(r.body ?? '')} });`); break;
+        case 'delay': body.push(`await new Promise((r) => setTimeout(r, ${jsInt(r.delayMs ?? 2000)}));`, 'await route.fallback();'); break;
+        case 'watch': body.push('await route.fallback();'); break;
+      }
+      out(`await page.context().route(${matcher}, async (route) => {${r.note ? ` // ${comment(r.note)}` : ''}`);
+      for (const l of body) out('  ' + l);
+      out('});');
+    });
+    out();
+  }
   if (hoisted.size) {
     for (const [code, name] of hoisted) out(`const ${name} = ${code};`);
     out();
@@ -72,41 +163,75 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
   // Values saved by API steps become constants in the spec.
   const extracted = new Set(actions.flatMap((a) => (a.type === 'api' ? (a.extract ?? []).map((x) => x.variable) : [])));
   const fillValue = (v: string) => {
-    if ((!varNames.length && !extracted.size) || !/\$\{[\w.]+\}/.test(v)) return q(v);
-    const tpl = v.replace(/`/g, '\\`').replace(/\$\{([\w.]+)\}/g, (_m, n) => (extracted.has(n) ? `\${${safeIdent(n)}}` : varNames.includes(n) ? `\${testData.${safeKey(n)}}` : `\\\${${n}}`));
-    return '`' + tpl + '`';
+    let any = false;
+    // Any "${" that is not a complete ${name} reference is escaped first, so a value can never open an expression in the generated code.
+    const tpl = v.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{(?![^{}]+\})/g, '\\${').replace(/(?<!\\)\$\{([^{}]+)\}/g, (m, n: string) => {
+      const ref = extracted.has(n) ? safeIdent(n) : rowCols.has(n) ? `row[${q(n)}]` : varNames.includes(n) ? `testData.${safeKey(n)}` : isGenerator(n) ? gen.ref(n) : undefined;
+      if (!ref) return '\\' + m;
+      any = true;
+      return `\${${ref}}`;
+    });
+    return any ? '`' + tpl + '`' : q(v);
   };
 
-  for (const a of actions) {
-    const p = a.pageAlias || 'page';
-    if (o.stepComments) out(`// ${a.name || describeAction(a)}`.replace(/\n/g, ' '));
+  // Clean-up steps run in a finally block, so they run even when a step fails.
+  const main = actions.filter((a) => !a.always);
+  const cleanup = actions.filter((a) => a.always);
+  const emit = (a: Action) => {
+    const p = ident(a.pageAlias);
+    if (o.stepComments) out(`// ${comment(a.name || describeAction(a))}`);
     const pre: string[] = [];
     const post: string[] = [];
     if (a.signals?.dialog) {
       const d = a.signals.dialog;
-      pre.push(`${p}.once('dialog', (dialog) => dialog.${d.response}(${d.response === 'accept' && d.promptText !== undefined ? q(d.promptText) : ''}));`);
+      pre.push(`${p}.once('dialog', (dialog) => dialog.${d.response === 'accept' ? 'accept' : 'dismiss'}(${d.response === 'accept' && d.promptText !== undefined ? q(d.promptText) : ''}));`);
     }
     if (a.signals?.popup) {
-      pre.push(`const ${a.signals.popup}Promise = ${p}.waitForEvent('popup');`);
-      post.push(`const ${a.signals.popup} = await ${a.signals.popup}Promise;`);
+      const popup = ident(a.signals.popup, `page${actions.indexOf(a) + 1}`);
+      pre.push(`const ${popup}Promise = ${p}.waitForEvent('popup');`);
+      post.push(`const ${popup} = await ${popup}Promise;`);
     }
     if (a.signals?.download) {
-      const v = `download${a.id.replace(/\W/g, '').slice(-6)}`;
+      const v = `download${String(a.id ?? '').replace(/\W/g, '').slice(-6)}`;
       pre.push(`const ${v}Promise = ${p}.waitForEvent('download');`);
-      post.push(`const ${v} = await ${v}Promise; // ${a.signals.download.suggestedFilename}`);
+      post.push(`const ${v} = await ${v}Promise; // ${comment(a.signals.download.suggestedFilename)}`);
     }
     pre.forEach((l) => out(l));
     out(stepCode(a, p, loc, fillValue));
     post.forEach((l) => out(l));
     if (o.fallbackComments && a.target && a.target.selectors.length > 1) {
-      for (const s of a.target.selectors.slice(1, 4)) out(`//   fallback: ${locatorCode(frameRootCode(p, a.target.framePath), s)}`);
+      for (const s of a.target.selectors.slice(1, 4)) out(`//   fallback: ${comment(locatorCode(frameRootCode(p, a.target.framePath), s))}`);
     }
     if (o.stepComments) out();
-  }
+  };
+  if (cleanup.length) {
+    out('try {');
+    pad = '    ';
+    main.forEach(emit);
+    while (lines[lines.length - 1] === '') lines.pop();
+    pad = '  ';
+    out('} finally {');
+    pad = '    ';
+    out('// Clean-up: runs even if a step above failed');
+    cleanup.forEach(emit);
+    while (lines[lines.length - 1] === '') lines.pop();
+    pad = '  ';
+    out('}');
+  } else main.forEach(emit);
   while (lines[lines.length - 1] === '') lines.pop();
+  if (counters.length) {
+    out();
+    for (const c of counters) out(`expect(${c.name}, ${q(`a request matching ${c.url}`)}).toBeGreaterThan(0);`);
+  }
   lines.push('});');
+  if (rows) {
+    // indent the test inside the rows loop
+    for (let i = testStart + 4; i < lines.length; i++) if (lines[i]) lines[i] = '  ' + lines[i];
+    lines.push('}');
+  }
+  if (usesSwipe) lines.push('', ...SWIPE_HELPER);
   if (secretNames.length) {
-    lines.unshift(`// Secrets are never recorded. Provide them via environment variables: ${secretNames.join(', ')}`);
+    lines.unshift(`// Secrets are never recorded. Provide them via environment variables: ${comment(secretNames.join(', '))}`);
   }
   return lines.join('\n') + '\n';
 }
@@ -125,11 +250,11 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     case 'rightClick': return `await ${loc(p, a.target)}.click({ button: 'right' });`;
     case 'hover': return `await ${loc(p, a.target)}.hover();`;
     case 'fill':
-      if (a.secretVariable) return `await ${loc(p, a.target)}.fill(process.env.${a.secretVariable} ?? '');`;
+      if (a.secretVariable) return `await ${loc(p, a.target)}.fill(${envVar(a.secretVariable)} ?? '');`;
       return `await ${loc(p, a.target)}.fill(${fillValue(a.value)});`;
     case 'clear': return `await ${loc(p, a.target)}.clear();`;
     case 'press': return a.target ? `await ${loc(p, a.target)}.press(${q(a.key)});` : `await ${p}.keyboard.press(${q(a.key)});`;
-    case 'select': return `await ${loc(p, a.target)}.selectOption(${a.values.length === 1 ? q(a.values[0]) : `[${a.values.map(q).join(', ')}]`});`;
+    case 'select': return `await ${loc(p, a.target)}.selectOption(${a.values.length === 1 ? fillValue(a.values[0]) : `[${a.values.map(fillValue).join(', ')}]`});`;
     case 'check': return `await ${loc(p, a.target)}.check();`;
     case 'uncheck': return `await ${loc(p, a.target)}.uncheck();`;
     case 'setInputFiles': {
@@ -138,21 +263,24 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     }
     case 'scroll':
       return a.target
-        ? `await ${loc(p, a.target)}.evaluate((el) => el.scrollTo(${a.x}, ${a.y}));`
-        : `await ${p}.evaluate(() => window.scrollTo(${a.x}, ${a.y}));`;
+        ? `await ${loc(p, a.target)}.evaluate((el) => el.scrollTo(${jsInt(a.x)}, ${jsInt(a.y)}));`
+        : `await ${p}.evaluate(() => window.scrollTo(${jsInt(a.x)}, ${jsInt(a.y)}));`;
     case 'dragTo': return `await ${loc(p, a.target)}.dragTo(${loc(p, a.destination)});`;
+    case 'tap': return `await ${loc(p, a.target)}.tap();`;
+    case 'swipe': return `await swipe(${p}, ${a.target ? loc(p, a.target) : 'null'}, ${q(a.direction)}, ${a.distance});`;
     case 'wait':
       switch (a.wait) {
-        case 'timeout': return `await ${p}.waitForTimeout(${a.ms ?? 1000}); // prefer an assertion over a fixed wait`;
+        case 'timeout': return `await ${p}.waitForTimeout(${jsInt(a.ms ?? 1000)}); // prefer an assertion over a fixed wait`;
         case 'loadState': return `await ${p}.waitForLoadState(${q(a.loadState ?? 'load')});`;
         case 'url': return `await ${p}.waitForURL(${a.urlPattern ? re(a.urlPattern) : "'**'"});`;
         case 'elementVisible': return `await ${loc(p, a.target!)}.waitFor({ state: 'visible' });`;
         case 'elementHidden': return `await ${loc(p, a.target!)}.waitFor({ state: 'hidden' });`;
       }
       break;
-    case 'assert': return assertionCode(a.assertion, p, a.target ? loc(p, a.target) : undefined);
+    case 'assert': return assertionCode(a.assertion, p, a.target ? loc(p, a.target) : undefined, fillValue);
     case 'switchTab': return `await ${p}.bringToFront();`;
     case 'closeTab': return `await ${p}.close();`;
+    case 'useFlow': return `// Shared steps "${a.flowName.replace(/\n/g, ' ')}" were not loaded: export the test from the studio to include them`;
     case 'api': return apiCode(a, p, fillValue);
     case 'snapshot': {
       // Playwright Test keeps its own baselines (<spec>-snapshots/), created by the first run with --update-snapshots.
@@ -165,8 +293,38 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
       return `await expect(${a.target ? loc(p, a.target) : p}).toHaveScreenshot(${q(snapshotFile(a))}, { ${opts} });`;
     }
   }
-  return `// unsupported step ${(a as Action).type}`;
+  return `// unsupported step ${comment((a as Action).type)}`;
 }
+
+/** Emitted once into specs with swipe steps: a real touch drag (Chromium CDP), else synthetic touch events. */
+const SWIPE_HELPER = [
+  '/** Touch swipe from the element\'s centre (or the screen centre) by `distance` px. */',
+  "async function swipe(page: Page, target: Locator | null, direction: 'up' | 'down' | 'left' | 'right', distance: number) {",
+  '  const vp = page.viewportSize()!;',
+  '  const box = target ? await target.boundingBox() : null;',
+  '  const from = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : { x: vp.width / 2, y: vp.height / 2 };',
+  "  const to = { x: from.x + (direction === 'left' ? -distance : direction === 'right' ? distance : 0), y: from.y + (direction === 'up' ? -distance : direction === 'down' ? distance : 0) };",
+  '  const steps = 15;',
+  "  if (page.context().browser()?.browserType().name() === 'chromium') {",
+  '    const cdp = await page.context().newCDPSession(page);',
+  "    const pt = (x: number, y: number) => [{ x: Math.round(x), y: Math.round(y), id: 1 }];",
+  "    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from.x, from.y) });",
+  '    for (let i = 1; i <= steps; i++) {',
+  "      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(from.x + ((to.x - from.x) * i) / steps, from.y + ((to.y - from.y) * i) / steps) });",
+  '      await page.waitForTimeout(16);',
+  '    }',
+  '    await page.waitForTimeout(120); // hold still before lifting, so no fling swallows the next tap',
+  "    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(to.x, to.y) });",
+  "    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });",
+  '    await cdp.detach();',
+  '    return;',
+  '  }',
+  '  await page.mouse.move(from.x, from.y);',
+  '  await page.mouse.down();',
+  '  await page.mouse.move(to.x, to.y, { steps });',
+  '  await page.mouse.up();',
+  '}',
+];
 
 /**
  * An API step as Playwright code: request through the page's context (shared
@@ -252,9 +410,9 @@ export function snapshotFile(a: Pick<Action, 'id' | 'name'>): string {
   return `${base ? base + '-' : ''}${a.id.replace(/[^\w-]/g, '').slice(-8)}.png`;
 }
 
-export function assertionCode(as: Assertion, p: string, l?: string): string {
+export function assertionCode(as: Assertion, p: string, l?: string, text: (v: string) => string = q): string {
   const not = as.negate ? '.not' : '';
-  const exp = (v?: string) => (as.regex ? re(v ?? '') : q(v ?? ''));
+  const exp = (v?: string) => (as.regex ? re(v ?? '') : text(v ?? ''));
   switch (as.kind) {
     case 'url': return `await expect(${p})${not}.toHaveURL(${exp(as.expected)});`;
     case 'title': return `await expect(${p})${not}.toHaveTitle(${exp(as.expected)});`;
@@ -267,7 +425,7 @@ export function assertionCode(as: Assertion, p: string, l?: string): string {
     case 'hasText': return `await expect(${l})${not}.toHaveText(${exp(as.expected)});`;
     case 'value': return `await expect(${l})${not}.toHaveValue(${exp(as.expected)});`;
     case 'attribute': return `await expect(${l})${not}.toHaveAttribute(${q(as.attribute ?? '')}, ${exp(as.expected)});`;
-    case 'count': return `await expect(${l})${not}.toHaveCount(${Number(as.expected ?? 0)});`;
+    case 'count': return `await expect(${l})${not}.toHaveCount(${jsInt(as.expected ?? 0)});`;
   }
 }
 
@@ -281,7 +439,7 @@ function targetsOf(a: Action): ElementTarget[] {
 function targetCode(alias: string, t: ElementTarget) {
   const sel = t.selectors[0];
   const root = frameRootCode(alias, t.framePath);
-  return sel ? locatorCode(root, sel) : `${root}.locator('${t.tagName.toLowerCase()}')`;
+  return sel ? locatorCode(root, sel) : `${root}.locator(${q(String(t.tagName ?? '*').toLowerCase())})`;
 }
 
 function varNameFor(t: ElementTarget): string {
@@ -294,6 +452,6 @@ function varNameFor(t: ElementTarget): string {
   return base.toLowerCase().endsWith(suffix.toLowerCase()) ? base : base + suffix;
 }
 
-const safeKey = (k: string) => k.replace(/\W/g, '_');
+const safeKey = (k: string) => k.replace(/\W/g, '_').replace(/^(?=\d)/, '_');
 /** Test-data env vars are prefixed so they never collide with OS variables such as USER or PATH. */
 const envName = (k: string) => 'TEST_' + k.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/\W+/g, '_').toUpperCase();

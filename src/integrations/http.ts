@@ -2,6 +2,7 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import { isIP } from 'node:net';
+import { isPrivateAddress } from '../net/address.js';
 
 /**
  * Outbound HTTP for integrations, with server-side request forgery guards.
@@ -49,31 +50,7 @@ export interface HttpClient {
 
 const MAX_BODY = 64 * 1024;
 
-/** True for loopback, private, link-local, CGNAT, multicast, reserved and other non-public addresses. */
-export function isPrivateAddress(ip: string): boolean {
-  const v = isIP(ip);
-  if (v === 4) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || a >= 224
-      || (a === 100 && b >= 64 && b <= 127)
-      || (a === 169 && b === 254)
-      || (a === 172 && b >= 16 && b <= 31)
-      || (a === 192 && b === 168)
-      || (a === 192 && b === 0 && ip.split('.')[2] === '0')
-      || (a === 198 && (b === 18 || b === 19));
-  }
-  if (v === 6) {
-    const x = ip.toLowerCase().replace(/^\[|\]$/g, '');
-    if (x === '::' || x === '::1') return true;
-    const mapped = x.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped) return isPrivateAddress(mapped[1]);
-    if (/^::ffff:[0-9a-f]{1,4}:[0-9a-f]{1,4}$/.test(x)) return true; // mapped, hex form: treat as private
-    const first = parseInt(x.split(':')[0] || '0', 16);
-    return (first & 0xfe00) === 0xfc00 /* fc00::/7 */ || (first & 0xffc0) === 0xfe80 /* fe80::/10 */ || (first & 0xff00) === 0xff00 /* multicast */
-      || x.startsWith('64:ff9b:') || x.startsWith('2001:db8:') || x.startsWith('100::');
-  }
-  return true; // not an address at all: refuse
-}
+export { isPrivateAddress } from '../net/address.js';
 
 export function createHttpClient(policy: NetPolicy = {}): HttpClient {
   const allowed = new Set((policy.allowedHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean));

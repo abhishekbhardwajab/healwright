@@ -96,10 +96,13 @@ export type ActionType =
   | 'setInputFiles'
   | 'scroll'
   | 'dragTo'
+  | 'tap'
+  | 'swipe'
   | 'wait'
   | 'assert'
   | 'switchTab'
   | 'closeTab'
+  | 'useFlow'
   | 'api'
   | 'snapshot';
 
@@ -156,6 +159,12 @@ export interface ActionBase {
   /** Per-step overrides. */
   timeoutMs?: number;
   optional?: boolean;
+  /**
+   * Clean-up step: runs even after an earlier step failed (delete the order
+   * the test created, sign out, reset a setting), so one failure does not
+   * leave data behind that breaks the next run.
+   */
+  always?: boolean;
   metadata: {
     url: string;
     title?: string;
@@ -218,6 +227,22 @@ export interface DragAction extends ActionBase {
   target: ElementTarget;
   destination: ElementTarget;
 }
+/** A touch tap (mobile devices). Replays as a click on a desktop browser. */
+export interface TapAction extends ActionBase { type: 'tap'; target: ElementTarget }
+export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
+/**
+ * A touch swipe: finger down on the element (or the middle of the screen when
+ * there is no target), moved `distance` CSS pixels (native: device pixels) in
+ * `direction`, then lifted. Used for carousels, pull-to-refresh, swipe-to-delete
+ * and native lists. Plain page scrolls are recorded as `scroll` instead.
+ */
+export interface SwipeAction extends ActionBase {
+  type: 'swipe';
+  target?: ElementTarget;
+  direction: SwipeDirection;
+  distance: number;
+  durationMs?: number;
+}
 export interface WaitAction extends ActionBase {
   type: 'wait';
   wait: WaitKind;
@@ -227,6 +252,26 @@ export interface WaitAction extends ActionBase {
 }
 export interface AssertAction extends ActionBase { type: 'assert'; assertion: Assertion }
 export interface TabAction extends ActionBase { type: 'switchTab' | 'closeTab' }
+/**
+ * Runs a shared-steps test (TestCase.kind 'flow', e.g. "Log in") in place.
+ * `params` fill the flow's ${name} placeholders for this use only.
+ */
+export interface UseFlowAction extends ActionBase {
+  type: 'useFlow';
+  flowId: string;
+  /** Shown when the flow cannot be loaded; refreshed whenever the test runs. */
+  flowName: string;
+  params?: Record<string, string>;
+  /**
+   * The flow's steps as resolved for a run or an export (params filled in).
+   * Saved tests leave this out: the flow is looked up fresh each time.
+   */
+  steps?: Action[];
+  /** Copied from the flow when resolved. */
+  reuseSession?: boolean;
+  sessionTtlMinutes?: number;
+}
+
 /**
  * Visual check: a screenshot of the page or one element, compared with an
  * approved baseline image (per browser). Masked areas are painted over first,
@@ -305,9 +350,12 @@ export type Action =
   | FilesAction
   | ScrollAction
   | DragAction
+  | TapAction
+  | SwipeAction
   | WaitAction
   | AssertAction
   | TabAction
+  | UseFlowAction
   | ApiAction
   | SnapshotAction;
 
@@ -321,6 +369,51 @@ export interface AppTarget {
   capabilities: Record<string, unknown>;
 }
 
+/**
+ * Mobile web: the device a web test is emulated on (Playwright device profile:
+ * viewport, user agent, pixel ratio, touch). Absent = desktop browser.
+ */
+export interface DeviceSetting {
+  /** A device profile name, e.g. "iPhone 15" or "Pixel 7". */
+  name: string;
+  landscape?: boolean;
+}
+
+/**
+ * A rule for the test browser's network traffic: block a third party, fake an
+ * API's answer (an error, an empty list, a slow reply), or just watch that a
+ * call happens. Applied to every tab of the run.
+ */
+export interface NetworkRule {
+  id: string;
+  /** Glob in Playwright route syntax ("**\/api/orders*", "https://*.hotjar.com/**"), or /regex/. */
+  url: string;
+  /** Only this HTTP method (GET, POST…). Empty = any. */
+  method?: string;
+  /** block: never reaches the server. mock: answered with status/body. fail: answered with an error status. delay: slowed down. watch: unchanged, only counted. */
+  action: 'block' | 'mock' | 'fail' | 'delay' | 'watch';
+  status?: number;
+  contentType?: string;
+  body?: string;
+  delayMs?: number;
+  /** The run fails when no request matched this rule ("the checkout must call the payment API"). */
+  expectCalled?: boolean;
+  disabled?: boolean;
+  /** Why the rule exists, shown in the list. */
+  note?: string;
+}
+
+/** What each rule did during a run. */
+export interface NetworkRuleResult {
+  ruleId: string;
+  url: string;
+  action: NetworkRule['action'];
+  hits: number;
+  /** First few matching requests ("POST https://…/api/orders"). */
+  examples: string[];
+  expectCalled?: boolean;
+}
+
 export interface TestCase {
   id: string;
   name: string;
@@ -332,11 +425,29 @@ export interface TestCase {
   viewport: { width: number; height: number };
   /** Non-secret test data, referenced from fill values as ${name}. */
   variables: Record<string, string>;
+  /**
+   * Data-driven runs: one run per row, each row's columns used as variables
+   * (on top of `variables`). Absent or empty = one run with `variables` only.
+   */
+  dataRows?: Array<Record<string, string>>;
   actions: Action[];
   /** Absent = 'web'. */
   platform?: TestPlatform;
   /** Native app settings (platform android / ios / windows). */
   app?: AppTarget;
+  /** Mobile web device emulation (web tests only). */
+  device?: DeviceSetting;
+  /** 'flow' = shared steps other tests use (Log in, Add to cart). Absent = a normal test. */
+  kind?: 'test' | 'flow';
+  /**
+   * Flows only: save the browser's sign-in (cookies, local and session storage)
+   * after the flow passes, and let later runs start signed in instead of
+   * repeating it. In memory only, per studio or CI run, for sessionTtlMinutes.
+   */
+  reuseSession?: boolean;
+  sessionTtlMinutes?: number;
+  /** Network rules (block, mock, fail, delay, watch) applied while the test runs. */
+  network?: NetworkRule[];
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;
@@ -363,6 +474,10 @@ export interface StepResult {
   ai?: { model: string; confidence: number; reasoning: string };
   /** New accessibility findings (failing elements) first seen after this step. */
   a11yFindings?: number;
+  /** Shared-steps (useFlow) step: one result per step of the flow. */
+  children?: StepResult[];
+  /** Shared steps skipped because a saved sign-in from an earlier run was reused. */
+  reusedSession?: boolean;
   /** Server errors, failed requests, console and page errors seen while the step ran (masked, capped). */
   evidence?: StepEvidence[];
   /** API steps: what was sent and what came back (secrets masked, body clipped). */
@@ -425,6 +540,8 @@ export interface HealProposal {
   actionId: string;
   stepIndex: number;
   field: 'target' | 'destination';
+  /** Set when the step lives in shared steps: accepting the fix changes that flow, for every test using it. */
+  flowId?: string;
   source: 'fallback' | 'ai';
   selectors: SelectorCandidate[];
   previousPrimary?: SelectorCandidate;
@@ -461,6 +578,10 @@ export interface ExecutionOptions {
   /** Pause between steps, so a live replay can be followed by eye. */
   stepDelayMs?: number;
   variables?: Record<string, string>;
+  /** Seed for generated data (${fake.email}, ${unique}…). Same seed, same values: use it to reproduce a run. */
+  seed?: string;
+  /** Which of the test's data rows to use (0-based). Default: the first row, if the test has any. */
+  dataRow?: number;
   /**
    * AI healing when every recorded locator fails: 'off'; 'suggest' (heal the run and
    * propose the fix for review); 'auto' (also apply the fix to the saved test).
@@ -469,6 +590,18 @@ export interface ExecutionOptions {
   aiHealing?: 'off' | 'suggest' | 'auto';
   /** WCAG checks during the replay (axe-core plus interaction checks). Off when unset. */
   accessibility?: A11yOptions;
+  /**
+   * Run a web test on another device than the one it was recorded on: a device
+   * profile name (e.g. "Pixel 7"), optionally with " landscape", or "desktop"
+   * to turn emulation off. Absent = the test's own device setting.
+   */
+  device?: string;
+  /** Environment profile (id or name) to run against; '' or 'none' = the recorded site. Unset = the workspace default. */
+  environment?: string;
+  /** Required to run against a protected (production-like) environment. */
+  confirmProtected?: boolean;
+  /** Extra network rules for this run only (e.g. `healwright run --block`), after the test's own. */
+  network?: NetworkRule[];
 }
 
 export interface Execution {
@@ -490,8 +623,16 @@ export interface Execution {
   startedBy?: string;
   /** Accessibility results, when the run scanned for them. */
   accessibility?: A11yReport;
+  /** Test data used by this run: the seed for generated values, the data row, and what was generated. */
+  data?: { seed: string; row?: number; rowLabel?: string; generated: Record<string, string> };
+  /** Environment the run used (dev, staging…), if any. */
+  environment?: { id?: string; name: string; baseUrl?: string };
+  /** Per network rule: how many requests it matched. */
+  network?: NetworkRuleResult[];
   /** Why the run failed (category, evidence, next step), set when it fails. */
   triage?: Triage;
+  /** Device profile the run was emulated on (mobile web), or the native platform. */
+  device?: string;
 }
 
 let counter = 0;
@@ -521,10 +662,13 @@ export function describeAction(a: Action): string {
     case 'setInputFiles': return `Upload ${a.files.join(', ')} to ${t}`;
     case 'scroll': return `Scroll ${t || 'page'} to ${a.x},${a.y}`;
     case 'dragTo': return `Drag ${t} to ${describeTarget(a.destination)}`;
+    case 'tap': return `Tap ${t}`;
+    case 'swipe': return `Swipe ${a.direction}${t ? ` on ${t}` : ''} (${a.distance}px)`;
     case 'wait': return a.wait === 'timeout' ? `Wait ${a.ms}ms` : `Wait for ${a.wait}${t ? ` ${t}` : ''}`;
     case 'assert': return `Assert ${a.assertion.negate ? 'not ' : ''}${a.assertion.kind}${a.assertion.expected !== undefined ? ` "${a.assertion.expected}"` : ''}${t ? ` on ${t}` : ''}`;
     case 'switchTab': return `Switch to tab ${a.pageAlias}`;
     case 'closeTab': return `Close tab ${a.pageAlias}`;
+    case 'useFlow': return `Run shared steps "${a.flowName}"${a.params && Object.keys(a.params).length ? ` with ${Object.entries(a.params).map(([k, v]) => `${k}=${v}`).join(', ')}` : ''}`;
     case 'api': return `${a.request.method} ${shortUrl(a.request.url)}${a.asserts.length ? ` and check ${a.asserts.length === 1 ? apiAssertLabel(a.asserts[0]) : `${a.asserts.length} things`}` : ''}`;
     case 'snapshot': return `Visual snapshot of ${t || (a.fullPage ? 'the full page' : 'the page')}`;
   }

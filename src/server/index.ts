@@ -1,4 +1,5 @@
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
+import { normalizeRows } from '../data/csv.js';
 import express from 'express';
 import { createServer } from 'node:http';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
@@ -7,11 +8,16 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { RecorderSession, type InputEvent, type RecorderMode } from '../recorder/RecorderSession.js';
 import { SecretVault } from '../recorder/secrets.js';
-import { createEngine, type Engine } from '../replay/engines.js';
 import { allowedAppsFromEnv, driverUrl } from '../desktop/app.js';
 import { generateDesktopTest } from '../desktop/codegen.js';
 import { adviseViolation } from '../a11y/advice.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
+import { generateAppiumTest } from '../codegen/appium.js';
+import { NativeRecorderSession } from '../mobile/NativeRecorderSession.js';
+import { createEngine, type Engine } from '../replay/engines.js';
+import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
+import { appiumServersForDisplay, isNativeMobile } from '../mobile/appium.js';
+import { sanitizeTargetFields } from '../mobile/settings.js';
 import { JsonFileStore } from '../store/Store.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
@@ -36,14 +42,33 @@ import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
+import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
+import { applyEnvironment } from '../envs/apply.js';
+import { mountFlowRoutes } from './flows.js';
+import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
+import { SessionCache } from '../flows/sessions.js';
+import { NETWORK_PRESETS, NetworkRuleError, checkNetworkRules } from '../network/rules.js';
 import { mountBugRoutes } from './bugs.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
 import { BUILTIN_PROVIDERS } from '../integrations/providers/index.js';
 import type { IntegrationProvider } from '../integrations/types.js';
+import { browserNetworkFromEnv, type BrowserNetworkPolicy } from '../net/browserGuard.js';
+
+/** Browser viewports are clamped: a huge one costs the server gigabytes of memory per page. */
+export function clampViewport(v: unknown, fallback = { width: 1280, height: 800 }): { width: number; height: number } {
+  const o = (v && typeof v === 'object' ? v : {}) as { width?: unknown; height?: unknown };
+  const dim = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? Math.min(Math.max(Math.round(x), 200), 4000) : d);
+  return { width: dim(o.width, fallback.width), height: dim(o.height, fallback.height) };
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** Drops keys whose value is undefined, so a cleared setting is not stored as a key. */
+function definedOnly<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+}
 const ROOT = path.resolve(here, '../..');
 
 export interface ServerConfig {
@@ -108,6 +133,11 @@ export interface ServerConfig {
   ai?: AiModel | null;
   /** Dashboard: minutes saved per accepted heal. Default HEAL_MINUTES_SAVED, else 15. */
   minutesPerHeal?: number;
+  /**
+   * What the recording and replay browsers may reach. Default: BROWSER_NETWORK env ("default":
+   * anything but cloud metadata; "public": no private or loopback addresses). See src/net/browserGuard.ts.
+   */
+  browserNetwork?: BrowserNetworkPolicy;
   /** Alerts to Slack, Teams, Jira and webhooks. false turns the feature off. See docs/INTEGRATIONS.md. */
   integrations?: IntegrationsConfig | false;
   /** QA test planner. false turns it off. */
@@ -159,9 +189,9 @@ export async function startServer(cfg: ServerConfig) {
   access.bootstrap(auth.mode === 'none' ? NoAuthProvider.ensureLocalUser(store).id : 'system');
   const limiter = cfg.rateLimit === false ? undefined : new RateLimiter(cfg.rateLimit);
   const limitKey = cfg.rateLimitKey ?? ((req: IncomingMessage) => req.socket.remoteAddress ?? 'unknown');
-  const sessions = new Map<string, RecorderSession>();
+  const sessions = new Map<string, RecorderSession | NativeRecorderSession>();
   /** Which workspace each recording session belongs to, and who started it. */
-  const sessionMeta = new Map<string, { workspaceId: string; userId: string }>();
+  const sessionMeta = new Map<string, { workspaceId: string; userId: string; target: Pick<TestCase, 'platform' | 'app' | 'device'> }>();
   const runs = new Map<string, Engine>();
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
@@ -176,6 +206,14 @@ export async function startServer(cfg: ServerConfig) {
     providers: [...BUILTIN_PROVIDERS.filter((b) => !ic.providers?.some((p) => p.kind === b.kind)), ...(ic.providers ?? [])],
   }) : undefined;
   const edits = new Map<string, EditProposal>();
+  const network = cfg.browserNetwork ?? browserNetworkFromEnv();
+  /** Saved sign-ins of shared steps marked "reuse session" (memory only). */
+  const flowSessions = new SessionCache();
+  /** The test with its shared steps filled in. Flows come only from the test's own workspace. */
+  const withFlows = (t: TestCase): TestCase => {
+    try { return resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }); }
+    catch (e) { if (e instanceof FlowError) throw new HttpError(400, e.message); throw e; }
+  };
 
   const app = express();
   app.disable('x-powered-by');
@@ -328,6 +366,8 @@ export async function startServer(cfg: ServerConfig) {
     access.log(p, { workspaceId: t.projectId, action: 'test.updated', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, via } });
   };
   const pushTest = (t: TestCase) => broadcastTo(t.projectId, { t: 'testUpdated', test: t });
+  const rulesOr400 = (v: unknown) => { try { return checkNetworkRules(v); } catch (e) { if (e instanceof NetworkRuleError) throw new HttpError(400, e.message); throw e; } };
+  app.get('/api/network/presets', wrap((req) => { who(req); return NETWORK_PRESETS; }));
 
   mountRecordingRoutes(app, { store, access, wrap, who, broadcastTo });
   mountTeamRoutes(app, { store, access, auth, wrap, who, broadcastTo, setupToken: cfg.setupToken, ssoProviders: ssoOn ? sso!.list() : [] });
@@ -338,6 +378,8 @@ export async function startServer(cfg: ServerConfig) {
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
+  mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
+  mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
   mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
@@ -352,13 +394,25 @@ export async function startServer(cfg: ServerConfig) {
     const p = who(req);
     if (sessions.size >= (cfg.maxSessions ?? 3)) throw new Error('Too many active recording sessions');
     const { url, testId, viewport, live, workspaceId } = req.body as { url?: string; testId?: string; viewport?: { width: number; height: number }; live?: boolean; workspaceId?: string };
+    const asked = sanitizeTargetFields(req.body as Record<string, unknown>);
     if (live && !liveBrowserAvailable()) throw new Error('Live browser needs a display. Run the studio on your desktop, or start it with "xvfb-run npm start" on a server.');
     // Check access before a browser is started.
     const existing = testId ? test(req, testId, 'editor') : undefined;
     const wsId = existing?.projectId ?? (workspaceId ? (access.require(p, workspaceId, 'editor'), workspaceId) : access.defaultWorkspaceFor(p));
-    const s = new RecorderSession({ artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), viewport, live: !!live });
+    // Where to record: what the request asks for, else the test's own settings.
+    const target: Pick<TestCase, 'platform' | 'app' | 'device'> = {
+      platform: 'platform' in asked ? asked.platform : existing?.platform,
+      app: 'app' in asked ? asked.app : existing?.app,
+      device: 'device' in asked ? asked.device : existing?.device,
+    };
+    const native = isNativeMobile(target);
+    if (native && live) throw new Error('Live window is for web pages; native apps show the device screen');
+    if (target.platform && target.platform !== 'web' && !native) throw new Error(`Recording ${target.platform} apps is not available on this studio`);
+    const s = native
+      ? new NativeRecorderSession({ artifactsDir, platform: target.platform as 'android' | 'ios', app: target.app })
+      : new RecorderSession({ artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), viewport: viewport === undefined ? undefined : clampViewport(viewport), live: !!live, device: target.device, network });
     sessions.set(s.id, s);
-    sessionMeta.set(s.id, { workspaceId: wsId, userId: p.user.id });
+    sessionMeta.set(s.id, { workspaceId: wsId, userId: p.user.id, target: native ? { platform: target.platform, app: target.app } : { ...(target.platform ? { platform: target.platform } : {}), device: target.device } });
     if (existing) { s.testId = existing.id; s.actions = JSON.parse(JSON.stringify(existing.actions)); const v = vaults.get(existing.id); if (v) s.vault.mergeFrom(v); }
     const send = (msg: object) => broadcastTo(wsId, msg);
     s.on('frame', (f) => send({ t: 'frame', sessionId: s.id, ...f }));
@@ -379,9 +433,10 @@ export async function startServer(cfg: ServerConfig) {
       throw e;
     }
     await s.startScreencast();
-    if (url) await s.navigate(url);
-    access.log(p, { workspaceId: wsId, action: 'recording.started', targetType: 'test', targetId: existing?.id, testId: existing?.id, details: { live: !!live } });
-    return { id: s.id, viewport: s.viewport, live: s.live, workspaceId: wsId };
+    // A native session ignores the studio's web URL; a deep link (myapp://…) is opened in the app.
+    if (url && (!native || !/^https?:/i.test(url))) await s.navigate(url);
+    access.log(p, { workspaceId: wsId, action: 'recording.started', targetType: 'test', targetId: existing?.id, testId: existing?.id, details: { live: !!live, ...(native ? { platform: target.platform! } : target.device ? { device: target.device.name } : {}) } });
+    return { id: s.id, viewport: s.viewport, live: s.live, workspaceId: wsId, platform: target.platform ?? 'web', device: native ? null : target.device ?? null };
   }));
   app.post('/api/sessions/:id/navigate', wrap((req) => session(req, req.params.id).navigate(String(req.body.url))));
   app.post('/api/sessions/:id/history', wrap((req) => session(req, req.params.id).history(req.body.kind)));
@@ -408,9 +463,14 @@ export async function startServer(cfg: ServerConfig) {
     const { name, testId } = req.body as { name?: string; testId?: string };
     const existing = testId ? test(req, testId, 'editor') : undefined;
     const now = Date.now();
+    // The test now runs where it was recorded (device, native app).
+    const where = sessionMeta.get(s.id)!.target;
     const t: TestCase = existing
-      ? { ...existing, actions: s.actions, name: name ?? existing.name, updatedBy: p.user.id }
-      : { id: newId('test'), name: name || 'Recorded flow', projectId: sessionMeta.get(s.id)!.workspaceId, createdAt: now, updatedAt: now, viewport: s.viewport, variables: {}, actions: s.actions, startUrl: s.actions.find((a) => a.type === 'navigate')?.metadata.url, createdBy: p.user.id, updatedBy: p.user.id };
+      ? { ...existing, ...where, viewport: s.viewport, actions: s.actions, name: name ?? existing.name, updatedBy: p.user.id }
+      : { id: newId('test'), name: name || 'Recorded flow', projectId: sessionMeta.get(s.id)!.workspaceId, createdAt: now, updatedAt: now, viewport: s.viewport, variables: {}, actions: s.actions, startUrl: s.actions.find((a) => a.type === 'navigate')?.metadata.url, ...where, createdBy: p.user.id, updatedBy: p.user.id };
+    if (!t.device) delete t.device;
+    if (!t.app) delete t.app;
+    if (!t.platform) delete t.platform;
     store.saveTest(t);
     if (existing) logEdit(p, t, 'recording');
     else access.log(p, { workspaceId: t.projectId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, via: 'recording' } });
@@ -444,8 +504,11 @@ export async function startServer(cfg: ServerConfig) {
     const now = Date.now();
     const t = store.saveTest({
       id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
-      viewport: body.viewport ?? { width: 1280, height: 800 }, variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
-      ...(body.platform ? { platform: body.platform } : {}), ...(body.app ? { app: body.app } : {}),
+      viewport: clampViewport(body.viewport), variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
+      ...definedOnly(sanitizeTargetFields(body as Record<string, unknown>)),
+      ...(body.dataRows?.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
+      ...(body.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!body.reuseSession } : {}),
+      ...(body.network?.length ? { network: rulesOr400(body.network) } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
     access.log(p, { workspaceId: wsId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -457,7 +520,11 @@ export async function startServer(cfg: ServerConfig) {
     const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
     // Optional optimistic locking: a client that sends the version it edited gets 409 instead of overwriting a teammate's change.
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
-    const saved = store.saveTest({ ...t, ...body, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id });
+    if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
+    if (body.dataRows !== undefined) body.dataRows = body.dataRows === null || !body.dataRows.length ? undefined : normalizeRows(body.dataRows);
+    if (body.network !== undefined) body.network = rulesOr400(body.network);
+    const where = sanitizeTargetFields(body as Record<string, unknown>);
+    const saved = store.saveTest(definedOnly({ ...t, ...body, ...where, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id }) as TestCase);
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
     return saved;
@@ -498,6 +565,10 @@ export async function startServer(cfg: ServerConfig) {
   app.delete('/api/tests/:id', wrap((req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
+    if (t.kind === 'flow') {
+      const users = flowUsers(store.listTests(t.projectId), t.id);
+      if (users.length) throw new HttpError(409, `These shared steps are used by ${users.length} test(s): ${users.slice(0, 5).map((u) => u.name).join(', ')}${users.length > 5 ? '…' : ''}. Remove them from those tests first.`);
+    }
     const deleted = store.deleteTest(t.id);
     vaults.delete(t.id);
     void snapshots.deleteTest(tenantId, t.id).catch(() => {});
@@ -555,14 +626,32 @@ export async function startServer(cfg: ServerConfig) {
     const p = (req as Authed).principal;
     if (!t || !p || !access.can(p, t.projectId, 'viewer')) return res.status(404).end();
     const slug = t.name.replace(/[^\w]+/g, '-').toLowerCase();
+    // Exports carry the shared steps they use, so they run on their own (CI, another studio).
+    let full = t;
+    try { full = resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }); } catch { /* export as saved */ }
     if (req.query.format === 'json') {
       res.setHeader('Content-Disposition', `attachment; filename="${slug}.json"`);
-      return res.json(t);
+      return res.json(full);
     }
-    res.setHeader('Content-Disposition', `attachment; filename="${slug}.spec.ts"`);
-    res.type('text/plain').send(t.platform === 'windows' ? generateDesktopTest(t) : generatePlaywrightTest(t));
+    const native = isNativeMobile(t);
+    res.setHeader('Content-Disposition', `attachment; filename="${slug}${native ? '.appium' : '.spec'}.ts"`);
+    res.type('text/plain').send(native ? generateAppiumTest(full) : t.platform === 'windows' ? generateDesktopTest(full) : generatePlaywrightTest(full));
   });
-  app.post('/api/codegen', wrap((req) => ({ code: req.body.test?.platform === 'windows' ? generateDesktopTest(req.body.test, req.body.options) : generatePlaywrightTest(req.body.test, req.body.options) })));
+  app.post('/api/codegen', wrap((req) => {
+    const p = who(req);
+    const body = req.body.test as TestCase;
+    // Fill in shared steps from the caller's workspace, so the Code tab shows what will run.
+    const ws = typeof body?.projectId === 'string' && access.can(p, body.projectId, 'viewer') ? body.projectId : undefined;
+    let full = body;
+    if (ws && Array.isArray(body.actions) && body.actions.some((a) => a?.type === 'useFlow')) {
+      try { full = resolveFlows({ ...body, id: body.id ?? 'draft' }, (id) => { const f = store.getTest(id); return f && f.projectId === ws ? f : undefined; }); } catch { /* show as saved */ }
+    }
+    if (isNativeMobile(full ?? {})) return { code: generateAppiumTest(full), language: 'appium' };
+    if (full?.platform === 'windows') return { code: generateDesktopTest(full, req.body.options), language: 'webdriverio' };
+    return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright' };
+  }));
+  // Mobile: device profiles for web emulation, and the app driver servers native tests may use.
+  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() } })));
 
   // --- executions ---------------------------------------------------------------------
   app.post('/api/tests/:id/run', wrap(async (req) => {
@@ -573,6 +662,9 @@ export async function startServer(cfg: ServerConfig) {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
     const { options = {}, liveSessionId } = req.body as { options?: ExecutionOptions; liveSessionId?: string };
+    if (options.seed !== undefined && (typeof options.seed !== 'string' || !/^[\w./#-]{0,128}$/.test(options.seed))) throw new Error('seed must be letters, digits, _ . / # or -');
+    if (options.dataRow !== undefined && (!Number.isInteger(options.dataRow) || options.dataRow < 0)) throw new Error('dataRow must be a row number from 0');
+    if (options.network !== undefined) options.network = rulesOr400(options.network);
     if (options.browser !== undefined) {
       if (!isBrowserName(options.browser)) throw new Error('browser must be chromium, firefox or webkit');
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
@@ -582,13 +674,23 @@ export async function startServer(cfg: ServerConfig) {
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
-    const engine = createEngine(t, options, {
-      artifactsDir, vault, livePages: t.platform === 'windows' ? undefined : live?.pages, ai, fileRoots: [uploadsDir],
-      snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id },
+    if (options.device !== undefined && options.device !== '') parseDeviceOverride(options.device); // unknown device: 400 before anything starts
+    // A live replay runs in the recording browser, on whatever site it is on: no environment swap. Desktop apps have no site.
+    const env = live || t.platform === 'windows' ? undefined : environmentForRun({ store, keys: secretKeys, tenant: cfg.tenant ?? 'default' }, t.projectId, options.environment, options.confirmProtected);
+    // Environment secrets win over ones remembered from recording: they are what that environment needs.
+    if (env) for (const [k, v] of Object.entries(env.secrets)) vault.set(k, v);
+    const { test: runTest, variables } = applyEnvironment(withFlows(t), env, options.variables);
+    const engine = createEngine(runTest, { ...options, variables }, {
+      artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai, fileRoots: [uploadsDir],
+      sessions: flowSessions, snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
       // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
       desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
     });
     if (t.platform === 'windows' && !windowsApps.length) throw new Error('Windows desktop runs are off on this server. Set WINDOWS_APPS to the apps it may launch (see docs/WINDOWS.md).');
+    if (env) {
+      engine.execution.environment = { id: env.id, name: env.name, ...(env.baseUrl ? { baseUrl: env.baseUrl } : {}) };
+      engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Environment: ${env.name}${env.baseUrl ? ` (${env.baseUrl})` : ''}` });
+    }
     engine.execution.workspaceId = t.projectId;
     engine.execution.startedBy = p.user.id;
     runs.set(engine.execution.id, engine);
@@ -606,6 +708,13 @@ export async function startServer(cfg: ServerConfig) {
         // Only heals that pass the deterministic gate are applied; the rest stay pending for review.
         let applied = 0;
         for (const h of selectAutoApplicable(e.healProposals, cfg.autoHeal ?? autoHealPolicyFromEnv())) {
+          if (h.flowId) {
+            // A fix inside shared steps changes the flow (same workspace only), for every test that uses it.
+            const f = store.getTest(h.flowId);
+            if (!f || f.projectId !== t.projectId) continue;
+            try { const nf = store.saveTest({ ...applyHealProposal(f, h), updatedBy: p.user.id }); pushTest(nf); h.status = 'accepted'; applied++; autoApplied.add(h.id); } catch { /* step removed meanwhile */ }
+            continue;
+          }
           try { if (cur) { cur = applyHealProposal(cur, h); h.status = 'accepted'; applied++; autoApplied.add(h.id); } } catch { /* step removed meanwhile */ }
         }
         if (cur && applied) {
@@ -697,7 +806,11 @@ export async function startServer(cfg: ServerConfig) {
     if (!h) throw new Error('No such heal proposal');
     if (h.status !== 'pending') throw new Error(`Proposal already ${h.status}`);
     let t = test(req, e.testId, 'editor');
-    if (accept) { t = store.saveTest({ ...applyHealProposal(t, h), updatedBy: p.user.id }); pushTest(t); }
+    if (accept && h.flowId) {
+      const f = test(req, h.flowId, 'editor');
+      if (f.projectId !== t.projectId) throw new HttpError(400, 'Those shared steps are in another workspace');
+      pushTest(store.saveTest({ ...applyHealProposal(f, h), updatedBy: p.user.id }));
+    } else if (accept) { t = store.saveTest({ ...applyHealProposal(t, h), updatedBy: p.user.id }); pushTest(t); }
     h.status = accept ? 'accepted' : 'rejected';
     store.saveExecution(e);
     store.setHealOutcome(e.id, h.id, h.status, p.user.id, Date.now());
@@ -725,7 +838,7 @@ export async function startServer(cfg: ServerConfig) {
     if (instruction.length > 4000) throw new Error('Instruction too long (max 4000 characters)');
     // With a live recording session, let the model see what is on the page.
     const live = req.body.sessionId ? session(req, String(req.body.sessionId)) : undefined;
-    const pageElements = live?.page ? await snapshotFrame(live.page.mainFrame(), `e${Date.now().toString(36)}`).catch(() => undefined) : undefined;
+    const pageElements = live instanceof RecorderSession && live.page ? await snapshotFrame(live.page.mainFrame(), `e${Date.now().toString(36)}`).catch(() => undefined) : undefined;
     const p = await proposeEdit(ai, t, instruction, pageElements);
     edits.set(p.id, p);
     return p;
@@ -851,6 +964,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     console.error('AUTH_MODE=proxy on a network address needs AUTH_PROXY_SECRET, so identity headers cannot be forged by clients that bypass the proxy.');
     process.exit(1);
   }
+  let browserNetwork: BrowserNetworkPolicy;
+  try { browserNetwork = browserNetworkFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
+  if (!isLoopback && authMode !== 'none' && browserNetwork.mode !== 'public') {
+    console.warn('Shared studio: anyone who can edit a test can point the server\'s browser at your internal network. Set BROWSER_NETWORK=public (and BROWSER_ALLOWED_HOSTS for internal sites you test) to prevent it.');
+  }
   const allowedHosts = process.env.ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean);
   const encryptAtRest = process.env.ENCRYPT_AT_REST !== 'false';
   const rateLimit = process.env.RATE_LIMIT === 'off' ? false as const : undefined;
@@ -866,7 +984,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     confluence: process.env.CONFLUENCE_IMPORT !== 'off',
   };
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, planner }).then((s) => {
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);

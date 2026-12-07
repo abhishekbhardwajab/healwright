@@ -7,6 +7,8 @@
  * `file://` (local file disclosure) or other schemes. We allow only http(s),
  * plus `about:blank` for the recorder's own blank-tab bootstrap.
  */
+import { assertAllowedByPolicy, type BrowserNetworkPolicy } from './browserGuard.js';
+
 const ALLOWED_SCHEMES = new Set(['http:', 'https:']);
 
 export function isNavigable(raw: string, opts: { allowAboutBlank?: boolean } = {}): boolean {
@@ -16,9 +18,10 @@ export function isNavigable(raw: string, opts: { allowAboutBlank?: boolean } = {
   return ALLOWED_SCHEMES.has(u.protocol);
 }
 
-export function assertNavigable(raw: string, opts?: { allowAboutBlank?: boolean }): void {
+export function assertNavigable(raw: string, opts?: { allowAboutBlank?: boolean; network?: BrowserNetworkPolicy }): void {
   if (!isNavigable(raw, opts)) {
     const scheme = raw.split(':', 1)[0];
     throw new Error(`Navigation to a "${scheme}:" URL is blocked for safety; only http(s) addresses are allowed.`);
   }
+  assertAllowedByPolicy(raw, opts?.network);
 }

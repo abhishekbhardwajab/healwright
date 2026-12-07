@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase, BROWSER_NAMES } from '../model/actions.js';
+import { describeAction, type Action, type BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, BROWSER_NAMES } from '../model/actions.js';
 import { createEngine } from '../replay/engines.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -13,14 +13,22 @@ import type { A11yOptions } from '../a11y/types.js';
 import { summarizeSuite } from '../a11y/report.js';
 import { adviseReport } from '../a11y/advice.js';
 import { blocking } from '../a11y/scan.js';
+import { newSeed } from '../data/generators.js';
+import { rowLabel, type DataRow } from '../data/rows.js';
+import type { ResolvedEnvironment } from '../envs/types.js';
+import { applyEnvironment } from '../envs/apply.js';
+import { FlowError, resolveFlows, type FlowLookup } from '../flows/resolve.js';
+import { SessionCache } from '../flows/sessions.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
 export interface RunOptions {
   /** Folder for screenshots and other per-run artifacts. */
   artifactsDir: string;
   tenant?: string;
-  /** Replace the origin the tests were recorded on (e.g. http://localhost:3000) with this one. */
+  /** Replace the origin the tests were recorded on (e.g. http://localhost:3000) with this one. Wins over the environment's. */
   baseUrl?: string;
+  /** Environment profile (--env): base URL, variables and secrets. */
+  environment?: ResolvedEnvironment;
   workers?: number;
   /** Re-runs of a failed test. A test that passes on a re-run is reported as flaky. */
   retries?: number;
@@ -29,6 +37,10 @@ export interface RunOptions {
   stepTimeoutMs?: number;
   screenshots?: 'every-step' | 'on-failure' | 'off';
   variables?: Record<string, string>;
+  /** Seed for generated data. Each test and attempt derives its own seed from it. Default: random. */
+  seed?: string;
+  /** Data rows for every test (--data-rows), replacing the tests' own rows. */
+  dataRows?: DataRow[];
   /** off (default in CI) | suggest (heal the run, report the fix) | auto (also write safe fixes back to the test file). */
   aiHealing?: 'off' | 'suggest' | 'auto';
   ai?: AiModel;
@@ -53,37 +65,19 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv;
   /** Windows driver URL for desktop tests (default: the test's own, then WINDOWS_DRIVER_URL / APPIUM_URL). */
   windowsDriverUrl?: string;
+  /** Mobile web: run every web test on this device profile ("Pixel 7", "iPhone 15 landscape", "desktop"). */
+  device?: string;
+  /**
+   * Where shared steps (flows) come from: by default the loaded tests marked
+   * kind "flow". Tests exported from the studio also carry their flows' steps.
+   */
+  flows?: FlowLookup;
+  /** Network rules for every test of the run (e.g. --block), after each test's own. */
+  network?: NetworkRule[];
 }
 
-/** Origin a test was recorded against: startUrl, else the first navigate step. */
-export function recordedOrigin(t: TestCase): string | undefined {
-  const first = t.startUrl ?? t.actions.find((a): a is Extract<Action, { type: 'navigate' }> => a.type === 'navigate')?.url ?? t.actions[0]?.metadata?.url;
-  try { const u = new URL(first ?? ''); return /^https?:$/.test(u.protocol) ? u.origin : undefined; } catch { return undefined; }
-}
-
-/**
- * Points a test at another environment: every URL on the recorded origin
- * (navigate steps, recorded page URLs, expected navigations, literal URL
- * assertions) is moved to `baseUrl`'s origin. URLs on other sites are left
- * alone, as are regex assertions. The original test is not modified.
- */
-export function withBaseUrl(t: TestCase, baseUrl: string): TestCase {
-  const from = recordedOrigin(t);
-  let to: string;
-  try { to = new URL(baseUrl).origin; } catch { throw new Error(`Invalid base URL: ${baseUrl}`); }
-  if (!from || from === to) return t;
-  const move = (u?: string) => (u && (u === from || u.startsWith(from + '/') || u.startsWith(from + '?') || u.startsWith(from + '#')) ? to + u.slice(from.length) : u);
-  const next = structuredClone(t);
-  next.startUrl = move(next.startUrl);
-  for (const a of next.actions) {
-    a.metadata.url = move(a.metadata.url) ?? a.metadata.url;
-    if (a.type === 'navigate') a.url = move(a.url)!;
-    if (a.signals?.navigation) a.signals.navigation.url = move(a.signals.navigation.url)!;
-    if (a.target?.framePath) for (const h of a.target.framePath) h.url = move(h.url);
-    if (a.type === 'assert' && a.assertion.kind === 'url' && !a.assertion.regex) a.assertion.expected = move(a.assertion.expected);
-  }
-  return next;
-}
+export { recordedOrigin, withBaseUrl } from '../envs/baseUrl.js';
+import { withBaseUrl } from '../envs/baseUrl.js';
 
 /** Secrets the tests need, read from the environment, so they are masked in logs and reports. */
 export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: SecretVault; missing: string[] } {
@@ -94,7 +88,8 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
     if (v === undefined) missing.add(name);
     else vault.set(name, v);
   };
-  for (const t of tests) for (const a of t.actions) {
+  const walk = (actions: Action[]): Action[] => actions.flatMap((a) => (a.type === 'useFlow' ? walk(a.steps ?? []) : [a]));
+  for (const t of tests) for (const a of walk(t.actions)) {
     if (a.disabled) continue;
     if (a.type === 'fill' && a.secretVariable) need(a.secretVariable);
     // API steps name secrets inline: ${secret.API_TOKEN}
@@ -116,8 +111,29 @@ function firstFailure(e: Execution): { error?: string; failedStep?: number } {
   return { error: log?.message ?? `Execution ${e.status}` };
 }
 
-async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault): Promise<TestRunResult> {
-  const test = o.baseUrl ? withBaseUrl(item.test, o.baseUrl) : item.test;
+/**
+ * One entry per data row for data-driven tests (or for every test, with
+ * `rows`); tests without rows stay as they are.
+ */
+export function expandDataRows(tests: LoadedTest[], rows?: DataRow[]): LoadedTest[] {
+  return tests.flatMap((item) => {
+    const own = rows?.length ? rows : item.test.dataRows;
+    if (!own?.length) return [item];
+    const test = own === item.test.dataRows ? item.test : { ...item.test, dataRows: own };
+    return own.map((_r, i) => ({ ...item, test, dataRow: i }));
+  });
+}
+
+async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean, o: Required<Pick<RunOptions, 'retries' | 'artifactsDir'>> & RunOptions, vault: SecretVault, sessions: SessionCache): Promise<TestRunResult> {
+  let resolved: TestCase;
+  try { resolved = resolveFlows(item.test, o.flows ?? (() => undefined)); }
+  catch (e) {
+    if (!(e instanceof FlowError)) throw e;
+    return { testId: item.test.id, name: item.test.name, projectId: item.test.projectId, source: item.source, outcome: 'failed', durationMs: 0, stepNames: item.test.actions.map((a) => a.name || describeAction(a)), attempts: [], healedSteps: 0, healProposals: [], error: e.message, browser };
+  }
+  const inEnv = applyEnvironment(resolved, o.environment, o.variables);
+  const test = o.baseUrl ? withBaseUrl(inEnv.test, o.baseUrl) : inEnv.test;
+  const rowKey = item.dataRow !== undefined ? `#${item.dataRow + 1}` : '';
   const attempts: Execution[] = [];
   const started = Date.now();
   for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
@@ -125,8 +141,13 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     const engine = createEngine(test, {
       browser,
       stepTimeoutMs: o.stepTimeoutMs,
+      device: o.device,
       screenshots: o.screenshots ?? 'on-failure',
-      variables: o.variables,
+      variables: inEnv.variables,
+      // Fresh data per test, row and attempt (a retry must not clash with what the failed attempt created), all derived from the run seed.
+      seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
+      dataRow: item.dataRow,
+      ...(o.network?.length ? { network: o.network } : {}),
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
@@ -135,6 +156,8 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
       snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
       desktop: { driverUrl: o.windowsDriverUrl },
+      env: o.env,
+      sessions,
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
@@ -147,9 +170,11 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
   const last = attempts[attempts.length - 1];
   const outcome = last.status === 'passed' ? (attempts.length > 1 ? 'flaky' : 'passed') : 'failed';
   const healProposals: HealProposal[] = attempts.flatMap((e) => e.healProposals ?? []);
+  const label = item.dataRow !== undefined ? rowLabel(test.dataRows![item.dataRow], item.dataRow) : undefined;
   const result: TestRunResult = {
-    testId: item.test.id,
-    name: item.test.name,
+    testId: item.test.id + rowKey,
+    name: label ? `${item.test.name} [${label}]` : item.test.name,
+    ...(label ? { dataRow: { index: item.dataRow!, label } } : {}),
     projectId: item.test.projectId,
     source: item.source,
     browser,
@@ -159,6 +184,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     attempts,
     healedSteps: last.steps.filter((s) => s.healed).length,
     healProposals,
+    ...(last.device ? { device: last.device } : {}),
     ...(outcome === 'failed' ? firstFailure(last) : {}),
     ...(last.accessibility ? { accessibility: last.accessibility } : {}),
   };
@@ -174,7 +200,8 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
   // With several browsers only the first one writes fixes back, so two engines never race on one file.
   if (writeBack && o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
     // Same deterministic gate the studio's auto mode uses: flagged or low-confidence fixes stay for review.
-    const safe = selectAutoApplicable(last.healProposals, o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
+    // Fixes inside shared steps belong to the flow's own file; they are reported, not written here.
+    const safe = selectAutoApplicable(last.healProposals.filter((h) => !h.flowId), o.autoHeal ?? { minConfidence: 0.85, maxPerRun: 3 });
     let cur = item.test; // write against the original (un-rebased) test so recorded URLs stay as they were
     for (const p of safe) {
       try { cur = applyHealProposal(cur, p); p.status = 'accepted'; } catch { /* step no longer exists */ }
@@ -188,23 +215,33 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
 }
 
 /** Runs tests headlessly with a small worker pool and returns the report model. */
-export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<RunReport> {
+export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<RunReport> {
   const env = opts.env ?? process.env;
-  const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts };
+  const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts, seed: opts.seed || newSeed() };
+  let tests = expandDataRows(loaded, o.dataRows);
   mkdirSync(o.artifactsDir, { recursive: true });
-  const { vault } = vaultFor(tests.map((t) => t.test), env);
+  // Shared steps are not tests of their own: they run inside the tests that use them.
+  const library = new Map(tests.filter((t) => t.test.kind === 'flow').map((t) => [t.test.id, t.test]));
+  const flowLookup: FlowLookup = (id) => opts.flows?.(id) ?? library.get(id);
+  tests = tests.filter((t) => t.test.kind !== 'flow');
+  // Saved sign-ins are kept per browser engine.
+  const sessionsByBrowser = new Map<BrowserName, SessionCache>();
+  const sessionsFor = (b: BrowserName) => { let c = sessionsByBrowser.get(b); if (!c) sessionsByBrowser.set(b, c = new SessionCache()); return c; };
+  const { vault } = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flowLookup); } catch { return t.test; } }), env);
+  // Environment secrets (resolved from CI variables by the CLI) win over same-named process variables.
+  for (const [k, v] of Object.entries(o.environment?.secrets ?? {})) vault.set(k, v);
   const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
   const startedAt = Date.now();
   // Test-major order: every browser of the first test, then the next test, so results group by test.
-  // Desktop (Windows) tests have no browser engine, so they run once whatever --browser says.
-  const jobs = tests.flatMap((t) => (t.test.platform === 'windows' ? browsers.slice(0, 1) : browsers).map((b, k) => ({ t, b, writeBack: k === 0 })));
+  // Native app tests (Appium) and desktop (Windows) tests have no browser engine, so they run once whatever --browser says.
+  const jobs = tests.flatMap((t) => (t.test.platform === 'android' || t.test.platform === 'ios' || t.test.platform === 'windows' ? browsers.slice(0, 1) : browsers).map((b, k) => ({ t, b, writeBack: k === 0 })));
   const results: TestRunResult[] = new Array(jobs.length);
   let next = 0;
   let done = 0;
   const worker = async () => {
     while (next < jobs.length) {
       const i = next++;
-      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, o, vault);
+      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, { ...o, flows: flowLookup }, vault, sessionsFor(jobs[i].b));
       o.onResult?.(results[i], ++done, jobs.length);
     }
   };
@@ -222,7 +259,8 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     finishedAt: Date.now(),
     ci: o.ci ?? { provider: 'local' },
     options: {
-      baseUrl: o.baseUrl, workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, browsers,
+      baseUrl: o.baseUrl ?? o.environment?.baseUrl, ...(o.environment ? { environment: o.environment.name } : {}),
+      workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers,
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
     },
     totals: {

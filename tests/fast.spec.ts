@@ -58,6 +58,16 @@ test('last failed and merge: ids, durations, totals, later results win, tenants 
   expect(() => mergeReports([])).toThrow(ConfigError);
 });
 
+test('data rows and browsers: last-failed and shard times use the saved test id; merge keeps each browser', () => {
+  const r = report(1000, [result('d#1', 'passed', 2000), result('d#2', 'failed', 3000), { ...result('e', 'passed', 1000), browser: 'firefox' }, result('e', 'failed', 1500)]);
+  expect([...failedIds(r)].sort()).toEqual(['d', 'e']);
+  const d = durationsFrom([r]);
+  expect(d.get('d')).toBe(5000);
+  expect(d.get('e')).toBe(2500);
+  const m = mergeReports([r]);
+  expect(m.tests.map((t) => `${t.testId}@${t.browser ?? 'chromium'}`)).toEqual(['d#1@chromium', 'd#2@chromium', 'e@firefox', 'e@chromium']);
+});
+
 let app: HttpServer;
 let base: string;
 let failing = true;

@@ -5,9 +5,15 @@ import { BrowserView } from './BrowserView';
 import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
+import { parseCsv, rowLabel } from '@data/csv';
+import { GENERATORS } from '@data/generators';
 import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
+import { EnvRunPicker, EnvironmentsPage } from './environments';
+import { FlowsPage } from './flows';
+import { NetworkPage } from './network';
 import { BugsPage } from './bugs';
+import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 import { MenuButton, MenuItem, PAGE_INFO, Sidebar, useRoute } from './nav';
 import { TestsPage } from './pages/tests';
@@ -16,7 +22,7 @@ import { GetStartedPage, setupSteps, useSetupProgress } from './pages/start';
 import { CiPage } from './pages/ci';
 import { PlannerPage } from './pages/planner';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables' | 'platform' | 'app'> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'updatedAt'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -47,6 +53,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
   const [page, go] = useRoute();
+  const [envVersion, setEnvVersion] = useState(0);
+  // Environment for runs: undefined = workspace default, '' = recorded site.
+  const [runEnv, setRunEnv] = useState<{ id?: string; confirmed: boolean }>({ confirmed: false });
   // Run to open on the Bug reports page (?run=<id> in links from alerts and the API).
   const [bugRun, setBugRun] = useState<string | null>(params.get('run'));
   const [runsVersion, setRunsVersion] = useState(0);
@@ -57,7 +66,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [commentStep, setCommentStep] = useState<string | null>(null);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [activityScope, setActivityScope] = useState<'test' | 'workspace'>('workspace');
-  const [dialog, setDialog] = useState<'team' | 'people' | 'tokens' | 'share' | 'alerts' | null>(null);
+  const [dialog, setDialog] = useState<'team' | 'people' | 'tokens' | 'share' | 'alerts' | 'app' | null>(null);
+  // Mobile: device profiles for emulation and the Appium servers native app tests may use.
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
+  const [appiumServers, setAppiumServers] = useState<string[]>([]);
+  const [sessionTouch, setSessionTouch] = useState<string | undefined>(undefined);
   const teamRef = useRef({ workspaceId: current?.id, draftId: undefined as string | undefined, scope: activityScope });
 
   const [tests, setTests] = useState<TestCase[]>([]);
@@ -73,6 +86,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [sessionLive, setSessionLive] = useState(false);
   const [windowClosed, setWindowClosed] = useState(false);
   const [url, setUrl] = useState(`${location.origin}/fixtures/login.html`);
+  /** Native app tests: optional deep link (myapp://screen) instead of a web URL. */
+  const [deepLink, setDeepLink] = useState('');
   const [tabs, setTabs] = useState<{ alias: string; url: string }[]>([]);
   const [activeTab, setActiveTab] = useState('page');
   const [doctorBusy, setDoctorBusy] = useState(false);
@@ -125,6 +140,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
     else if (m.t === 'members') void refreshMe();
     else if (m.t === 'runsChanged' && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
+    else if (m.t === 'environmentsChanged' && m.workspaceId === teamRef.current.workspaceId) setEnvVersion((v) => v + 1);
   }), []);
   useEffect(() => () => ws.close(), [ws]);
 
@@ -143,6 +159,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   useEffect(() => {
     void refreshTests();
     api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
   useEffect(() => {
@@ -175,14 +192,16 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const saveDraft = async (): Promise<string> => {
     if (!canEdit) throw new Error('You have view-only access to this workspace');
     if (sessionId) { const t = await api.saveSession(sessionId, draft.name, draft.id); setDraft({ ...t }); await refreshTests(); return t.id; }
-    if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables, ...(draft.platform ? { platform: draft.platform, app: draft.app } : {}) }); await refreshTests(); return draft.id; }
-    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, ...(draft.platform ? { platform: draft.platform, app: draft.app } : {}), workspaceId: current?.id });
+    if (draft.id) { await api.updateTest(draft.id, { name: draft.name, actions: draft.actions, variables: draft.variables, dataRows: draft.dataRows ?? [], ...(draft.platform === 'windows' ? { platform: draft.platform, app: draft.app } : {}) }); await refreshTests(); return draft.id; }
+    const t = await api.createTest({ name: draft.name, actions: draft.actions, variables: draft.variables, dataRows: draft.dataRows, workspaceId: current?.id, ...targetOf(draft) });
     setDraft({ ...t }); await refreshTests(); return t.id;
   };
 
   // ----- recording controls -----
   const startRecording = guard(async () => {
-    const s = await api.startSession(url, draft.id, liveWanted && liveAvailable, current?.id);
+    const native = draft.platform === 'android' || draft.platform === 'ios';
+    const s = await api.startSession(native ? deepLink : url, draft.id, liveWanted && liveAvailable && !native && !draft.device, current?.id, targetOf(draft));
+    setSessionTouch(native ? `${draft.platform === 'ios' ? 'iOS' : 'Android'} app` : draft.device?.name);
     setViewport(s.viewport); setSessionId(s.id); setSessionLive(s.live); setWindowClosed(false); setMode('record'); setPanel('steps');
   });
   const stopRecording = guard(async () => {
@@ -191,6 +210,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     await api.stopSession(sessionId);
     setDraft({ ...t }); setSessionId(null); setSessionLive(false); setMode('off'); await refreshTests();
   });
+  /** Device / native app choice. Saved tests keep it; a new draft carries it to its first save. */
+  const changeTarget = (t: Target) => {
+    setDraft((d) => ({ ...d, platform: t.platform, app: t.app, device: t.device }));
+    if (draft.id && canEdit) void api.updateTest(draft.id, { platform: t.platform ?? null, app: t.app ?? null, device: t.device ?? null } as unknown as Partial<TestCase>).then(refreshTests).catch((e) => setError(e.message));
+  };
   const setRecMode = (m: string) => guard(async () => { if (sessionId) await api.mode(sessionId, m); })();
 
   const addAssertion = (assertion: Assertion, target?: ElementTarget, insertAt?: number, pageAlias = activeTab) =>
@@ -212,8 +236,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const run = (extra: ExecutionOptions = {}) => guard(async () => {
     const id = await saveDraft();
     const live = sessionId && (extra.onlyStep !== undefined) ? sessionId : undefined;
-    // A single step replays inside the recording session, which is always Chromium.
-    const { executionId } = await api.run(id, { ...runOpts, ...extra, ...(live ? { browser: undefined } : {}) }, live);
+    // A single step replays inside the recording session, which is always Chromium and the site it is on.
+    const env = live ? {} : { ...(runEnv.id !== undefined ? { environment: runEnv.id } : {}), ...(runEnv.confirmed ? { confirmProtected: true } : {}) };
+    const { executionId } = await api.run(id, { ...runOpts, ...env, ...extra, ...(live ? { browser: undefined } : {}) }, live);
     setCurrentExec(executionId);
     if (extra.onlyStep === undefined) setPanel('results');
   })();
@@ -277,7 +302,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   const switchWorkspace = (id: string) => guard(async () => {
     if (sessionId) throw new Error('Stop the current recording first');
-    setWorkspaceId(id); setDraft(EMPTY); setCurrentExec(null); setProposal(null);
+    setWorkspaceId(id); setDraft(EMPTY); setCurrentExec(null); setProposal(null); setRunEnv({ confirmed: false });
   })();
   const createWorkspace = (name: string) => guard(async () => {
     const w = await teamApi.createWorkspace(name);
@@ -297,6 +322,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   const recording = !!sessionId;
   const registerFrameSink = useCallback((fn: (data: string) => void) => { frameSink.current = fn; }, []);
+  const isNative = draft.platform === 'android' || draft.platform === 'ios';
   const openTest = (id: string) => { go('studio'); loadTest(id); };
   const newTest = () => {
     if (sessionId) { go('studio'); setError('Stop the current recording first'); return; }
@@ -319,7 +345,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
-          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current },
+          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, flows: { hidden: !current }, network: { hidden: !current },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -346,12 +372,23 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         )}
         {page === 'planner' && current && <PlannerPage workspace={current} canEdit={canEdit} onError={setError} onTestsChanged={() => void refreshTests()}
           onOpenTest={(id) => { void refreshTests().then(() => openTest(id)); }} />}
-        {page === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have run in CI from a file)'))} />}
-        {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(id) => (tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'))} />}
+        {page === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have run in CI from a file)'); }} />}
+        {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
+        {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
+        {page === 'flows' && current && (
+          <FlowsPage workspace={current} tests={tests} draft={draft} refreshKey={tests.length} onChanged={() => void refreshTests().then(() => { if (draft.id && !sessionId) void api.test(draft.id).then(setDraft).catch(() => {}); })}
+            onOpenTest={openTest}
+            onUse={(f, params) => { go('studio'); updateActions([...draft.actions, { id: newStepId(), type: 'useFlow', flowId: f.id, flowName: f.name, ...(Object.keys(params).length ? { params } : {}), timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }} />
+        )}
+        {page === 'network' && current && (
+          <NetworkPage workspace={current} tests={tests} currentTestId={draft.id}
+            onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
+            onOpenTest={openTest} />
+        )}
         {page === 'dashboard' && current && (
           <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => go('studio')}
-            onOpenTest={(id) => { if (tests.some((t) => t.id === id)) openTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
+            onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); if (tests.some((t) => t.id === id)) openTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />
         )}
 
       {/* The recorder stays mounted on other pages, so a recording or a run keeps going while you look around. */}
@@ -360,7 +397,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         <div className="flex items-center gap-2 px-3 pt-3">
           <select data-testid="test-select" className="inp !w-56 min-w-0" value={draft.id ?? ''} onChange={(e) => loadTest(e.target.value)} aria-label="Open a test">
             <option value="">{canEdit ? '+ New test' : '(choose a test)'}</option>
-            {tests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            {tests.filter((t) => t.kind !== 'flow').map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            {tests.some((t) => t.kind === 'flow') && <optgroup label="🧩 Shared steps">{tests.filter((t) => t.kind === 'flow').map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
           </select>
           <input data-testid="test-name" className="inp !w-64 min-w-0" value={draft.name} readOnly={!canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Test name" />
           <Btn disabled={!canEdit} onClick={guard(async () => { await saveDraft(); })} title="Save the test">Save</Btn>
@@ -373,6 +411,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           </>}</MenuButton>
           <div className="flex-1" />
           <span className="text-xs text-slate-500 hidden xl:inline">{draft.id ? `${draft.actions.length} steps` : 'Not saved yet'}</span>
+          {current && <EnvRunPicker workspaceId={current.id} refreshKey={envVersion + (page === 'studio' ? 1 : 0)} value={runEnv.id} confirmed={runEnv.confirmed} onChange={(id, confirmed) => setRunEnv({ id, confirmed })} />}
           <Btn data-testid="run" variant="primary" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()} title="Save and replay the whole test">▶ Run test</Btn>
         </div>
       <div className="flex-1 min-h-0 flex gap-3 p-3">
@@ -382,10 +421,13 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goBack')} title="Back">◀</Btn>
             <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goForward')} title="Forward">▶</Btn>
             <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'reload')} title="Reload">⟳</Btn>
-            <form className="flex-1 flex" onSubmit={(e) => { e.preventDefault(); if (sessionId) void api.navigate(sessionId, url); else startRecording(); }}>
-              <input data-testid="url" className="inp font-mono" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="URL" />
+            <form className="flex-1 flex" onSubmit={(e) => { e.preventDefault(); if (sessionId) void api.navigate(sessionId, isNative ? deepLink : url).catch((er) => setError(er.message)); else startRecording(); }}>
+              {isNative
+                ? <input data-testid="url" className="inp font-mono" value={deepLink} placeholder="Optional deep link, e.g. myapp://cart (press Enter to open)" onChange={(e) => setDeepLink(e.target.value)} aria-label="Deep link" />
+                : <input data-testid="url" className="inp font-mono" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="URL" />}
             </form>
-            {!recording && (
+            {!recording && <TargetPicker value={targetOf(draft)} devices={devices} disabled={!canEdit} onChange={changeTarget} onAppSettings={() => setDialog('app')} />}
+            {!recording && !draft.device && draft.platform !== 'android' && draft.platform !== 'ios' && (
               <label className={`flex items-center gap-1 text-xs whitespace-nowrap px-1 ${liveAvailable ? '' : 'text-slate-400'}`}
                 title={liveAvailable ? 'Record in a real browser window on this computer. Use it like a normal browser: address bar, tabs and back/forward are recorded too.' : 'Needs a display: run the studio on your desktop, or with xvfb-run on a server.'}>
                 <input data-testid="live-toggle" type="checkbox" disabled={!liveAvailable} checked={liveWanted && liveAvailable} onChange={(e) => setLiveWanted(e.target.checked)} /> Live window
@@ -408,7 +450,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           )}
           {draft.platform === 'windows' && !recording ? (
             <DesktopAppCard draft={draft} canEdit={canEdit} onChange={(app) => setDraft({ ...draft, app })} />
-          ) : <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} registerFrameSink={registerFrameSink} />}
+          ) : <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} touch={sessionTouch} registerFrameSink={registerFrameSink} />}
           <div className="text-[11px] text-slate-500 flex gap-3">
             <span>Status: <b data-testid="rec-status">{recording ? (mode === 'record' ? 'Recording' : mode === 'paused' ? 'Paused' : mode === 'assert' ? 'Picking element' : mode) : 'Idle'}</b>{recording && sessionLive ? ' in live window' : ''}</span>
             {log.length > 0 && <span className="truncate">{log[log.length - 1]}</span>}
@@ -444,21 +486,25 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 {draft.actions.length === 0 && <EmptySteps canEdit={canEdit} recording={recording} />}
                 {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2 items-center">
                   <MenuButton label="+ Add step ▾" testid="add-step">{(close) => <>
-                    <MenuItem onClick={() => { close(); setPageAssert(true); }}>Check the URL or page title</MenuItem>
-                    <MenuItem testid="add-api" onClick={() => {
+                    {!isNative && <MenuItem onClick={() => { close(); setPageAssert(true); }}>Check the URL or page title</MenuItem>}
+                    {!isNative && <MenuItem testid="add-api" onClick={() => {
                       close();
                       const base = (() => { try { return new URL(draft.actions.at(-1)?.metadata.url || url).origin; } catch { return 'https://example.com'; } })();
                       updateActions([...draft.actions, { id: newStepId(), type: 'api', request: { method: 'GET', url: `${base}/api/` }, asserts: [{ kind: 'status', op: 'equals', expected: '200' }], timestamp: Date.now(), pageAlias: 'page', metadata: { url: draft.actions.at(-1)?.metadata.url ?? url } } as Action]);
                       setEditing(draft.actions.length);
-                    }}>Call an HTTP API and check the response</MenuItem>
-                    <MenuItem testid="add-snapshot" onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'snapshot', timestamp: Date.now(), pageAlias: activeTab, metadata: { url: draft.actions.at(-1)?.metadata.url ?? url } } as Action]); }}>Compare with an approved screenshot</MenuItem>
-                    <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action]); }}>Wait for the network to go quiet</MenuItem>
-                    <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }}>Open the address in the URL bar</MenuItem>
+                    }}>Call an HTTP API and check the response</MenuItem>}
+                    {!isNative && <MenuItem testid="add-snapshot" onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'snapshot', timestamp: Date.now(), pageAlias: activeTab, metadata: { url: draft.actions.at(-1)?.metadata.url ?? url } } as Action]); }}>Compare with an approved screenshot</MenuItem>}
+                    {!isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action]); }}>Wait for the network to go quiet</MenuItem>}
+                    {!isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }}>Open the address in the URL bar</MenuItem>}
+                    {isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'press', key: 'Back', timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Press the Back button</MenuItem>}
+                    {(isNative || draft.device) && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'swipe', direction: 'up', distance: 400, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Swipe up</MenuItem>}
+                    {isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'timeout', ms: 1000, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Wait 1 second</MenuItem>}
                   </>}</MenuButton>
                   <span className="text-[11px] text-slate-500">Hover a step to edit, replay, add a check after it or comment.</span>
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
-                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} browsers={browsers} />
+                <DataRowsEditor value={draft.dataRows ?? []} readOnly={!canEdit} onError={setError} onChange={(dataRows) => { setDraft({ ...draft, dataRows }); if (draft.id) void api.updateTest(draft.id, { dataRows }); }} />
+                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} rows={draft.dataRows ?? []} browsers={browsers} devices={draft.platform === 'android' || draft.platform === 'ios' || draft.platform === 'windows' ? undefined : devices} />
               </>
             )}
             {panel === 'doctor' && <DoctorPanel findings={doctor.findings} score={doctor.score} actions={draft.actions} canEdit={canEdit && !sessionId} busy={doctorBusy}
@@ -476,6 +522,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               })()} />}
             {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
             {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} aiEnabled={aiStatus.enabled} onExplainA11y={canEdit ? explainA11y : undefined}
+              onRerunSameData={canEdit && exec?.data ? () => run({ seed: exec.data!.seed, dataRow: exec.data!.row }) : undefined}
               onBugReport={exec?.status === 'failed' ? () => { setBugRun(exec.id); go('bugs'); } : undefined}
               onApproveSnapshot={canEdit && exec ? (i) => guard(async () => { await api.approveSnapshot(exec.id, i); })() : undefined} />}
             {panel === 'comments' && <CommentsPanel testId={draft.id} actions={draft.actions} comments={comments} me={me} role={role} focusStep={commentStep} onFocusStep={setCommentStep} onError={setError} />}
@@ -489,6 +536,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
       {dialog === 'team' && current && <TeamModal workspace={current} me={me} onClose={() => setDialog(null)} onChanged={() => void refreshMe()} />}
       {dialog === 'alerts' && current && <IntegrationsModal workspace={current} onClose={() => setDialog(null)} />}
+      {dialog === 'app' && (draft.platform === 'android' || draft.platform === 'ios') && (
+        <AppSettingsModal platform={draft.platform} app={draft.app} servers={appiumServers} onClose={() => setDialog(null)} onSave={(app) => { changeTarget({ ...targetOf(draft), app }); setDialog(null); }} />
+      )}
       {dialog === 'people' && <PeopleModal me={me} onClose={() => setDialog(null)} />}
       {dialog === 'tokens' && <TokensModal onClose={() => setDialog(null)} />}
       {dialog === 'share' && draft.id && current && <ShareModal testName={draft.name} workspaces={me.workspaces} currentId={current.id} onShare={shareTest} onClose={() => setDialog(null)} />}
@@ -612,12 +662,51 @@ function VariablesEditor({ value, onChange }: { value: Record<string, string>; o
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Test data variables ({Object.keys(value).length})</summary>
       <p className="text-[11px] text-slate-500 my-1">One <code>name=value</code> per line. Use <code>{'${name}'}</code> inside typed values. Exported code reads <code>process.env.NAME</code> first.</p>
+      <GeneratorHelp />
       <textarea className="inp font-mono text-xs h-20" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => onChange(Object.fromEntries(text.split('\n').map((l) => l.split('=')).filter((p) => p[0]?.trim()).map(([k, ...v]) => [k.trim(), v.join('=')])))} />
     </details>
   );
 }
 
-function RunOptions({ value, onChange, liveAvailable, browsers }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; browsers: BrowserInfo[] }) {
+/** Fresh values on every run, so tests do not clash with data an earlier run created. */
+function GeneratorHelp() {
+  return (
+    <details className="text-[11px] text-slate-600 mb-1" data-testid="generator-help">
+      <summary className="cursor-pointer">Generated data: <code>{'${fake.email}'}</code>, <code>{'${unique}'}</code>, <code>{'${date:+3d}'}</code>…</summary>
+      <p className="text-slate-500 my-1">Type these into any value or expected text. Each run gets new values; the same expression gives the same value within a run, so a later check can match what was typed. Add <code>#name</code> for a second one: <code>{'${fake.email#manager}'}</code>.</p>
+      <table className="w-full"><tbody>
+        {GENERATORS.map((g) => <tr key={g.name}><td className="pr-2 font-mono whitespace-nowrap align-top">{g.example}</td><td className="text-slate-500">{g.description}</td></tr>)}
+      </tbody></table>
+    </details>
+  );
+}
+
+/** Data-driven runs: paste a CSV (header = column names); each row is one run with its columns as ${variables}. */
+function DataRowsEditor({ value, onChange, readOnly, onError }: { value: Array<Record<string, string>>; onChange: (v: Array<Record<string, string>>) => void; readOnly: boolean; onError: (e: string) => void }) {
+  const toCsv = (rows: Array<Record<string, string>>) => {
+    const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+    const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    return rows.length ? [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c] ?? '')).join(','))].join('\n') : '';
+  };
+  const [text, setText] = useState(toCsv(value));
+  useEffect(() => { setText(toCsv(value)); }, [JSON.stringify(value)]);
+  const cols = [...new Set(value.flatMap((r) => Object.keys(r)))];
+  return (
+    <details className="px-3 py-2 border-t border-slate-100" data-testid="data-rows">
+      <summary className="text-xs text-slate-600 cursor-pointer">Data rows ({value.length ? `${value.length} run${value.length > 1 ? 's' : ''}` : 'off'})</summary>
+      <p className="text-[11px] text-slate-500 my-1">Run this test once per row. First line: column names; use them as <code>{'${column}'}</code>. CI runs every row; in the studio, pick one in the run options below.</p>
+      <textarea data-testid="data-rows-csv" readOnly={readOnly} className="inp font-mono text-xs h-24" placeholder={'role,email\nadmin,admin@example.com\nviewer,${fake.email}'} value={text} onChange={(e) => setText(e.target.value)}
+        onBlur={() => { if (readOnly) return; try { onChange(text.trim() ? parseCsv(text) : []); } catch (e) { onError((e as Error).message); } }} />
+      {value.length > 0 && <div className="text-[11px] text-slate-500">Columns: {cols.map((c) => <code key={c} className="mr-1">{'${' + c + '}'}</code>)}</div>}
+    </details>
+  );
+}
+
+function targetOf(d: Draft): Target {
+  return { platform: d.platform, app: d.app, device: d.device };
+}
+
+function RunOptions({ value, onChange, liveAvailable, rows, browsers, devices }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; rows: Array<Record<string, string>>; browsers: BrowserInfo[]; devices?: DeviceInfo[] }) {
   return (
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
@@ -634,6 +723,8 @@ function RunOptions({ value, onChange, liveAvailable, browsers }: { value: Execu
         <Field label="Screenshots"><select className="inp" value={value.screenshots} onChange={(e) => onChange({ ...value, screenshots: e.target.value as ExecutionOptions['screenshots'] })}><option>every-step</option><option>on-failure</option><option>off</option></select></Field>
         <Field label="Sync after navigation"><select className="inp" value={value.settle ?? 'domcontentloaded'} onChange={(e) => onChange({ ...value, settle: e.target.value as ExecutionOptions['settle'] })}><option>none</option><option>domcontentloaded</option><option>load</option><option>networkidle</option></select></Field>
         <Field label="AI self-healing"><select data-testid="ai-healing" className="inp" value={value.aiHealing ?? 'suggest'} onChange={(e) => onChange({ ...value, aiHealing: e.target.value as ExecutionOptions['aiHealing'] })}><option value="suggest">suggest fixes for review</option><option value="auto">apply fixes automatically</option><option value="off">off</option></select></Field>
+        {rows.length > 0 && <Field label="Data row"><select data-testid="run-data-row" className="inp" value={value.dataRow ?? 0} onChange={(e) => onChange({ ...value, dataRow: Number(e.target.value) })}>{rows.map((r, i) => <option key={i} value={i}>{rowLabel(r, i)}</option>)}</select></Field>}
+        {devices && <RunDeviceField value={value.device} devices={devices} onChange={(device) => onChange({ ...value, device })} />}
         <Field label="Pause between steps (ms)"><input data-testid="step-delay" className="inp" type="number" min={0} step={100} value={value.stepDelayMs ?? 0} onChange={(e) => onChange({ ...value, stepDelayMs: Math.max(0, Number(e.target.value)) })} /></Field>
         <label className={`flex items-center gap-1 text-xs ${liveAvailable ? '' : 'text-slate-400'}`} title={liveAvailable ? 'Watch the replay in a real browser window' : 'Needs a display'}>
           <input data-testid="run-live" type="checkbox" disabled={!liveAvailable} checked={value.headless === false && liveAvailable} onChange={(e) => onChange({ ...value, headless: e.target.checked ? false : undefined })} /> Run in a live browser window

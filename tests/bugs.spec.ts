@@ -89,6 +89,9 @@ test('the report: steps up to the failure, expected vs actual in plain words, ev
   expect(b.history[0]).toBe('Last passed 2026-12-06 04:00 UTC (ci, commit abcdef1234).');
   expect(b.history[1]).toBe('Failed 3 of the last 4 runs, 2 times at this same step.');
   expect(b.environment.map((x) => x.label)).toEqual(['Page', 'Browser', 'Window', 'When', 'Workspace', 'Run in healwright']);
+  // Generated test data: the seed (and data row) go in the report so the developer can replay the same values.
+  const withData = buildBugReport({ test: t, execution: { ...e, data: { seed: 'k3x9', row: 1, rowLabel: 'editor', generated: {} } }, now: 0 });
+  expect(withData.environment.find((x) => x.label === 'Test data')?.value).toBe('row editor, seed k3x9');
 
   const md = bugToMarkdown(b, (p) => `https://studio.example.com/artifacts/${p}`);
   expect(md).toContain('## Sign in \\| \\*admin\\*: h1 does not read “Dashboard”');
@@ -178,7 +181,8 @@ test('Bug reports page: open from a failed run, read and copy the report', async
   await page.getByTestId('bug-title').fill('Login does not reach the dashboard');
   await page.getByTestId('bug-copy').click();
   await expect(page.getByTestId('bug-notice')).toContainText('Copied');
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^## Login does not reach the dashboard\n/);
+  // The Windows clipboard stores text with CRLF line endings; compare the text, not the platform's newlines.
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toMatch(/^## Login does not reach the dashboard\n/);
   await expect(page.getByTestId('bug-row').first()).toContainText('Checkout UI');
   await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/bug-report.png') });
 });

@@ -148,6 +148,8 @@ export function buildBugReport(input: BugInput): BugReport {
   if (ex?.environment) env.push({ label: 'Environment', value: `${ex.environment.name}${ex.environment.baseUrl ? ` (${ex.environment.baseUrl})` : ''}` });
   env.push({ label: 'Browser', value: `${ex?.browser ?? (run as { browser?: string } | undefined)?.browser ?? 'chromium'}${ex?.browserVersion ? ` ${ex.browserVersion}` : ''}${ex?.device ? ` emulating ${ex.device.name}` : ''}` });
   env.push({ label: 'Window', value: `${test.viewport.width}×${test.viewport.height}` });
+  // Generated data and data rows: the seed lets a developer replay the exact values (--seed in CI, "Re-run with the same data" in the studio).
+  if (e?.data) env.push({ label: 'Test data', value: `${e.data.rowLabel ? `row ${e.data.rowLabel}, ` : ''}seed ${e.data.seed}` });
   const ci = input.ci ?? run?.ci;
   if (ci && ci.provider !== 'local') {
     env.push({ label: 'CI', value: [ci.provider, ci.branch && `branch ${ci.branch}`, ci.commit && `commit ${ci.commit.slice(0, 10)}`, ci.pullRequest && `PR ${ci.pullRequest}`].filter(Boolean).join(', ') });

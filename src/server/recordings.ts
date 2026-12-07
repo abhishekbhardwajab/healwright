@@ -23,7 +23,7 @@ export const DEFAULT_EXTENSION_ORIGINS = [`chrome-extension://${DEFAULT_EXTENSIO
 /** Steps a browser recorder can produce. Anything else in an upload is refused. */
 const RECORDABLE: ReadonlySet<ActionType> = new Set<ActionType>([
   'navigate', 'goBack', 'goForward', 'reload', 'click', 'dblclick', 'rightClick', 'hover', 'fill', 'clear', 'press',
-  'select', 'check', 'uncheck', 'setInputFiles', 'scroll', 'dragTo', 'wait', 'assert', 'switchTab', 'closeTab',
+  'select', 'check', 'uncheck', 'setInputFiles', 'scroll', 'dragTo', 'tap', 'swipe', 'wait', 'assert', 'switchTab', 'closeTab',
 ]);
 export const MAX_RECORDED_STEPS = 2000;
 

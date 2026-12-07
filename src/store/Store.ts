@@ -5,6 +5,7 @@ import { isSealed, seal, unseal, type KeyProvider } from './crypto.js';
 import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invite, Membership, User, Workspace } from '../team/types.js';
 import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
 import type { AlertState, Delivery, Integration } from '../integrations/types.js';
+import type { Environment } from '../envs/types.js';
 import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 
 /**
@@ -12,7 +13,15 @@ import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, PlannerStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore {}
+
+/** Environment profiles (dev, staging, production) per workspace. */
+export interface EnvironmentStore {
+  listEnvironments(workspaceId: string): Environment[];
+  getEnvironment(id: string): Environment | undefined;
+  saveEnvironment(e: Environment): Environment;
+  deleteEnvironment(id: string): boolean;
+}
 
 export interface TestStore {
   listTests(projectId?: string): TestCase[];
@@ -88,6 +97,8 @@ export interface RunHistoryStore {
   deleteRuns(workspaceId: string): number;
   getBatch(id: string): RunBatch | undefined;
   saveBatch(b: RunBatch): void;
+  /** Optional: a number that changes whenever run history changes, so the dashboard can cache. */
+  readonly runsVersion?: number;
   /** Newest first. */
   listBatches(workspaceId: string, limit?: number): RunBatch[];
 }
@@ -149,12 +160,13 @@ interface Db {
   /** key: `${integrationId}|${stateKey}` */
   alertState: Record<string, AlertState>;
   deliveries: Delivery[];
+  environments: Record<string, Environment>;
   planDocs: Record<string, SourceDoc>;
   domainPacks: Record<string, DomainPack>;
   plans: Record<string, TestPlan>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], planDocs: {}, domainPacks: {}, plans: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -174,6 +186,8 @@ export class JsonFileStore implements Store {
   private db: Db = emptyDb();
   private file: string;
   private timer?: NodeJS.Timeout;
+  private runCount?: number;
+  private lastWriteMs = 0;
   private keys?: KeyProvider;
   private scope: string;
   /** True when the file on disk is (or, after the first write, will be) encrypted. */
@@ -198,20 +212,30 @@ export class JsonFileStore implements Store {
   }
 
   private serialize(): string {
-    const json = JSON.stringify(this.db, null, 2);
+    // Pretty-printed only when people may read the file; ciphertext gains nothing from it.
+    const json = this.keys ? JSON.stringify(this.db) : JSON.stringify(this.db, null, 2);
     return this.keys ? JSON.stringify(seal(json, this.keys, this.scope)) : json;
   }
 
   private writeNow() {
+    const t0 = performance.now();
     const tmp = this.file + '.tmp';
     writeFileSync(tmp, this.serialize(), { mode: 0o600 });
     try { chmodSync(tmp, 0o600); } catch { /* not supported on this filesystem */ }
     renameAtomic(tmp, this.file);
+    this.lastWriteMs = performance.now() - t0;
   }
 
+  /**
+   * Schedules a write. A throttle, not a debounce: a pending write is kept, so
+   * changes made under constant load (autosave, CI uploads) still reach disk
+   * within ~50 ms instead of waiting for a quiet moment that may never come.
+   */
   private flush() {
-    clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.writeNow(), 50);
+    if (this.timer) return;
+    // Each write rewrites the whole file and blocks the event loop while it does. Waiting 4x as
+    // long as the last write took keeps writing under ~20% of the server's time as the file grows.
+    this.timer = setTimeout(() => { this.timer = undefined; this.writeNow(); }, Math.max(50, Math.min(5000, 4 * this.lastWriteMs)));
   }
 
   /** Write pending changes immediately (on shutdown). */
@@ -273,6 +297,7 @@ export class JsonFileStore implements Store {
     for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) delete this.db.comments[k];
     this.deleteRuns(id);
     for (const i of this.listIntegrations(id)) this.deleteIntegration(i.id);
+    for (const e of this.listEnvironments(id)) delete this.db.environments[e.id];
     for (const d of this.listDocs(id)) delete this.db.planDocs[d.id];
     for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
@@ -316,11 +341,20 @@ export class JsonFileStore implements Store {
   }
 
   // --- run history ------------------------------------------------------------------
+  /** Bumped on every change to run history (lets readers cache what they computed from it). */
+  runsVersion = 0;
+
   saveRun(r: RunRecord) {
+    this.runsVersion++;
+    const isNew = !this.db.runs[r.id];
     this.db.runs[r.id] = r;
-    const ids = Object.keys(this.db.runs);
-    if (ids.length > MAX_RUN_RECORDS) {
-      const oldest = Object.values(this.db.runs).sort((a, b) => a.startedAt - b.startedAt).slice(0, ids.length - MAX_RUN_RECORDS);
+    if (isNew) this.runCount = (this.runCount ?? Object.keys(this.db.runs).length - 1) + 1;
+    if (this.runCount! > MAX_RUN_RECORDS) {
+      // Trim to 95% in one go, so the sort happens once per few thousand saves instead of on every save.
+      const ids = Object.keys(this.db.runs);
+      const keep = Math.floor(MAX_RUN_RECORDS * 0.95);
+      const oldest = Object.values(this.db.runs).sort((a, b) => a.startedAt - b.startedAt).slice(0, Math.max(0, ids.length - keep));
+      this.runCount = ids.length - oldest.length;
       for (const o of oldest) delete this.db.runs[o.id];
     }
     this.flush();
@@ -337,24 +371,26 @@ export class JsonFileStore implements Store {
     const h = this.db.runs[runId]?.heals.find((x) => x.id === healId);
     if (!h) return false;
     h.status = status; h.decidedBy = by; h.decidedAt = at; delete h.auto;
+    this.runsVersion++;
     this.flush();
     return true;
   }
   moveRuns(testId: string, fromWorkspace: string, toWorkspace: string) {
     let n = 0;
     for (const r of Object.values(this.db.runs)) if (r.testId === testId && r.workspaceId === fromWorkspace) { r.workspaceId = toWorkspace; n++; }
-    if (n) this.flush();
+    if (n) { this.runsVersion++; this.flush(); }
     return n;
   }
   deleteRuns(workspaceId: string) {
     let n = 0;
     for (const [k, r] of Object.entries(this.db.runs)) if (r.workspaceId === workspaceId) { delete this.db.runs[k]; n++; }
     for (const [k, b] of Object.entries(this.db.batches)) if (b.workspaceId === workspaceId) delete this.db.batches[k];
+    this.runsVersion++; this.runCount = undefined;
     this.flush();
     return n;
   }
   getBatch(id: string) { return this.db.batches[id]; }
-  saveBatch(b: RunBatch) { this.db.batches[b.id] = b; this.flush(); }
+  saveBatch(b: RunBatch) { this.db.batches[b.id] = b; this.runsVersion++; this.flush(); }
   listBatches(workspaceId: string, limit = 50) {
     return Object.values(this.db.batches).filter((b) => b.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
   }
@@ -392,6 +428,13 @@ export class JsonFileStore implements Store {
     return this.db.deliveries.filter((d) => d.integrationId === integrationId).reverse().slice(0, limit);
   }
 
+  // --- environments ------------------------------------------------------------------
+  listEnvironments(workspaceId: string) {
+    return Object.values(this.db.environments).filter((e) => e.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  getEnvironment(id: string) { return this.db.environments[id]; }
+  saveEnvironment(e: Environment) { this.db.environments[e.id] = e; this.flush(); return e; }
+  deleteEnvironment(id: string) { const had = !!this.db.environments[id]; delete this.db.environments[id]; this.flush(); return had; }
   // --- QA planner ----------------------------------------------------------------------
   listDocs(workspaceId: string) { return Object.values(this.db.planDocs).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
   getDoc(id: string) { return this.db.planDocs[id]; }

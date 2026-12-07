@@ -1,3 +1,4 @@
+import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { cpSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -9,7 +10,9 @@ import type { A11yImpact, A11yMode, A11yOptions } from '../a11y/types.js';
 import { STANDARD_TAGS, type A11yStandard } from '../a11y/standards.js';
 import { a11ySummary } from '../a11y/scan.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
-import { detectCi, exitCodeFor, exportBaselines, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { detectCi, exitCodeFor, expandDataRows, exportBaselines, exportTests, runSuite, vaultFor } from '../ci/runner.js';
+import { loadRowsFile, type DataRow } from '../data/rows.js';
+import { newSeed } from '../data/generators.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { consoleLine, publishToGitHub, triageLines, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
@@ -17,7 +20,11 @@ import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js'
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
 import type { RunReport } from '../ci/types.js';
 import { desktopCmd } from '../desktop/cli.js';
-import type { BrowserName } from '../model/actions.js';
+import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
+import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
+import { resolveFlows } from '../flows/resolve.js';
+import type { BrowserName, NetworkRule } from '../model/actions.js';
+import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -50,6 +57,12 @@ Selecting tests:
   --durations <file>       results.json from an earlier run, to balance shards by test duration
 
 Running:
+  --env <name>             Environment profile (dev, staging…) from the environments file: base URL,
+                           variables, and secrets read from the CI variables it names (default: HEALWRIGHT_ENV,
+                           else the profile marked "default", else none)
+  --env-file <file>        Environment profiles (default: ./healwright.environments.json; export it from the
+                           studio's Environments page)
+  --confirm-protected      Allow running against a protected (production-like) environment
   --browser <list>         Engines to run every test in: chromium (default), firefox, webkit, or "all".
                            Comma-separated or repeated, e.g. --browser chromium,firefox. Each needs its
                            Playwright build: npx playwright install --with-deps firefox webkit
@@ -61,7 +74,13 @@ Running:
   --test-timeout <sec>     Wall-clock limit per test attempt (default 300)
   --step-timeout <sec>     Wait limit per step (default 10)
   --screenshots <mode>     on-failure (default) | every-step | off
+  --block <url glob>       Block requests matching this pattern in every test (e.g. "**/*hotjar.com/**"),
+                           may repeat. "--block trackers" blocks common analytics, ads and chat widgets.
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
+  --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
+                           variables); replaces the tests' own data rows
+  --seed <seed>            Seed for generated data (\${fake.email}, \${unique}…). Each run prints its seed;
+                           pass it back to reproduce the exact same values (default: HEALWRIGHT_SEED or random)
   --ai-healing <mode>      off (default) | suggest | auto. Needs ANTHROPIC_API_KEY.
                            suggest: heal the run and report the fix. auto: also write fixes that pass the
                            safety gate back to the test files (with --update-tests).
@@ -69,6 +88,10 @@ Running:
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
   --windows-driver <url>   WinAppDriver / Appium URL for Windows desktop tests
                            (default: the test's own, then WINDOWS_DRIVER_URL, APPIUM_URL, http://127.0.0.1:4723)
+  --device <name>          Mobile web: run web tests on a phone/tablet profile, e.g. "Pixel 7",
+                           "iPhone 15 landscape"; "desktop" turns a test's own emulation off.
+                           "--device list" prints the profiles. (default: HEALWRIGHT_DEVICE)
+                           Native app tests run through Appium at APPIUM_URL (default http://127.0.0.1:4723).
 
 Accessibility (WCAG 2.2 AA by default, axe-core + keyboard check on elements the tests operate):
   --a11y                   Scan every page each test reaches (default: HEALWRIGHT_A11Y)
@@ -201,6 +224,9 @@ async function run(args: string[], io: Io): Promise<number> {
       ...common,
       list: { type: 'boolean' },
       'base-url': { type: 'string' },
+      env: { type: 'string' },
+      'env-file': { type: 'string' },
+      'confirm-protected': { type: 'boolean' },
       browser: { type: 'string', multiple: true },
       workers: { type: 'string' },
       retries: { type: 'string' },
@@ -208,6 +234,9 @@ async function run(args: string[], io: Io): Promise<number> {
       'step-timeout': { type: 'string' },
       screenshots: { type: 'string' },
       var: { type: 'string', multiple: true },
+      'data-rows': { type: 'string' },
+      seed: { type: 'string' },
+      block: { type: 'string', multiple: true },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -228,6 +257,7 @@ async function run(args: string[], io: Io): Promise<number> {
       upload: { type: 'string' },
       workspace: { type: 'string' },
       'windows-driver': { type: 'string' },
+      device: { type: 'string' },
     },
   });
   const env = io.env;
@@ -244,6 +274,27 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   const baseUrl = values['base-url'] ?? env.HEALWRIGHT_BASE_URL ?? undefined;
   if (baseUrl) { try { if (!/^https?:$/.test(new URL(baseUrl).protocol)) throw 0; } catch { throw new ConfigError(`--base-url must be an http(s) URL, got "${baseUrl}"`); } }
+  let environment: ResolvedEnvironment | undefined;
+  {
+    const envName = values.env ?? env.HEALWRIGHT_ENV ?? undefined;
+    const file = path.resolve(io.cwd, values['env-file'] ?? env.HEALWRIGHT_ENV_FILE ?? DEFAULT_ENV_FILE);
+    const explicitFile = values['env-file'] !== undefined || env.HEALWRIGHT_ENV_FILE !== undefined;
+    if (envName || explicitFile || existsSync(file)) {
+      try {
+        if (!existsSync(file) && envName) throw new ConfigError(`--env ${envName} needs an environments file: ${path.relative(io.cwd, file) || file} not found (export it from the studio's Environments page, or pass --env-file)`);
+        const picked = pickEnvironment(readEnvFile(file), envName, env);
+        environment = picked.env;
+        if (environment?.protected && !values['confirm-protected']) throw new ConfigError(`"${environment.name}" is a protected environment; add --confirm-protected to run against it`);
+        if (picked.missing.length) io.err(`healwright: warning: environment "${environment!.name}" needs CI variable(s) that are not set: ${picked.missing.join(', ')}`);
+      } catch (e) { if (e instanceof EnvironmentError) throw new ConfigError(e.message); throw e; }
+    }
+  }
+  const network: NetworkRule[] = [];
+  for (const b of values.block ?? []) {
+    if (b === 'trackers') network.push(...NETWORK_PRESETS.trackers.rules.map((r, i) => ({ ...r, id: `cli-trackers-${i + 1}` })));
+    else network.push({ id: `cli-block-${network.length + 1}`, url: b, action: 'block' });
+  }
+  try { checkNetworkRules(network); } catch (e) { throw new ConfigError(`--block: ${(e as Error).message}`); }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
   const workers = int(values.workers, 'workers', 1, 1);
@@ -254,10 +305,27 @@ async function run(args: string[], io: Io): Promise<number> {
   const accessibility = a11yOptions(values, env);
   const a11yExplain = values['a11y-explain'] !== undefined ? int(values['a11y-explain'], 'a11y-explain', 0, 0) : 0;
   if (a11yExplain && !accessibility) throw new ConfigError('--a11y-explain needs --a11y');
+  let dataRows: DataRow[] | undefined;
+  if (values['data-rows']) {
+    try { dataRows = loadRowsFile(path.resolve(io.cwd, values['data-rows'])); }
+    catch (e) { throw new ConfigError(`Cannot read --data-rows ${values['data-rows']}: ${(e as Error).message}`); }
+    if (!dataRows.length) throw new ConfigError(`--data-rows ${values['data-rows']} has no rows`);
+  }
+  const seed = values.seed ?? env.HEALWRIGHT_SEED ?? newSeed();
+  if (!/^[\w.-]{1,64}$/.test(seed)) throw new ConfigError('--seed must be 1-64 letters, digits, _ . or -');
+  const device = values.device ?? env.HEALWRIGHT_DEVICE ?? undefined;
+  if (device === 'list') {
+    for (const d of listDevices()) io.out(`${d.name}\t${d.os}\t${d.kind}\t${d.viewport.width}x${d.viewport.height}${d.featured ? '\t*' : ''}`);
+    return EXIT.OK;
+  }
+  if (device) { try { parseDeviceOverride(device); } catch (e) { throw new ConfigError(`--device: ${(e as Error).message}`); } }
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
-  let tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  // Shared steps (flows) run inside the tests that use them, never on their own.
+  let tests = filterTests(all, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] }).filter((t) => t.test.kind !== 'flow');
+  const flowLibrary = new Map(all.filter((t) => t.test.kind === 'flow').map((t) => [t.test.id, t.test]));
+  const flows = (id: string) => flowLibrary.get(id);
   const earlier: RunReport[] = [];
   if (values['last-failed']) {
     const prev = readReport(path.resolve(io.cwd, values['last-failed']));
@@ -278,8 +346,9 @@ async function run(args: string[], io: Io): Promise<number> {
   }
 
   if (values.list) {
-    for (const t of tests) io.out(`${t.test.projectId}\t${t.test.id}\t${t.test.name}\t${t.source}`);
-    io.out(`${tests.length} test(s)`);
+    const runs = expandDataRows(tests, dataRows);
+    for (const t of tests) io.out(`${t.test.projectId}\t${t.test.id}\t${t.test.name}\t${t.source}${runs.filter((r) => r.test.id === t.test.id).length > 1 ? `\t${runs.filter((r) => r.test.id === t.test.id).length} data rows` : ''}`);
+    io.out(`${tests.length} test(s)${runs.length !== tests.length ? `, ${runs.length} run(s) with data rows` : ''}`);
     return EXIT.OK;
   }
   if (!tests.length) {
@@ -303,7 +372,7 @@ async function run(args: string[], io: Io): Promise<number> {
     if (!advisor) io.err('healwright: --a11y-explain needs ANTHROPIC_API_KEY; continuing without AI accessibility advice');
   }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
-  const { missing } = vaultFor(tests.map((t) => t.test), env);
+  const missing = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flows); } catch { return t.test; } }), env).missing.filter((n) => environment?.secrets[n] === undefined);
   if (missing.length) io.err(`healwright: warning: secret environment variable(s) not set: ${missing.join(', ')}. Steps that need them will fail.`);
 
   const snapshots = {
@@ -314,12 +383,13 @@ async function run(args: string[], io: Io): Promise<number> {
   const reportDir = path.resolve(io.cwd, values['report-dir'] ?? 'healwright-report');
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
-  io.out(`healwright: running ${tests.length} test(s) from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'})`);
+  const runCount = expandDataRows(tests, dataRows).length;
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables,
+    artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, windowsDriverUrl: values['windows-driver'],
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows, network,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
@@ -330,6 +400,7 @@ async function run(args: string[], io: Io): Promise<number> {
   if (report.accessibility) io.out(`Accessibility (${report.accessibility.standardLabel}): ${a11ySummary(report.accessibility)} on ${report.accessibility.pagesScanned} page(s)`);
   const causes = triageLines(report);
   if (causes.length) io.out(`\nWhy tests failed (${causes.length} root cause${causes.length > 1 ? 's' : ''}):\n${causes.map((l) => `  - ${l}`).join('\n')}`);
+  if (T.failed || T.flaky) io.out(`Generated test data used seed ${seed}: re-run with --seed ${seed} to get the same values.`);
   io.out(`Reports: ${path.relative(io.cwd, files.html) || files.html}, ${path.relative(io.cwd, files.junit) || files.junit}`);
   if (files.bugs?.length) io.out(`Bug reports (ready to file): ${path.relative(io.cwd, path.dirname(files.bugs[0])) || path.dirname(files.bugs[0])}/ (${files.bugs.length})`);
   const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;

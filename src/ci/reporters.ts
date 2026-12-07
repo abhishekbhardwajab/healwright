@@ -98,6 +98,7 @@ export function htmlReport(r: RunReport, artifactsRel = 'artifacts'): string {
     ci.runUrl && /^https?:\/\//.test(ci.runUrl) ? `<a href="${html(ci.runUrl)}">CI run</a>` : '',
     tagged ? `Browsers <b>${html((r.options.browsers ?? []).map((b) => BROWSER_LABEL[b]).join(', '))}</b>` : '',
     r.options.baseUrl ? `Base URL <code>${html(r.options.baseUrl)}</code>` : '',
+    r.options.seed ? `Data seed <code>${html(r.options.seed)}</code>` : '',
     `${new Date(r.startedAt).toISOString()} · ${secs(r.finishedAt - r.startedAt)}s`,
   ].filter(Boolean).join(' · ');
   const tests = [...r.tests].sort((a, b) => order(a) - order(b)).map((t) => {
@@ -230,6 +231,7 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
     }
     lines.push('');
   }
+  if (r.options.seed && (T.failed || T.flaky)) lines.push(`Generated test data seed: \`${r.options.seed}\` (re-run with \`--seed ${r.options.seed}\` to reproduce the same values)`, '');
   if (reportUrl) lines.push(`[Full report](${reportUrl})`, '');
   return lines.join('\n');
 }
@@ -301,7 +303,7 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
 export function consoleLine(t: TestRunResult, i: number, n: number, tty = !!process.stdout.isTTY): string {
   const c = (code: number, s: string) => (tty ? `\u001b[${code}m${s}\u001b[0m` : s);
   const mark = { passed: c(32, 'PASS'), failed: c(31, 'FAIL'), flaky: c(33, 'FLAKY'), skipped: c(90, 'SKIP') }[t.outcome];
-  const extra = [t.healedSteps ? `${t.healedSteps} healed` : '', t.attempts.length > 1 ? `${t.attempts.length} attempts` : '', t.accessibility?.totals.nodes ? `a11y: ${a11ySummary(t.accessibility)}` : ''].filter(Boolean).join(', ');
+  const extra = [t.device ?? '', t.healedSteps ? `${t.healedSteps} healed` : '', t.attempts.length > 1 ? `${t.attempts.length} attempts` : '', t.accessibility?.totals.nodes ? `a11y: ${a11ySummary(t.accessibility)}` : ''].filter(Boolean).join(', ');
   const why = t.triage && t.outcome !== 'passed' ? `\n        why: [${CATEGORY_LABEL[t.triage.category]}] ${t.triage.headline}\n        next: ${t.triage.nextStep}` : '';
   return `[${i}/${n}] ${mark} ${t.browser && t.browser !== 'chromium' ? resultName(t, true) : t.name} (${secs(t.durationMs)}s${extra ? `, ${extra}` : ''})${t.error ? `\n        ${t.error}` : ''}${why}`;
 }

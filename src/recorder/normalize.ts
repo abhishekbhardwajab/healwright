@@ -75,6 +75,13 @@ export function rawEventToAction(ev: RawEvent, ctx: ConvertContext): Converted |
       return { action: { ...base, type: 'scroll', x: Number(ev.x), y: Number(ev.y), target } };
     case 'dragTo':
       return { action: { ...base, type: 'dragTo', target: target!, destination: ctx.destination! } };
+    case 'tap':
+      return { action: { ...base, type: 'tap', target: target! } };
+    case 'swipe': {
+      const direction = String(ev.direction);
+      if (!['up', 'down', 'left', 'right'].includes(direction)) return null;
+      return { action: { ...base, type: 'swipe', target, direction: direction as 'up', distance: Math.max(1, Math.round(Number(ev.distance) || 0)) } };
+    }
     default:
       return null;
   }
@@ -95,8 +102,8 @@ export function mergeAction(actions: Action[], a: Action): { action: Action; sho
       last.value = a.value; last.timestamp = a.timestamp; last.secretVariable = a.secretVariable;
       return { action: last, shot: true };
     }
-    // a click that only focused the field is noise
-    if (last.type === 'click' && same(last.target, a.target) && !last.signals) actions.pop();
+    // a click (or tap) that only focused the field is noise
+    if ((last.type === 'click' || last.type === 'tap') && same(last.target, a.target) && !last.signals) actions.pop();
   }
   if (a.type === 'fill' && a.value === '' && !a.secretVariable) {
     (a as unknown as { type: string }).type = 'clear';

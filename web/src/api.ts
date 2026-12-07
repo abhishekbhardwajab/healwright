@@ -66,7 +66,9 @@ export const teamApi = {
 };
 
 export const api = {
-  startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string) => call<{ id: string; viewport: { width: number; height: number }; live: boolean }>('POST', '/api/sessions', { url, testId, live, workspaceId }),
+  startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
+    call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
+  devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
   status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
@@ -166,6 +168,53 @@ export const integrationsApi = {
   remove: (ws: string, id: string) => call('DELETE', `${wsPath(ws)}/${id}`),
   test: (ws: string, id: string) => call<Delivery>('POST', `${wsPath(ws)}/${id}/test`),
   deliveries: (ws: string, id: string) => call<Delivery[]>('GET', `${wsPath(ws)}/${id}/deliveries`),
+};
+
+// --- environments (dev / staging / production profiles) ------------------------------
+export type EnvColor = 'slate' | 'blue' | 'green' | 'amber' | 'red' | 'violet';
+export interface Environment {
+  id: string; workspaceId: string; name: string; baseUrl?: string; variables: Record<string, string>;
+  secretHints: Record<string, string>; color?: EnvColor; isDefault?: boolean; protected?: boolean;
+  createdAt: number; createdBy: string; updatedAt: number; updatedBy: string;
+}
+export interface EnvironmentInput {
+  name?: string; baseUrl?: string; variables?: Record<string, string>;
+  /** name -> new value; "" removes. Names left out are kept. */
+  secrets?: Record<string, string>;
+  color?: EnvColor; isDefault?: boolean; protected?: boolean;
+}
+export interface EnvPreview {
+  recordedOn: string | null; runsOn: string | null;
+  urls: Array<{ step: number; from: string; to: string }>;
+  variables: Array<{ name: string; value: string | null; from: 'environment' | 'test' | 'missing' }>;
+  missingSecrets: string[]; protected: boolean;
+}
+const envPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/environments`;
+export const envApi = {
+  list: (ws: string) => call<Environment[]>('GET', envPath(ws)),
+  create: (ws: string, body: EnvironmentInput) => call<Environment>('POST', envPath(ws), body),
+  update: (ws: string, id: string, body: EnvironmentInput) => call<Environment>('PATCH', `${envPath(ws)}/${id}`, body),
+  remove: (ws: string, id: string) => call('DELETE', `${envPath(ws)}/${id}`),
+  exportFile: (ws: string) => call<unknown>('GET', `${envPath(ws)}/export`),
+  preview: (testId: string, envId: string) => call<EnvPreview>('GET', `/api/tests/${encodeURIComponent(testId)}/environments/${encodeURIComponent(envId)}/preview`),
+};
+
+// --- shared steps (flows) and saved sign-in ------------------------------------------
+export interface FlowSummary {
+  id: string; name: string; steps: number; params: string[]; variables: Record<string, string>;
+  reuseSession: boolean; sessionTtlMinutes?: number; usedBy: Array<{ id: string; name: string }>; updatedAt: number;
+}
+export const flowsApi = {
+  list: (ws: string) => call<{ flows: FlowSummary[]; savedSessions: number }>('GET', `/api/workspaces/${encodeURIComponent(ws)}/flows`),
+  update: (testId: string, body: { shared?: boolean; reuseSession?: boolean; sessionTtlMinutes?: number }) => call<TestCase>('PATCH', `/api/tests/${testId}/flow`, body),
+  extract: (testId: string, from: number, to: number, name: string, reuseSession?: boolean) => call<{ test: TestCase; flow: TestCase; steps: string[] }>('POST', `/api/tests/${testId}/extract-flow`, { from, to, name, reuseSession }),
+  forgetSessions: (ws: string) => call<{ cleared: number }>('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/flows/sessions`),
+};
+
+// --- network rules (block / mock / fail / delay / watch) -----------------------------
+export type NetworkPresets = Record<string, { label: string; description: string; rules: Array<Omit<import('@model/actions').NetworkRule, 'id'>> }>;
+export const networkApi = {
+  presets: () => call<NetworkPresets>('GET', '/api/network/presets'),
 };
 
 // --- bug reports from failed runs ---------------------------------------------------
