@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { cpSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
@@ -12,6 +12,7 @@ import { newSeed } from '../data/generators.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { consoleLine, publishToGitHub, triageLines, writeReports } from '../ci/reporters.js';
 import { uploadReport } from '../ci/upload.js';
+import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
 import type { RunReport } from '../ci/types.js';
 import type { BrowserName } from '../model/actions.js';
@@ -27,6 +28,7 @@ Usage:
   healwright run [test files or folders...] [options]
   healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
+  healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright merge <results.json...> [--report-dir <dir>]   (combine shard reports into one)
 
 Where tests come from (pick one):
@@ -84,7 +86,14 @@ Run history (flaky-test and AI-fix dashboard):
                            A failed upload is a warning; it never changes the exit code.
   --workspace <id>         Workspace to file the run under (default: HEALWRIGHT_WORKSPACE or "default")
 
-Exit codes: 0 all passed, 1 tests failed, 2 configuration or usage error.
+Test doctor (lint):
+  Checks saved tests for fixed waits, fragile or ambiguous locators, missing checks, plain-text passwords,
+  tokens in URLs, hard-coded sign-up data and steps copied across tests. Same test sources as run.
+  --fix                    Apply the automatic fixes to single-test JSON files (passwords become secrets)
+  --format <f>             text (default) | json
+  --max-warnings <n>       Exit 1 when there are more warnings than this (default: only errors fail)
+
+Exit codes: 0 all passed, 1 tests failed (lint: errors found), 2 configuration or usage error.
 `;
 
 export interface Io {
@@ -125,6 +134,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'run') return await run(rest, io);
     if (cmd === 'export') return await exportCmd(rest, io);
     if (cmd === 'upload') return await uploadCmd(rest, io);
+    if (cmd === 'lint') return await lintCmd(rest, io);
     if (cmd === 'merge') return await mergeCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
@@ -309,6 +319,57 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
   return EXIT.OK;
+}
+
+async function lintCmd(args: string[], io: Io): Promise<number> {
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, fix: { type: 'boolean' }, format: { type: 'string' }, 'max-warnings': { type: 'string' } } });
+  const format = values.format ?? 'text';
+  if (format !== 'text' && format !== 'json') throw new ConfigError('--format must be text or json');
+  const maxWarnings = values['max-warnings'] === undefined ? Infinity : int(values['max-warnings'], 'max-warnings', 0, 0);
+  const tenant = values.tenant ?? io.env.HEALWRIGHT_TENANT ?? 'default';
+  const src = source(values, positionals, io, tenant);
+  const tests = filterTests(await src.load(), { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  if (!tests.length) { io.err(`healwright: no tests found in ${src.describe()}`); return EXIT.CONFIG_ERROR; }
+
+  const fixedFiles: string[] = [];
+  const needSecrets = new Set<string>();
+  const needVars = new Set<string>();
+  if (values.fix) {
+    for (const item of tests) {
+      if (!item.file) continue;
+      const r = applyFixes(item.test);
+      if (!r.applied.length) continue;
+      writeFileSync(item.file, JSON.stringify(r.test, null, 2) + '\n');
+      item.test = r.test;
+      fixedFiles.push(item.file);
+      Object.keys(r.secrets).forEach((k) => needSecrets.add(k));
+      Object.keys(r.variables).forEach((k) => needVars.add(k));
+    }
+  }
+  const per = tests.map((t) => { const findings = lintTest(t.test); return { testId: t.test.id, name: t.test.name, source: t.source, score: healthScore(findings), findings }; });
+  const suite = lintSuite(tests.map((t) => t.test));
+  const all = per.flatMap((p) => p.findings);
+  const count = (s: string) => all.filter((f) => f.severity === s).length + suite.filter((f) => f.severity === s).length;
+  const totals = { tests: per.length, errors: count('error'), warnings: count('warning'), info: count('info'), fixable: all.filter((f) => f.fix).length, score: Math.round(per.reduce((n, p) => n + p.score, 0) / per.length) };
+
+  if (format === 'json') io.out(JSON.stringify({ tool: 'healwright-lint', version: 1, totals, tests: per, suite, fixed: fixedFiles }, null, 2));
+  else {
+    const icon = { error: 'ERROR', warning: 'warn ', info: 'info ' };
+    for (const p of per) {
+      if (!p.findings.length) continue;
+      io.out(`\n${p.name}  (${p.source})  health ${p.score}/100`);
+      for (const f of p.findings) io.out(`  ${icon[f.severity]} ${f.message}  [${f.rule}]${f.fix ? `\n        fix: ${f.fix}` : ''}`);
+    }
+    if (suite.length) {
+      io.out('\nAcross tests');
+      for (const f of suite) io.out(`  ${icon[f.severity]} ${f.message}  [${f.rule}]\n        ${f.tests.map((t) => t.name).join(', ')}`);
+    }
+    io.out(`\n${totals.tests} test(s), health ${totals.score}/100: ${totals.errors} error(s), ${totals.warnings} warning(s), ${totals.info} note(s)${totals.fixable && !values.fix ? `; ${totals.fixable} can be fixed with --fix` : ''}`);
+    if (fixedFiles.length) io.out(`Fixed ${fixedFiles.length} file(s): ${fixedFiles.map((f) => path.relative(io.cwd, f) || f).join(', ')}`);
+    if (needSecrets.size) io.out(`Passwords were moved out of the tests. Set these environment variables (CI secrets): ${[...needSecrets].join(', ')}`);
+    if (needVars.size) io.out(`Tokens were removed from URLs. Provide them per environment: ${[...needVars].map((v) => `--var ${v}=...`).join(' ')}`);
+  }
+  return totals.errors > 0 || totals.warnings > maxWarnings ? EXIT.TESTS_FAILED : EXIT.OK;
 }
 
 /** Combines shard (or repeated) results.json files into one report folder. */
