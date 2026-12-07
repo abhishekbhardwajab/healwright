@@ -57,6 +57,8 @@ export interface TestRunResult {
   dataRow?: { index: number; label: string };
   /** Why a failed or flaky test went wrong: category, evidence, owner and next step. */
   triage?: Triage;
+  /** Emulated device (mobile web) or native platform + device of the deciding attempt. */
+  device?: string;
 }
 
 export interface RunReport {

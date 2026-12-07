@@ -2,6 +2,9 @@ import type { EventEmitter } from 'node:events';
 import type { Execution, ExecutionOptions, TestCase } from '../model/actions.js';
 import { ReplayEngine, type ReplayDeps } from './ReplayEngine.js';
 import { DesktopReplayEngine, type DesktopDeps } from '../desktop/DesktopReplayEngine.js';
+import { NativeReplayEngine } from '../mobile/NativeReplayEngine.js';
+import { isNativeMobile } from '../mobile/appium.js';
+import type { WebDriverClient } from '../mobile/webdriver.js';
 
 /**
  * The replay seam: every engine reports the same Execution shape (steps,
@@ -17,9 +20,21 @@ export interface Engine extends EventEmitter {
 export interface EngineDeps extends ReplayDeps {
   /** Windows desktop settings (see DesktopDeps). */
   desktop?: Omit<DesktopDeps, 'artifactsDir' | 'vault' | 'ai'>;
+  /** Native app tests: WebDriver client factory (tests inject a fake server). */
+  appDriver?: (serverUrl: string) => WebDriverClient;
+  env?: NodeJS.ProcessEnv;
 }
 
+/**
+ * Picks the engine for a test's platform: web tests (with or without mobile
+ * device emulation) replay in Playwright; android / ios tests drive the app
+ * through Appium; windows tests drive the app through WinAppDriver.
+ */
 export function createEngine(test: TestCase, options: ExecutionOptions, deps: EngineDeps): Engine {
+  if (isNativeMobile(test)) {
+    if (deps.livePages) throw new Error('Steps of a native app test cannot be replayed inside a recording session; run the test instead');
+    return new NativeReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, driver: deps.appDriver, env: deps.env });
+  }
   switch (test.platform ?? 'web') {
     case 'web': return new ReplayEngine(test, options, deps);
     case 'windows':

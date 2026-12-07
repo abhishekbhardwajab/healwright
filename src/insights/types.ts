@@ -91,6 +91,8 @@ export interface RunRecord {
   heals: HealRecord[];
   /** Accessibility scan summary, when the run checked WCAG. */
   a11y?: RunA11yRecord;
+  /** Emulated device (mobile web) or native platform + device the run used. */
+  device?: string;
 }
 
 /** Compact accessibility result kept in history (no HTML snippets). */

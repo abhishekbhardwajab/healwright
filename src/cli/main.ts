@@ -1,3 +1,4 @@
+import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { cpSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -75,6 +76,10 @@ Running:
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
   --windows-driver <url>   WinAppDriver / Appium URL for Windows desktop tests
                            (default: the test's own, then WINDOWS_DRIVER_URL, APPIUM_URL, http://127.0.0.1:4723)
+  --device <name>          Mobile web: run web tests on a phone/tablet profile, e.g. "Pixel 7",
+                           "iPhone 15 landscape"; "desktop" turns a test's own emulation off.
+                           "--device list" prints the profiles. (default: HEALWRIGHT_DEVICE)
+                           Native app tests run through Appium at APPIUM_URL (default http://127.0.0.1:4723).
 
 Accessibility (WCAG 2.2 AA by default, axe-core + keyboard check on elements the tests operate):
   --a11y                   Scan every page each test reaches (default: HEALWRIGHT_A11Y)
@@ -236,6 +241,7 @@ async function run(args: string[], io: Io): Promise<number> {
       upload: { type: 'string' },
       workspace: { type: 'string' },
       'windows-driver': { type: 'string' },
+      device: { type: 'string' },
     },
   });
   const env = io.env;
@@ -270,6 +276,12 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   const seed = values.seed ?? env.HEALWRIGHT_SEED ?? newSeed();
   if (!/^[\w.-]{1,64}$/.test(seed)) throw new ConfigError('--seed must be 1-64 letters, digits, _ . or -');
+  const device = values.device ?? env.HEALWRIGHT_DEVICE ?? undefined;
+  if (device === 'list') {
+    for (const d of listDevices()) io.out(`${d.name}\t${d.os}\t${d.kind}\t${d.viewport.width}x${d.viewport.height}${d.featured ? '\t*' : ''}`);
+    return EXIT.OK;
+  }
+  if (device) { try { parseDeviceOverride(device); } catch (e) { throw new ConfigError(`--device: ${(e as Error).message}`); } }
 
   const src = source(values, positionals, io, tenant);
   const all = await src.load();
@@ -332,12 +344,12 @@ async function run(args: string[], io: Io): Promise<number> {
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
   const runCount = expandDataRows(tests, dataRows).length;
-  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${baseUrl ? ` against ${baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
 
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, windowsDriverUrl: values['windows-driver'],
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'],
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });

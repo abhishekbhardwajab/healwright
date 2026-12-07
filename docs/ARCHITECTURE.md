@@ -236,6 +236,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 - **`nth()` locators stay possible.** When nothing unique exists, the last resort is index-based (`nth`) or structural CSS/XPath, and these are flagged in the step editor with their scores.
 - **Closed shadow roots and cross-origin iframes behave differently:** closed shadow roots cannot be reached, while cross-origin iframes work because the recorder is injected into every frame.
 - **AI features were not run against live Claude in this environment** (no API key was available). Everything around the model call is tested with a scripted model; `tests/ai-live.spec.ts` covers the real API and runs when `ANTHROPIC_API_KEY` is set. Healing adds model latency (typically seconds) to a broken step, and each heal or edit is a paid API call.
+- **Native mobile apps were tested against a fake Appium server**, not a real emulator or device (none in this environment). The fake speaks W3C WebDriver over HTTP, so the protocol, locators, recorder and engine are exercised end to end; a live check needs `APPIUM_URL` pointing at a real Appium. Mobile web emulation runs in real Chromium. See docs/MOBILE.md.
 - **AI edit proposals live in server memory** and are lost on restart; ask again.
 - **Tested only against the local fixture site**, in headless Chromium and in live (headed) windows under Xvfb. Some sites detect automation, use CAPTCHAs, or depend on native popups such as `<select>` (handled by the overlay), date pickers or print dialogs. These have not been exercised.
 

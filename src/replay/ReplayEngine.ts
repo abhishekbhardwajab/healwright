@@ -23,6 +23,8 @@ import { createDataContext, interpolate, type DataContext } from '../data/genera
 import { rowLabel } from '../data/csv.js';
 import type { StepEvidence } from '../triage/types.js';
 import { triageExecution } from '../triage/classify.js';
+import { deviceContextOptions, deviceLabel, effectiveDevice } from '../mobile/devices.js';
+import { swipe } from '../mobile/touch.js';
 import type { SnapshotStore } from '../visual/store.js';
 import { changedRegions, comparePng } from '../visual/compare.js';
 
@@ -57,11 +59,13 @@ export interface ReplayDeps {
   fileRoots?: string[];
   /** What the replay browser may reach (see src/net/browserGuard.ts). Default: BROWSER_NETWORK. */
   network?: BrowserNetworkPolicy;
+  /** The live recording session emulates a touch device. */
+  liveHasTouch?: boolean;
   /** Baseline store for visual snapshot steps. Without it, snapshot steps fail with an explanation. */
   snapshots?: SnapshotDeps;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'browser'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -84,6 +88,8 @@ export class ReplayEngine extends EventEmitter {
   private stopped = false;
   private context?: BrowserContext;
   private pages = new Map<string, Page>();
+  /** The browser context has touch input (mobile device emulation). */
+  private touch = false;
   readonly execution: Execution;
   /** Generated data for this run (${fake.email}, ${unique}…): fresh per run, stable within it. */
   private data: DataContext;
@@ -164,6 +170,7 @@ export class ReplayEngine extends EventEmitter {
     try {
       if (this.deps.livePages) {
         this.pages = new Map(this.deps.livePages);
+        this.touch = !!this.deps.liveHasTouch;
       } else {
         const headed = this.o.headless === false;
         const name = this.execution.browser!;
@@ -171,7 +178,14 @@ export class ReplayEngine extends EventEmitter {
         this.execution.browserVersion = browser.version();
         if (name !== 'chromium') this.log('info', `Replaying in ${browserLabel(name)} ${browser.version()}`);
         if (headed) this.log('info', 'Replaying in a live browser window');
-        this.context = await browser.newContext({ viewport: this.test.viewport, acceptDownloads: true });
+        const device = effectiveDevice(this.test, this.options.device);
+        const emulation = device ? deviceContextOptions(device, browser.browserType().name()) : { viewport: this.test.viewport };
+        if (device) {
+          this.execution.device = deviceLabel(device);
+          this.log('info', `Emulating ${this.execution.device} (${emulation.viewport!.width}x${emulation.viewport!.height}, touch)`);
+        }
+        this.context = await browser.newContext({ ...emulation, acceptDownloads: true });
+        this.touch = !!emulation.hasTouch;
         this.context.setDefaultTimeout(this.o.stepTimeoutMs);
         await guardContext(this.context, this.network);
         // The recorder script is loaded only for its selector engine (used by AI healing);
@@ -565,6 +579,13 @@ export class ReplayEngine extends EventEmitter {
         await src.dragTo(dst, { timeout });
         break;
       }
+      case 'tap': {
+        const loc = await L(a.target);
+        // tap() needs a touch-enabled context; a mobile test replayed on desktop clicks instead.
+        if (this.touch) await loc.tap({ timeout }); else await loc.click({ timeout });
+        break;
+      }
+      case 'swipe': await swipe(page, a.target ? await L(a.target) : undefined, a.direction, a.distance, a.durationMs, this.touch); break;
       case 'wait':
         if (a.wait === 'timeout') await page.waitForTimeout(a.ms ?? 1000);
         else if (a.wait === 'loadState') await page.waitForLoadState(a.loadState ?? 'load', { timeout });

@@ -59,6 +59,8 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv;
   /** Windows driver URL for desktop tests (default: the test's own, then WINDOWS_DRIVER_URL / APPIUM_URL). */
   windowsDriverUrl?: string;
+  /** Mobile web: run every web test on this device profile ("Pixel 7", "iPhone 15 landscape", "desktop"). */
+  device?: string;
 }
 
 /** Origin a test was recorded against: startUrl, else the first navigate step. */
@@ -145,6 +147,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     const engine = createEngine(test, {
       browser,
       stepTimeoutMs: o.stepTimeoutMs,
+      device: o.device,
       screenshots: o.screenshots ?? 'on-failure',
       variables: o.variables,
       // Fresh data per test, row and attempt (a retry must not clash with what the failed attempt created), all derived from the run seed.
@@ -158,6 +161,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
       snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
       desktop: { driverUrl: o.windowsDriverUrl },
+      env: o.env,
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
@@ -184,6 +188,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     attempts,
     healedSteps: last.steps.filter((s) => s.healed).length,
     healProposals,
+    ...(last.device ? { device: last.device } : {}),
     ...(outcome === 'failed' ? firstFailure(last) : {}),
     ...(last.accessibility ? { accessibility: last.accessibility } : {}),
   };
@@ -222,8 +227,8 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
   const browsers: BrowserName[] = o.browsers?.length ? [...new Set(o.browsers)] : ['chromium'];
   const startedAt = Date.now();
   // Test-major order: every browser of the first test, then the next test, so results group by test.
-  // Desktop (Windows) tests have no browser engine, so they run once whatever --browser says.
-  const jobs = tests.flatMap((t) => (t.test.platform === 'windows' ? browsers.slice(0, 1) : browsers).map((b, k) => ({ t, b, writeBack: k === 0 })));
+  // Native app tests (Appium) and desktop (Windows) tests have no browser engine, so they run once whatever --browser says.
+  const jobs = tests.flatMap((t) => (t.test.platform === 'android' || t.test.platform === 'ios' || t.test.platform === 'windows' ? browsers.slice(0, 1) : browsers).map((b, k) => ({ t, b, writeBack: k === 0 })));
   const results: TestRunResult[] = new Array(jobs.length);
   let next = 0;
   let done = 0;

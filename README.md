@@ -27,6 +27,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
 | 🪟 | [Windows desktop apps](#windows-desktop-apps) | Record and replay Win32/WPF/UWP apps through WinAppDriver or Appium, with the same self-healing; healwright also runs on Windows | [WINDOWS.md](docs/WINDOWS.md) |
+| 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
 
 ### Finding your way around
 
@@ -180,6 +181,14 @@ npx healwright run notepad.json --windows-driver http://127.0.0.1:4723
 
 See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full test suite also run on Windows, checked in CI on `windows-latest`.
 
+### Mobile web and native apps
+
+Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record: clicks become taps and drags become swipes, with the device's viewport, user agent and touch. Run the same test on another device from *Run settings* or with `healwright run --device "Pixel 7"`. Pick **Android app** or **iOS app** instead to record a native app through Appium: the device screen appears in the studio, and each tap gets ranked locators (accessibility id, resource id, text). Native tests replay with fallback healing and export as a WebdriverIO script. See **[docs/MOBILE.md](docs/MOBILE.md)**.
+
+| Mobile web on an iPhone | Native Android app |
+|---|---|
+| ![Recording on an emulated iPhone](docs/screenshots/mobile-web-recording.png) | ![Recording an Android app](docs/screenshots/mobile-native-recording.png) |
+
 ## Documentation
 
 | Document | What it covers |
@@ -202,6 +211,7 @@ See **[docs/WINDOWS.md](docs/WINDOWS.md)**. The studio, the CLI and the full tes
 | [docs/SSO.md](docs/SSO.md) | Google, Microsoft and OIDC set-up, sign-in rules, the extension |
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
+| [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
 | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
 | [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | Load test: how to run it, measured throughput and latency, bottlenecks |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security reviews: findings, fixes, residual risks, hardening checklist |
@@ -372,6 +382,8 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |
 | `WINDOWS_APPS` | unset | Windows desktop apps the studio may launch (paths, exe names, UWP ids; `attach`, `*`). Unset = Windows runs off. See docs/WINDOWS.md. |
 | `WINDOWS_DRIVER_URL` | `http://127.0.0.1:4723` | WinAppDriver / Appium URL for Windows desktop tests |
+| `APPIUM_URL` | `http://127.0.0.1:4723` | Appium server for native app tests (docs/MOBILE.md) |
+| `APPIUM_ALLOWED_URLS` | unset | Other Appium servers or device-cloud hubs tests may use, comma-separated; cloud credentials go here, never in tests |
 | `PLANNER` | on | `off` turns the QA test planner off |
 | `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
 | `CONFLUENCE_ALLOWED_HOSTS` | `INTEGRATION_ALLOWED_HOSTS` | Private hosts the planner may read Confluence pages from (a self-hosted Confluence). See docs/PLANNER.md. |
@@ -438,6 +450,8 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # WebdriverIO export, CLI, studio allow list) against a fake Windows driver,
                   # 26 security-sweep tests (code-export injection, setup takeover, browser network guard,
                   # viewport limits, IPv6 SSRF forms),
+                  # 16 mobile tests (device emulation, tap/swipe recording and replay, generated device specs,
+                  # native Appium engine/recorder/locators against a fake Appium server, API, CLI --device, UI),
                   # 7 API step tests (paths and checks, cookie session, saved values, secret masking,
                   # generated code run by Playwright Test, CLI report, UI),
                   # 10 visual snapshot tests (pixel diff, baseline store, masks, AI noise check, approval API,

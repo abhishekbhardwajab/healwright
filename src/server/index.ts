@@ -8,11 +8,16 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { RecorderSession, type InputEvent, type RecorderMode } from '../recorder/RecorderSession.js';
 import { SecretVault } from '../recorder/secrets.js';
-import { createEngine, type Engine } from '../replay/engines.js';
 import { allowedAppsFromEnv, driverUrl } from '../desktop/app.js';
 import { generateDesktopTest } from '../desktop/codegen.js';
 import { adviseViolation } from '../a11y/advice.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
+import { generateAppiumTest } from '../codegen/appium.js';
+import { NativeRecorderSession } from '../mobile/NativeRecorderSession.js';
+import { createEngine, type Engine } from '../replay/engines.js';
+import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
+import { appiumServersForDisplay, isNativeMobile } from '../mobile/appium.js';
+import { sanitizeTargetFields } from '../mobile/settings.js';
 import { JsonFileStore } from '../store/Store.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
@@ -53,6 +58,11 @@ export function clampViewport(v: unknown, fallback = { width: 1280, height: 800 
 }
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+
+/** Drops keys whose value is undefined, so a cleared setting is not stored as a key. */
+function definedOnly<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+}
 const ROOT = path.resolve(here, '../..');
 
 export interface ServerConfig {
@@ -173,9 +183,9 @@ export async function startServer(cfg: ServerConfig) {
   access.bootstrap(auth.mode === 'none' ? NoAuthProvider.ensureLocalUser(store).id : 'system');
   const limiter = cfg.rateLimit === false ? undefined : new RateLimiter(cfg.rateLimit);
   const limitKey = cfg.rateLimitKey ?? ((req: IncomingMessage) => req.socket.remoteAddress ?? 'unknown');
-  const sessions = new Map<string, RecorderSession>();
+  const sessions = new Map<string, RecorderSession | NativeRecorderSession>();
   /** Which workspace each recording session belongs to, and who started it. */
-  const sessionMeta = new Map<string, { workspaceId: string; userId: string }>();
+  const sessionMeta = new Map<string, { workspaceId: string; userId: string; target: Pick<TestCase, 'platform' | 'app' | 'device'> }>();
   const runs = new Map<string, Engine>();
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
@@ -367,13 +377,25 @@ export async function startServer(cfg: ServerConfig) {
     const p = who(req);
     if (sessions.size >= (cfg.maxSessions ?? 3)) throw new Error('Too many active recording sessions');
     const { url, testId, viewport, live, workspaceId } = req.body as { url?: string; testId?: string; viewport?: { width: number; height: number }; live?: boolean; workspaceId?: string };
+    const asked = sanitizeTargetFields(req.body as Record<string, unknown>);
     if (live && !liveBrowserAvailable()) throw new Error('Live browser needs a display. Run the studio on your desktop, or start it with "xvfb-run npm start" on a server.');
     // Check access before a browser is started.
     const existing = testId ? test(req, testId, 'editor') : undefined;
     const wsId = existing?.projectId ?? (workspaceId ? (access.require(p, workspaceId, 'editor'), workspaceId) : access.defaultWorkspaceFor(p));
-    const s = new RecorderSession({ artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), viewport: viewport === undefined ? undefined : clampViewport(viewport), live: !!live, network });
+    // Where to record: what the request asks for, else the test's own settings.
+    const target: Pick<TestCase, 'platform' | 'app' | 'device'> = {
+      platform: 'platform' in asked ? asked.platform : existing?.platform,
+      app: 'app' in asked ? asked.app : existing?.app,
+      device: 'device' in asked ? asked.device : existing?.device,
+    };
+    const native = isNativeMobile(target);
+    if (native && live) throw new Error('Live window is for web pages; native apps show the device screen');
+    if (target.platform && target.platform !== 'web' && !native) throw new Error(`Recording ${target.platform} apps is not available on this studio`);
+    const s = native
+      ? new NativeRecorderSession({ artifactsDir, platform: target.platform as 'android' | 'ios', app: target.app })
+      : new RecorderSession({ artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), viewport: viewport === undefined ? undefined : clampViewport(viewport), live: !!live, device: target.device, network });
     sessions.set(s.id, s);
-    sessionMeta.set(s.id, { workspaceId: wsId, userId: p.user.id });
+    sessionMeta.set(s.id, { workspaceId: wsId, userId: p.user.id, target: native ? { platform: target.platform, app: target.app } : { ...(target.platform ? { platform: target.platform } : {}), device: target.device } });
     if (existing) { s.testId = existing.id; s.actions = JSON.parse(JSON.stringify(existing.actions)); const v = vaults.get(existing.id); if (v) s.vault.mergeFrom(v); }
     const send = (msg: object) => broadcastTo(wsId, msg);
     s.on('frame', (f) => send({ t: 'frame', sessionId: s.id, ...f }));
@@ -394,9 +416,10 @@ export async function startServer(cfg: ServerConfig) {
       throw e;
     }
     await s.startScreencast();
-    if (url) await s.navigate(url);
-    access.log(p, { workspaceId: wsId, action: 'recording.started', targetType: 'test', targetId: existing?.id, testId: existing?.id, details: { live: !!live } });
-    return { id: s.id, viewport: s.viewport, live: s.live, workspaceId: wsId };
+    // A native session ignores the studio's web URL; a deep link (myapp://…) is opened in the app.
+    if (url && (!native || !/^https?:/i.test(url))) await s.navigate(url);
+    access.log(p, { workspaceId: wsId, action: 'recording.started', targetType: 'test', targetId: existing?.id, testId: existing?.id, details: { live: !!live, ...(native ? { platform: target.platform! } : target.device ? { device: target.device.name } : {}) } });
+    return { id: s.id, viewport: s.viewport, live: s.live, workspaceId: wsId, platform: target.platform ?? 'web', device: native ? null : target.device ?? null };
   }));
   app.post('/api/sessions/:id/navigate', wrap((req) => session(req, req.params.id).navigate(String(req.body.url))));
   app.post('/api/sessions/:id/history', wrap((req) => session(req, req.params.id).history(req.body.kind)));
@@ -423,9 +446,14 @@ export async function startServer(cfg: ServerConfig) {
     const { name, testId } = req.body as { name?: string; testId?: string };
     const existing = testId ? test(req, testId, 'editor') : undefined;
     const now = Date.now();
+    // The test now runs where it was recorded (device, native app).
+    const where = sessionMeta.get(s.id)!.target;
     const t: TestCase = existing
-      ? { ...existing, actions: s.actions, name: name ?? existing.name, updatedBy: p.user.id }
-      : { id: newId('test'), name: name || 'Recorded flow', projectId: sessionMeta.get(s.id)!.workspaceId, createdAt: now, updatedAt: now, viewport: s.viewport, variables: {}, actions: s.actions, startUrl: s.actions.find((a) => a.type === 'navigate')?.metadata.url, createdBy: p.user.id, updatedBy: p.user.id };
+      ? { ...existing, ...where, viewport: s.viewport, actions: s.actions, name: name ?? existing.name, updatedBy: p.user.id }
+      : { id: newId('test'), name: name || 'Recorded flow', projectId: sessionMeta.get(s.id)!.workspaceId, createdAt: now, updatedAt: now, viewport: s.viewport, variables: {}, actions: s.actions, startUrl: s.actions.find((a) => a.type === 'navigate')?.metadata.url, ...where, createdBy: p.user.id, updatedBy: p.user.id };
+    if (!t.device) delete t.device;
+    if (!t.app) delete t.app;
+    if (!t.platform) delete t.platform;
     store.saveTest(t);
     if (existing) logEdit(p, t, 'recording');
     else access.log(p, { workspaceId: t.projectId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, via: 'recording' } });
@@ -460,7 +488,7 @@ export async function startServer(cfg: ServerConfig) {
     const t = store.saveTest({
       id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
       viewport: clampViewport(body.viewport), variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
-      ...(body.platform ? { platform: body.platform } : {}), ...(body.app ? { app: body.app } : {}),
+      ...definedOnly(sanitizeTargetFields(body as Record<string, unknown>)),
       ...(body.dataRows?.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
@@ -475,7 +503,8 @@ export async function startServer(cfg: ServerConfig) {
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
     if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
     if (body.dataRows !== undefined) body.dataRows = body.dataRows === null || !body.dataRows.length ? undefined : normalizeRows(body.dataRows);
-    const saved = store.saveTest({ ...t, ...body, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id });
+    const where = sanitizeTargetFields(body as Record<string, unknown>);
+    const saved = store.saveTest(definedOnly({ ...t, ...body, ...where, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id }) as TestCase);
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
     return saved;
@@ -577,10 +606,18 @@ export async function startServer(cfg: ServerConfig) {
       res.setHeader('Content-Disposition', `attachment; filename="${slug}.json"`);
       return res.json(t);
     }
-    res.setHeader('Content-Disposition', `attachment; filename="${slug}.spec.ts"`);
-    res.type('text/plain').send(t.platform === 'windows' ? generateDesktopTest(t) : generatePlaywrightTest(t));
+    const native = isNativeMobile(t);
+    res.setHeader('Content-Disposition', `attachment; filename="${slug}${native ? '.appium' : '.spec'}.ts"`);
+    res.type('text/plain').send(native ? generateAppiumTest(t) : t.platform === 'windows' ? generateDesktopTest(t) : generatePlaywrightTest(t));
   });
-  app.post('/api/codegen', wrap((req) => ({ code: req.body.test?.platform === 'windows' ? generateDesktopTest(req.body.test, req.body.options) : generatePlaywrightTest(req.body.test, req.body.options) })));
+  app.post('/api/codegen', wrap((req) => {
+    const t = req.body.test as TestCase;
+    if (isNativeMobile(t ?? {})) return { code: generateAppiumTest(t), language: 'appium' };
+    if (t?.platform === 'windows') return { code: generateDesktopTest(t, req.body.options), language: 'webdriverio' };
+    return { code: generatePlaywrightTest(t, req.body.options), language: 'playwright' };
+  }));
+  // Mobile: device profiles for web emulation, and the app driver servers native tests may use.
+  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() } })));
 
   // --- executions ---------------------------------------------------------------------
   app.post('/api/tests/:id/run', wrap(async (req) => {
@@ -602,8 +639,9 @@ export async function startServer(cfg: ServerConfig) {
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
     if (live) vault.mergeFrom(live.vault);
+    if (options.device !== undefined && options.device !== '') parseDeviceOverride(options.device); // unknown device: 400 before anything starts
     const engine = createEngine(t, options, {
-      artifactsDir, vault, livePages: t.platform === 'windows' ? undefined : live?.pages, ai, fileRoots: [uploadsDir],
+      artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai, fileRoots: [uploadsDir],
       snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
       // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
       desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
@@ -745,7 +783,7 @@ export async function startServer(cfg: ServerConfig) {
     if (instruction.length > 4000) throw new Error('Instruction too long (max 4000 characters)');
     // With a live recording session, let the model see what is on the page.
     const live = req.body.sessionId ? session(req, String(req.body.sessionId)) : undefined;
-    const pageElements = live?.page ? await snapshotFrame(live.page.mainFrame(), `e${Date.now().toString(36)}`).catch(() => undefined) : undefined;
+    const pageElements = live instanceof RecorderSession && live.page ? await snapshotFrame(live.page.mainFrame(), `e${Date.now().toString(36)}`).catch(() => undefined) : undefined;
     const p = await proposeEdit(ai, t, instruction, pageElements);
     edits.set(p.id, p);
     return p;

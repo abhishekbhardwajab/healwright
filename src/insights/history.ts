@@ -111,6 +111,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     })),
     heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
     ...(e.accessibility ? { a11y: a11yRecord(e.accessibility) } : {}),
+    ...(e.device ? { device: clip(e.device) } : {}),
   };
 }
 
@@ -192,6 +193,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       steps,
       heals,
       ...(t.accessibility ? (() => { const a = a11yRecord(t.accessibility); return a ? { a11y: a } : {}; })() : {}),
+      ...(typeof t.device === 'string' && t.device ? { device: clip(t.device, 80) } : {}),
     });
   }
   const count = (k: RunRecord['outcome']) => runs.filter((x) => x.outcome === k).length;
