@@ -454,7 +454,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 219 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 309 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),

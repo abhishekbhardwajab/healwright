@@ -133,9 +133,11 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
   if (rules.length) {
     out('// Network rules (healwright): fake, block or watch requests for every tab');
     rules.forEach((r, i) => {
-      // A /regex/ becomes new RegExp(...) built from string literals, so a rule can never inject code.
+      // A /regex/ goes through re() (escaped literal), so a rule can never inject code into the spec.
       const rx = /^\/(.+)\/([gimsuy]*)$/.exec(String(r.url ?? ''));
-      const matcher = rx ? `new RegExp(${q(rx[1])}, ${q(rx[2])})` : q(r.url);
+      const flags = rx ? [...new Set(rx[2])].join('') : '';
+      const lit = rx ? re(rx[1]) : '';
+      const matcher = !rx ? q(r.url) : lit.startsWith('/') ? lit + flags : `new RegExp(${q(rx[1])}, ${q(flags)})`;
       const counter = r.expectCalled ? `calls${i + 1}` : '';
       if (counter) { out(`let ${counter} = 0;`); counters.push({ name: counter, url: r.url }); }
       const body: string[] = [];
