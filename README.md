@@ -22,6 +22,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
 | 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
 | 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
+| 🛰 | [Network rules](#network-rules-block-fake-or-slow-down-requests) | Block flaky third parties, fake API answers and errors, slow an API down, fail when a call never happens | [NETWORK.md](docs/NETWORK.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
@@ -128,6 +129,12 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 
 ![Shared steps page](docs/screenshots/shared-steps.png)
 
+### Network rules: block, fake or slow down requests
+
+**🛰 Network** gives each test control over what its browser talks to. Block analytics, ads and chat widgets (one click for the common ones) so they stop slowing tests down and failing at random; give an API a **fake answer** or an **error** to test empty and error screens without touching the backend; **slow down** an API to check loading states; or **watch** a call and fail the run if it never happens ("checkout must call /api/orders"). After a run, each rule shows how many requests it matched. Rules travel with the test into CI and into the exported Playwright code; `healwright run --block trackers` blocks the common third parties for a whole run. See **[docs/NETWORK.md](docs/NETWORK.md)**.
+
+![Network rules for a test](docs/screenshots/network.png)
+
 ### Bug reports from failed runs
 
 After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page) turns it into a report a developer can act on: the steps to reproduce in plain words, what should have happened and what did ("the heading should read “Order placed”" / "It was “Sign in”"), the failure screenshot, browser console errors and failed requests, and when the test last passed. Edit the title, then copy it as Markdown, download it, or file it in Jira through your Jira integration. In CI, `healwright run` writes a `bugs/<test>.md` for every failed test. See **[docs/BUG_REPORTS.md](docs/BUG_REPORTS.md)**.
@@ -220,6 +227,7 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 | [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
 | [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) | Environment profiles: base URL, variables, secrets, protected environments, `--env` in CI |
 | [docs/SHARED_STEPS.md](docs/SHARED_STEPS.md) | Shared steps, reuse sign-in, always-run clean-up steps |
+| [docs/NETWORK.md](docs/NETWORK.md) | Network rules: block, fake answers, errors, delays, must-call checks, `--block` in CI |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -463,6 +471,8 @@ npm test          # 219 tests: 20 recording/replay scenarios, generated specs ru
                   # secret masking, CLI reports, history/insights, AI advice, studio UI and dashboard),
                   # 5 environment tests (roles, sealed secrets, protected runs, --env in CI, the Environments page),
                   # 6 shared-steps tests (resolving, saved sign-in reuse, clean-up steps, heals into flows, CI, the page),
+                  # 6 network-rule tests (validation, block/fake/fail/delay/watch in real Chromium, code export,
+                  # API, --block in CI, the Network page),
                   # 4 bug-report tests (report content and escaping, API, filing in Jira, CI bug files, the page),
                   # 19 Windows desktop tests (UIA locators, replay, fallback and AI healing, recorder conversion,
                   # WebdriverIO export, CLI, studio allow list) against a fake Windows driver,

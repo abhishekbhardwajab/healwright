@@ -23,7 +23,8 @@ import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 import { resolveFlows } from '../flows/resolve.js';
-import type { BrowserName } from '../model/actions.js';
+import type { BrowserName, NetworkRule } from '../model/actions.js';
+import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -73,6 +74,8 @@ Running:
   --test-timeout <sec>     Wall-clock limit per test attempt (default 300)
   --step-timeout <sec>     Wait limit per step (default 10)
   --screenshots <mode>     on-failure (default) | every-step | off
+  --block <url glob>       Block requests matching this pattern in every test (e.g. "**/*hotjar.com/**"),
+                           may repeat. "--block trackers" blocks common analytics, ads and chat widgets.
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
   --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
                            variables); replaces the tests' own data rows
@@ -233,6 +236,7 @@ async function run(args: string[], io: Io): Promise<number> {
       var: { type: 'string', multiple: true },
       'data-rows': { type: 'string' },
       seed: { type: 'string' },
+      block: { type: 'string', multiple: true },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -285,6 +289,12 @@ async function run(args: string[], io: Io): Promise<number> {
       } catch (e) { if (e instanceof EnvironmentError) throw new ConfigError(e.message); throw e; }
     }
   }
+  const network: NetworkRule[] = [];
+  for (const b of values.block ?? []) {
+    if (b === 'trackers') network.push(...NETWORK_PRESETS.trackers.rules.map((r, i) => ({ ...r, id: `cli-trackers-${i + 1}` })));
+    else network.push({ id: `cli-block-${network.length + 1}`, url: b, action: 'block' });
+  }
+  try { checkNetworkRules(network); } catch (e) { throw new ConfigError(`--block: ${(e as Error).message}`); }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
   const workers = int(values.workers, 'workers', 1, 1);
@@ -379,7 +389,7 @@ async function run(args: string[], io: Io): Promise<number> {
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows, network,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });

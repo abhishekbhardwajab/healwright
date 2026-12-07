@@ -1,5 +1,6 @@
 import { normalizeRows } from '../data/csv.js';
 import { sanitizeTargetFields } from '../mobile/settings.js';
+import { NetworkRuleError, checkNetworkRules } from '../network/rules.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { TestCase } from '../model/actions.js';
@@ -51,6 +52,7 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     ...sanitizeTargetFieldsOrConfigError(t as unknown as Record<string, unknown>),
     ...(t.dataRows !== undefined ? { dataRows: rows(t.dataRows) } : {}),
     ...(t.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!t.reuseSession, ...(typeof t.sessionTtlMinutes === 'number' ? { sessionTtlMinutes: t.sessionTtlMinutes } : {}) } : {}),
+    ...(t.network !== undefined ? { network: networkOrConfigError(t.network, fallbackId) } : {}),
   };
 }
 
@@ -210,4 +212,8 @@ function sanitizeTargetFieldsOrConfigError(t: Record<string, unknown>) {
     const out = sanitizeTargetFields(t);
     return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
   } catch (e) { throw new ConfigError((e as Error).message); }
+}
+
+function networkOrConfigError(v: unknown, where: string) {
+  try { return checkNetworkRules(v); } catch (e) { if (e instanceof NetworkRuleError) throw new ConfigError(`${where}: ${e.message}`); throw e; }
 }

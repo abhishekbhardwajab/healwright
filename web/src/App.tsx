@@ -11,6 +11,7 @@ import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
 import { EnvRunPicker, EnvironmentsPage } from './environments';
 import { FlowsPage } from './flows';
+import { NetworkPage } from './network';
 import { BugsPage } from './bugs';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
@@ -21,7 +22,7 @@ import { GetStartedPage, setupSteps, useSetupProgress } from './pages/start';
 import { CiPage } from './pages/ci';
 import { PlannerPage } from './pages/planner';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows'>> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'updatedAt'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -344,7 +345,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
-          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, flows: { hidden: !current },
+          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, flows: { hidden: !current }, network: { hidden: !current },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -379,6 +380,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           <FlowsPage workspace={current} tests={tests} draft={draft} refreshKey={tests.length} onChanged={() => void refreshTests().then(() => { if (draft.id && !sessionId) void api.test(draft.id).then(setDraft).catch(() => {}); })}
             onOpenTest={openTest}
             onUse={(f, params) => { go('studio'); updateActions([...draft.actions, { id: newStepId(), type: 'useFlow', flowId: f.id, flowName: f.name, ...(Object.keys(params).length ? { params } : {}), timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }} />
+        )}
+        {page === 'network' && current && (
+          <NetworkPage workspace={current} tests={tests} currentTestId={draft.id}
+            onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
+            onOpenTest={openTest} />
         )}
         {page === 'dashboard' && current && (
           <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => go('studio')}

@@ -211,6 +211,12 @@ export const flowsApi = {
   forgetSessions: (ws: string) => call<{ cleared: number }>('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/flows/sessions`),
 };
 
+// --- network rules (block / mock / fail / delay / watch) -----------------------------
+export type NetworkPresets = Record<string, { label: string; description: string; rules: Array<Omit<import('@model/actions').NetworkRule, 'id'>> }>;
+export const networkApi = {
+  presets: () => call<NetworkPresets>('GET', '/api/network/presets'),
+};
+
 // --- bug reports from failed runs ---------------------------------------------------
 export interface BugCandidate { runId: string; testId: string; testName: string; source: 'studio' | 'ci'; startedAt: number; error?: string; failedStep?: number; stepName?: string; branch?: string; environment?: string }
 export interface BugReport {

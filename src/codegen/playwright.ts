@@ -53,7 +53,7 @@ const envVar = (s: string) => (/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(s) ? `proce
  * Generate a standalone @playwright/test spec from the action model.
  * Pure function: no browser needed, safe to call on every edit.
  */
-export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'dataRows' | 'device' | 'viewport'>>, opts: CodegenOptions = {}): string {
+export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'dataRows' | 'device' | 'viewport' | 'network'>>, opts: CodegenOptions = {}): string {
   const o = { reuseLocators: true, fallbackComments: false, stepComments: true, ...opts };
   // Shared steps are written out in place (resolve them first to include their steps).
   const actions = flattenFlows(test.actions).filter((a) => !a.disabled);
@@ -128,6 +128,31 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     lines.push(`test(\`\${${q(test.name || 'Recorded flow')}} [row \${i + 1}]\`, async ({ page }) => {`);
   } else lines.push(`test(${q(test.name || 'Recorded flow')}, async ({ page }) => {`);
   if (gen.init) { out(gen.init); if (!hoisted.size) out(); }
+  const rules = (Array.isArray(test.network) ? test.network : []).filter((r) => !r.disabled);
+  const counters: Array<{ name: string; url: string }> = [];
+  if (rules.length) {
+    out('// Network rules (healwright): fake, block or watch requests for every tab');
+    rules.forEach((r, i) => {
+      // A /regex/ becomes new RegExp(...) built from string literals, so a rule can never inject code.
+      const rx = /^\/(.+)\/([gimsuy]*)$/.exec(String(r.url ?? ''));
+      const matcher = rx ? `new RegExp(${q(rx[1])}, ${q(rx[2])})` : q(r.url);
+      const counter = r.expectCalled ? `calls${i + 1}` : '';
+      if (counter) { out(`let ${counter} = 0;`); counters.push({ name: counter, url: r.url }); }
+      const body: string[] = [];
+      if (r.method) body.push(`if (route.request().method() !== ${q(r.method)}) return route.fallback();`);
+      if (counter) body.push(`${counter}++;`);
+      switch (r.action) {
+        case 'block': body.push(`await route.abort('blockedbyclient');`); break;
+        case 'mock': case 'fail': body.push(`await route.fulfill({ status: ${jsInt(r.status ?? (r.action === 'fail' ? 500 : 200))}${r.contentType ? `, contentType: ${q(r.contentType)}` : ''}, body: ${q(r.body ?? '')} });`); break;
+        case 'delay': body.push(`await new Promise((r) => setTimeout(r, ${jsInt(r.delayMs ?? 2000)}));`, 'await route.fallback();'); break;
+        case 'watch': body.push('await route.fallback();'); break;
+      }
+      out(`await page.context().route(${matcher}, async (route) => {${r.note ? ` // ${comment(r.note)}` : ''}`);
+      for (const l of body) out('  ' + l);
+      out('});');
+    });
+    out();
+  }
   if (hoisted.size) {
     for (const [code, name] of hoisted) out(`const ${name} = ${code};`);
     out();
@@ -192,6 +217,10 @@ export function generatePlaywrightTest(test: Pick<TestCase, 'name' | 'actions' |
     out('}');
   } else main.forEach(emit);
   while (lines[lines.length - 1] === '') lines.pop();
+  if (counters.length) {
+    out();
+    for (const c of counters) out(`expect(${c.name}, ${q(`a request matching ${c.url}`)}).toBeGreaterThan(0);`);
+  }
   lines.push('});');
   if (rows) {
     // indent the test inside the rows loop

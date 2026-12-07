@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type BrowserName, type Execution, type HealProposal, type TestCase, BROWSER_NAMES } from '../model/actions.js';
+import { describeAction, type Action, type BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, BROWSER_NAMES } from '../model/actions.js';
 import { createEngine } from '../replay/engines.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -72,6 +72,8 @@ export interface RunOptions {
    * kind "flow". Tests exported from the studio also carry their flows' steps.
    */
   flows?: FlowLookup;
+  /** Network rules for every test of the run (e.g. --block), after each test's own. */
+  network?: NetworkRule[];
 }
 
 export { recordedOrigin, withBaseUrl } from '../envs/baseUrl.js';
@@ -145,6 +147,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       // Fresh data per test, row and attempt (a retry must not clash with what the failed attempt created), all derived from the run seed.
       seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
       dataRow: item.dataRow,
+      ...(o.network?.length ? { network: o.network } : {}),
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),

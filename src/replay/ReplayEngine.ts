@@ -22,6 +22,7 @@ import { SessionCache, type SavedSession } from '../flows/sessions.js';
 import { A11yCollector, a11ySummary } from '../a11y/scan.js';
 import { createDataContext, interpolate, type DataContext } from '../data/generators.js';
 import { rowLabel } from '../data/csv.js';
+import { installNetworkRules } from '../network/rules.js';
 import type { StepEvidence } from '../triage/types.js';
 import { triageExecution } from '../triage/classify.js';
 import { deviceContextOptions, deviceLabel, effectiveDevice } from '../mobile/devices.js';
@@ -72,7 +73,7 @@ export interface ReplayDeps {
   snapshots?: SnapshotDeps;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'environment' | 'confirmProtected'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'environment' | 'confirmProtected' | 'network'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -204,6 +205,12 @@ export class ReplayEngine extends EventEmitter {
         // The recorder script is loaded only for its selector engine (used by AI healing);
         // without the recording binding it captures nothing.
         if (this.aiHealing !== 'off') await this.context.addInitScript({ content: INJECTED });
+        // Network rules: the test's own, then this run's (later ones win for the same request).
+        const rules = [...(this.test.network ?? []), ...(this.options.network ?? [])];
+        if (rules.some((r) => !r.disabled)) {
+          ex.network = await installNetworkRules(this.context, rules, (r, req) => this.log('info', `Network rule "${r.url}" (${r.action}) matched ${req.method()} ${req.url().split('?')[0]}`));
+          this.log('info', `${ex.network.length} network rule(s) active`);
+        }
         const page = await this.context.newPage();
         this.attach('page', page);
         // Replay from a step (or a single step) starts at the URL the step was recorded on.
@@ -225,6 +232,13 @@ export class ReplayEngine extends EventEmitter {
         const ok = await this.runAny(actions[i], step, dir, String(i + 1));
         if (!ok && !actions[i].optional) failed = true;
         if (this.a11y && !this.stopped) await this.scanAfter(actions[i], step);
+      }
+      // "Must be called" rules: the run fails when the expected request never happened.
+      for (const r of ex.network ?? []) {
+        if (r.expectCalled && r.hits === 0 && !this.stopped && this.options.onlyStep === undefined) {
+          failed = true;
+          this.log('error', `Expected a request matching "${r.url}" but none was made`);
+        }
       }
       // A saved sign-in that led to a failed run may be stale: the next run signs in for real.
       if (failed && this.reuse) { this.deps.sessions?.drop(this.reuse.key); this.log('info', 'Dropped the saved sign-in because this run failed'); }
