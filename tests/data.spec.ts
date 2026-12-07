@@ -233,7 +233,7 @@ test('exported code: generators become plain JavaScript, rows become a loop, and
   writeFileSync(path.join(dir, 'playwright.config.ts'), `import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: '.', timeout: 30000, workers: 1, reporter: [['json', { outputFile: 'report.json' }]], use: { trace: 'off' } });\n`);
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(TEST_|PW_TEST|PLAYWRIGHT_TEST|TEST_WORKER)/.test(k)) env[k] = v;
-  const runIt = () => new Promise<number>((resolve) => execFile('npx', ['playwright', 'test', '-c', path.join(dir, 'playwright.config.ts')], { cwd: ROOT, env, timeout: 120_000 }, (err) => resolve(err ? 1 : 0)));
+  const runIt = () => new Promise<number>((resolve) => execFile(process.execPath, [path.join(ROOT, 'node_modules', '@playwright', 'test', 'cli.js'), 'test', '-c', path.join(dir, 'playwright.config.ts')], { cwd: ROOT, env, timeout: 120_000 }, (err) => resolve(err ? 1 : 0)));
   expect(await runIt()).toBe(0);
   const report = JSON.parse(readFileSync(path.join(dir, 'report.json'), 'utf8'));
   expect(report.stats.expected).toBe(2); // one test per row
