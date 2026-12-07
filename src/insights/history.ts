@@ -2,9 +2,10 @@ import { createHash } from 'node:crypto';
 import { BROWSER_NAMES, describeAction, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
 import type { RunReport, TestRunResult } from '../ci/types.js';
-import type { HealRecord, RunA11yRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord } from './types.js';
+import type { HealRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord, RunA11yRecord } from './types.js';
 import type { A11yReport } from '../a11y/types.js';
 import { IMPACT_ORDER } from '../a11y/types.js';
+import { TRIAGE_CATEGORIES, type Triage, type TriageCategory } from '../triage/types.js';
 
 /** Bounds for an uploaded results.json, so one upload cannot bloat the store. */
 export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200, text: 300, a11yRules: 100 } as const;
@@ -101,6 +102,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     ...(e.browser ? { browser: e.browser } : {}),
     error: failed ? firstLine(failed.error) ?? 'Step failed' : undefined,
     failedStep: failed?.index,
+    ...(e.status === 'failed' && e.triage ? { triage: triageRecord(e.triage) } : {}),
     steps: e.steps.map((s) => ({
       actionId: s.actionId, index: s.index, name: clip(names.get(s.actionId) ?? `Step ${s.index + 1}`)!, status: s.status,
       durationMs: s.durationMs, healed: s.healed || undefined, error: s.status === 'failed' ? firstLine(s.error) : undefined,
@@ -186,6 +188,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       ci,
       error: t.outcome === 'failed' ? firstLine(t.error) : undefined,
       failedStep: num(t.failedStep),
+      ...(t.outcome !== 'passed' && t.triage ? { triage: triageRecord(t.triage) } : {}),
       steps,
       heals,
       ...(t.accessibility ? (() => { const a = a11yRecord(t.accessibility); return a ? { a11y: a } : {}; })() : {}),
@@ -198,6 +201,13 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
     totals: { total: runs.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), healedSteps: runs.reduce((n, x) => n + x.steps.filter((s) => s.healed).length, 0) },
   };
   return { batch, runs };
+}
+
+/** Copies only a known category and bounded text from an (untrusted) triage verdict. */
+function triageRecord(t: unknown): RunRecord['triage'] {
+  const x = t as Partial<Triage> | null;
+  if (!x || typeof x !== 'object' || !TRIAGE_CATEGORIES.includes(x.category as TriageCategory)) return undefined;
+  return { category: x.category as TriageCategory, headline: clip(typeof x.headline === 'string' ? x.headline : '', 200) ?? '', signature: clip(typeof x.signature === 'string' ? x.signature : x.category!, 160)! };
 }
 
 function safeUrl(u: unknown): string | undefined {

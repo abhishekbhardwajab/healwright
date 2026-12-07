@@ -74,6 +74,10 @@ test('failOn turns a passing run red only for violations at or above the impact'
   expect(strict.status).toBe('failed');
   expect(strict.accessibility!.failed).toBe(true);
   expect(strict.logs.some((l) => l.level === 'error' && /Accessibility gate failed/.test(l.message))).toBe(true);
+  // triage calls it an app defect, not a broken environment
+  expect(strict.triage).toMatchObject({ category: 'product-bug', confidence: 'high', owner: 'developers' });
+  expect(strict.triage!.headline).toMatch(/^Accessibility \(WCAG 2\.2 AA\): /);
+  expect(strict.triage!.signature).toMatch(/^product-bug:a11y:/);
   const clean = await replay(ctx.dataDir, tc([nav(`${ctx.base}/a11y-clean.html`)]), undefined, { accessibility: { failOn: 'minor' } });
   expect(clean.accessibility!.totals.nodes).toBe(0);
   expect(clean.status).toBe('passed');

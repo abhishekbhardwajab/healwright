@@ -1,3 +1,4 @@
+import type { Triage, TriageCluster } from '../triage/types.js';
 import type { BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
 import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
 import type { A11ySuiteSummary } from '../a11y/report.js';
@@ -52,6 +53,8 @@ export interface TestRunResult {
   updatedFile?: string;
   /** WCAG results of the deciding attempt, when --a11y was on. */
   accessibility?: A11yReport;
+  /** Why a failed or flaky test went wrong: category, evidence, owner and next step. */
+  triage?: Triage;
 }
 
 export interface RunReport {
@@ -76,6 +79,8 @@ export interface RunReport {
   /** Suite-wide accessibility roll-up (rules across all tests), when --a11y was on. */
   accessibility?: A11ySuiteSummary;
   tests: TestRunResult[];
+  /** Failing and flaky tests grouped by shared root cause, biggest first. */
+  triage?: TriageCluster[];
 }
 
 export interface LoadedTest {

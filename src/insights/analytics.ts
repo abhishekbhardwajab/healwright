@@ -96,6 +96,38 @@ export interface Insights {
   recentCiRuns: RunBatch[];
   /** WCAG debt, when any run in the window scanned for it. */
   accessibility?: A11yInsights;
+  /** Why runs failed, by triage category and by shared root cause (failed and flaky runs). */
+  causes: { byCategory: Array<{ category: string; runs: number }>; top: FailureCause[] };
+}
+
+export interface FailureCause {
+  signature: string;
+  category: string;
+  headline: string;
+  runs: number;
+  tests: number;
+  lastSeen: number;
+  testNames: string[];
+}
+
+/** Failed and flaky runs grouped by triage category and by root-cause signature. */
+export function failureCauses(runs: RunRecord[]): Insights['causes'] {
+  const cats = new Map<string, number>();
+  const top = new Map<string, FailureCause & { ids: Set<string> }>();
+  for (const r of runs) {
+    if (r.outcome === 'passed' || !r.triage) continue;
+    cats.set(r.triage.category, (cats.get(r.triage.category) ?? 0) + 1);
+    const c = top.get(r.triage.signature) ?? { signature: r.triage.signature, category: r.triage.category, headline: r.triage.headline, runs: 0, tests: 0, lastSeen: 0, testNames: [], ids: new Set<string>() };
+    c.runs++;
+    if (!c.ids.has(r.testId)) { c.ids.add(r.testId); if (c.testNames.length < 5) c.testNames.push(r.testName); }
+    c.tests = c.ids.size;
+    if (r.startedAt > c.lastSeen) { c.lastSeen = r.startedAt; c.headline = r.triage.headline; }
+    top.set(r.triage.signature, c);
+  }
+  return {
+    byCategory: [...cats].map(([category, n]) => ({ category, runs: n })).sort((a, b) => b.runs - a.runs),
+    top: [...top.values()].sort((a, b) => b.tests - a.tests || b.runs - a.runs).slice(0, 10).map(({ ids: _ids, ...c }) => c),
+  };
 }
 
 const DAY = 86_400_000;
@@ -248,6 +280,7 @@ export function computeInsights(all: RunRecord[], batches: RunBatch[], o: Insigh
       })(),
     },
     trend,
+    causes: failureCauses(runs),
     flaky: flaky.slice(0, 20),
     slowestSteps: steps.filter((s) => s.p95Ms > 0).sort((a, b) => b.p95Ms - a.p95Ms).slice(0, 10),
     failingSteps: steps.filter((s) => s.failures > 0).sort((a, b) => b.failures - a.failures || b.failureRate - a.failureRate).slice(0, 10),

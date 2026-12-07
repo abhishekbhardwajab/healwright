@@ -7,6 +7,7 @@ import { closeBrowser } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
+import { clusterFailures, triageExecution } from '../triage/classify.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
 import type { A11yOptions } from '../a11y/types.js';
 import { summarizeSuite } from '../a11y/report.js';
@@ -162,6 +163,10 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     const { errors } = await adviseReport(o.advisor, last.accessibility, o.a11yAdvice);
     for (const e of errors.slice(0, 3)) last.logs.push({ ts: Date.now(), level: 'warn', message: `Accessibility advice skipped for ${e}` });
   }
+  if (outcome !== 'passed') {
+    const triage = triageExecution({ execution: last, outcome, earlier: attempts.slice(0, -1), stepNames: test.actions.map((a) => a.name || describeAction(a)) });
+    if (triage) result.triage = triage;
+  }
 
   // With several browsers only the first one writes fixes back, so two engines never race on one file.
   if (writeBack && o.updateTests && o.aiHealing === 'auto' && item.file && last.healProposals?.length) {
@@ -222,6 +227,7 @@ export async function runSuite(tests: LoadedTest[], opts: RunOptions): Promise<R
     },
     ...(() => { const a = summarizeSuite(results.map((r) => ({ name: r.name, report: r.accessibility }))); return a ? { accessibility: a } : {}; })(),
     tests: results,
+    triage: clusterFailures(results),
   };
 }
 
