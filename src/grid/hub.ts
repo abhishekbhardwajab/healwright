@@ -383,7 +383,12 @@ export class GridHub {
     s.lastCommandAt = Date.now();
     let error: string | undefined;
     if (res.status >= 400) {
-      try { const v = JSON.parse(res.body.toString('utf8')).value; error = `${v?.error ?? `HTTP ${res.status}`}: ${String(v?.message ?? '').split('\n')[0].slice(0, 300)}`; } catch { error = `HTTP ${res.status}`; }
+      try {
+        const v = JSON.parse(res.body.toString('utf8')).value;
+        const code = String(v?.error ?? `HTTP ${res.status}`);
+        const msg = String(v?.message ?? '').split('\n')[0].replace(new RegExp(`^${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s*`), '').slice(0, 300);
+        error = msg ? `${code}: ${msg}` : code;
+      } catch { error = `HTTP ${res.status}`; }
     }
     const cmd = this.log(live, { method, path: sub, status: res.status, durationMs: Date.now() - started, error }, body);
     if (res.status < 400 && live.recorder && method === 'POST' && sub === '/window') await live.recorder.follow(String((body as { handle?: unknown } | undefined)?.handle ?? ''));
