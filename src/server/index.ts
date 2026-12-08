@@ -18,6 +18,7 @@ import { NativeRecorderSession } from '../mobile/NativeRecorderSession.js';
 import { createEngine, type Engine } from '../replay/engines.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import { appiumServersForDisplay, isNativeMobile } from '../mobile/appium.js';
+import { allowedWebDriverUrls, checkStudioWebDriverTarget, resolveWebDriverUrl, webDriverServersForDisplay } from '../replay/webdriverTarget.js';
 import { sanitizeTargetFields } from '../mobile/settings.js';
 import { JsonFileStore } from '../store/Store.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
@@ -670,7 +671,7 @@ export async function startServer(cfg: ServerConfig) {
     return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright', editorLanguage: 'typescript', warnings: [] };
   }));
   // Mobile: device profiles for web emulation, and the app driver servers native tests may use.
-  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() } })));
+  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() }, webdriver: { servers: webDriverServersForDisplay() } })));
 
   // --- executions ---------------------------------------------------------------------
   app.post('/api/tests/:id/run', wrap(async (req) => {
@@ -684,6 +685,13 @@ export async function startServer(cfg: ServerConfig) {
     if (options.seed !== undefined && (typeof options.seed !== 'string' || !/^[\w./#-]{0,128}$/.test(options.seed))) throw new Error('seed must be letters, digits, _ . / # or -');
     if (options.dataRow !== undefined && (!Number.isInteger(options.dataRow) || options.dataRow < 0)) throw new Error('dataRow must be a row number from 0');
     if (options.network !== undefined) options.network = rulesOr400(options.network);
+    if (options.engine !== undefined && options.engine !== 'playwright' && options.engine !== 'webdriver') throw new Error('engine must be playwright or webdriver');
+    if (options.engine === 'webdriver') {
+      if (t.platform && t.platform !== 'web') throw new Error('The WebDriver engine replays web tests; app tests already run over WebDriver');
+      if (liveSessionId) throw new Error('Replaying inside the recording session uses its own browser; turn off "run in the recording session" to run on a WebDriver server.');
+      options.webdriver = checkStudioWebDriverTarget(options.webdriver);
+      resolveWebDriverUrl(options.webdriver.url, allowedWebDriverUrls()); // not allowed: 400 before anything starts
+    } else delete options.webdriver;
     if (options.browser !== undefined) {
       if (!isBrowserName(options.browser)) throw new Error('browser must be chromium, firefox or webkit');
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);

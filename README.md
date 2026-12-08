@@ -14,6 +14,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
 | 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
+| 🔌 | [Replay over WebDriver](#replay-over-webdriver) | Run recorded tests on any Selenium-compatible grid, device cloud or driver, in the browsers and versions it offers | [WEBDRIVER.md](docs/WEBDRIVER.md) |
 | 🔀 | [Export to other frameworks](#export-to-other-frameworks) | The same test as Selenium (Java, Python, JS, C#), WebdriverIO, Cypress or Playwright (TS, Python, Java, C#) code, with the framework version pinned | [FRAMEWORKS.md](docs/FRAMEWORKS.md) |
 | 📸 | [Visual snapshots](#visual-snapshots) | Screenshot checks against approved baselines, side-by-side diff review, AI tells real changes from noise | [VISUAL.md](docs/VISUAL.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
@@ -84,6 +85,10 @@ Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick 
 ### Export to other frameworks
 
 Your team runs Selenium, WebdriverIO or Cypress? The **Code** tab's **Export as** picker shows the same test as **Selenium** (Java, Python, JavaScript, C#), **WebdriverIO**, **Cypress** or **Playwright** for TypeScript, Python, Java and .NET. `healwright export --format selenium-java --framework-version 4.21.0` writes a whole folder plus the `pom.xml` (or `requirements.txt`, `package.json`, `.csproj`) pinned to that version. Exports wait for elements like Playwright does, read secrets from the environment, follow tabs, frames and dialogs, and say at the top of the file what could not be exported. CI runs the exported recordings in every one of those frameworks. See **[docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)**.
+
+### Replay over WebDriver
+
+The same recordings also replay over **W3C WebDriver**: `healwright run tests/ --webdriver https://grid.example.com/wd/hub --webdriver-browser MicrosoftEdge@146` runs them on a Selenium Grid, healwright's own grid, a device cloud or a bare chromedriver, in whatever browsers and versions that server offers. Locators translate to CSS/XPath and still heal onto recorded fallbacks; tabs, frames, shadow DOM, dialogs, shared steps, data rows and secrets all work, and the reports look the same as Playwright runs. In the studio an admin lists the allowed servers (`WEBDRIVER_ALLOWED_URLS`). See **[docs/WEBDRIVER.md](docs/WEBDRIVER.md)**.
 
 ### AI self-healing and prompt editing
 
@@ -227,6 +232,7 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 | [docs/API_STEPS.md](docs/API_STEPS.md) | API request steps: checks, cookies, secrets, saved values, generated code |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
+| [docs/WEBDRIVER.md](docs/WEBDRIVER.md) | Replaying recorded tests over WebDriver: CLI flags, allowed servers, step support |
 | [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |

@@ -602,6 +602,25 @@ export interface ExecutionOptions {
   confirmProtected?: boolean;
   /** Extra network rules for this run only (e.g. `healwright run --block`), after the test's own. */
   network?: NetworkRule[];
+  /**
+   * Driver for web tests: 'playwright' (default) or 'webdriver', which replays
+   * the test over W3C WebDriver on a Selenium-compatible server (a grid,
+   * chromedriver, a device cloud) set in `webdriver`.
+   */
+  engine?: 'playwright' | 'webdriver';
+  webdriver?: WebDriverTarget;
+}
+
+/** Where and on what a WebDriver replay runs. */
+export interface WebDriverTarget {
+  /** Server URL without credentials; must be an allowed one. Absent = the first allowed server. */
+  url?: string;
+  /** W3C browserName, e.g. chrome, MicrosoftEdge, firefox, safari. Default chrome. */
+  browserName?: string;
+  browserVersion?: string;
+  platformName?: string;
+  /** Extra capabilities, merged over the defaults (vendor options such as goog:chromeOptions too). */
+  capabilities?: Record<string, unknown>;
 }
 
 export interface Execution {
@@ -616,8 +635,10 @@ export interface Execution {
   healProposals?: HealProposal[];
   /** Engine the run used (absent on runs made before cross-browser replay: Chromium). */
   browser?: BrowserName;
-  /** Browser version string reported by Playwright, e.g. "155.0". */
+  /** Browser version string reported by Playwright (or the WebDriver server), e.g. "155.0". */
   browserVersion?: string;
+  /** Driver the run used, when not Playwright. */
+  engine?: 'webdriver';
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;

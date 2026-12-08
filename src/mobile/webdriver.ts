@@ -26,7 +26,14 @@ export interface WebDriverOptions {
   timeoutMs?: number;
   sessionTimeoutMs?: number;
   fetch?: typeof fetch;
+  /** What the server is, for error messages (default "app driver"). */
+  label?: string;
+  /** Appended to the "cannot reach" error (default: a hint to start Appium). */
+  hint?: string;
 }
+
+/** A W3C element reference, as scripts and pointer actions take it. */
+export const elementRef = (id: string) => ({ [ELEMENT_KEY]: id });
 
 export class WebDriverClient {
   sessionId?: string;
@@ -60,7 +67,7 @@ export class WebDriverClient {
     } catch (e) {
       const err = e as Error;
       const why = err.name === 'TimeoutError' ? `timed out after ${timeoutMs}ms` : (err.cause as Error)?.message ?? err.message;
-      throw new WebDriverError(0, 'unreachable', `Cannot reach the app driver at ${this.base} (${why}). Is Appium running?`);
+      throw new WebDriverError(0, 'unreachable', `Cannot reach the ${this.opts.label ?? 'app driver'} at ${this.base} (${why}).${this.opts.hint ?? ' Is Appium running?'}`);
     }
     const text = await res.text();
     let json: { value?: unknown } = {};
@@ -115,6 +122,28 @@ export class WebDriverClient {
   /** Deep link / URL (Appium opens it in the app that handles it). */
   openUrl(url: string) { return this.call('POST', this.s('/url'), { url }); }
   windowRect() { return this.call<Rect>('GET', this.s('/window/rect')); }
+  setWindowRect(r: Partial<Rect>) { return this.call<Rect>('POST', this.s('/window/rect'), r); }
+  forward() { return this.call('POST', this.s('/forward'), {}); }
+  refresh() { return this.call('POST', this.s('/refresh'), {}); }
+  url() { return this.call<string>('GET', this.s('/url')); }
+  title() { return this.call<string>('GET', this.s('/title')); }
+  property(el: string, name: string) { return this.call<unknown>('GET', this.s(`/element/${el}/property/${encodeURIComponent(name)}`)); }
+  windowHandle() { return this.call<string>('GET', this.s('/window')); }
+  windowHandles() { return this.call<string[]>('GET', this.s('/window/handles')); }
+  switchWindow(handle: string) { return this.call('POST', this.s('/window'), { handle }); }
+  /** Closes the current window; returns the handles still open. */
+  closeWindow() { return this.call<string[]>('DELETE', this.s('/window')); }
+  /** Into an iframe element, or back to the top document with null. */
+  switchFrame(el: string | null) { return this.call('POST', this.s('/frame'), { id: el === null ? null : elementRef(el) }); }
+  alertText() { return this.call<string>('GET', this.s('/alert/text')); }
+  acceptAlert() { return this.call('POST', this.s('/alert/accept'), {}); }
+  dismissAlert() { return this.call('POST', this.s('/alert/dismiss'), {}); }
+  sendAlertText(text: string) { return this.call('POST', this.s('/alert/text'), { text }); }
+  /** Raw W3C input sources (key, pointer, wheel), then released. */
+  async performActions(actions: unknown[]) {
+    try { await this.call('POST', this.s('/actions'), { actions }); }
+    finally { await this.call('DELETE', this.s('/actions')).catch(() => {}); }
+  }
   execute<T = unknown>(script: string, args: unknown[] = []) { return this.call<T>('POST', this.s('/execute/sync'), { script, args }); }
   async activeElement(): Promise<string | undefined> {
     const v = await this.call<Record<string, string> | null>('GET', this.s('/element/active')).catch(() => null);
