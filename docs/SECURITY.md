@@ -23,10 +23,11 @@ Checked and held up: OIDC (PKCE, state cookie, nonce, issuer/audience/expiry, no
 - Single-user mode (`AUTH_MODE=none`) serves screenshots without auth on loopback; anyone on the same machine can read them.
 - `X-Forwarded-Proto` is trusted for the cookie `Secure` flag; run behind a proxy that sets it.
 - No TLS in the studio itself; terminate TLS at a proxy.
+- **WebDriver grid** (`/wd/hub`, docs/GRID.md): grid browsers are driven by the client, so page sub-requests are not filtered and only navigations (`POST /url`) are checked against `BROWSER_NETWORK`; metadata host names never resolve, but metadata IP literals reached from a page script or link are not blocked. Clients cannot set flags that leave the session's sandbox (profile dir, debugging port, proxy, resolver rules, extensions). Run grid browsers in a network that only reaches what you test, or set `GRID=off`.
 
 ### Hardening checklist for a shared studio
 
-`AUTH_MODE=sso` (or `local`) · `BROWSER_NETWORK=public` · `PUBLIC_URL` and `ALLOWED_HOSTS` set · TLS proxy in front · `DATA_KEY` kept outside the data folder · `SETUP_TOKEN` only during setup.
+`AUTH_MODE=sso` (or `local`) · `BROWSER_NETWORK=public` · `PUBLIC_URL` and `ALLOWED_HOSTS` set · TLS proxy in front · `DATA_KEY` kept outside the data folder · `SETUP_TOKEN` only during setup · `GRID_MAX_SESSIONS_PER_USER` set, or `GRID=off` if nobody needs the WebDriver grid.
 
 ## Review 1 (2026-11-19)
 
