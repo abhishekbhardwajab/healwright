@@ -124,7 +124,7 @@ const FORBIDDEN_ARGS = /^--(user-data-dir|remote-debugging-(port|address|pipe)|l
  * with the binary, headless mode and the server's flags filled in, and the
  * flags a shared server cannot allow removed.
  */
-export function localCapabilities(b: GridBrowser, requested: Record<string, unknown>, opts: StartOptions, isRoot = process.getuid?.() === 0): Record<string, unknown> {
+export function localCapabilities(b: GridBrowser, requested: Record<string, unknown>, opts: StartOptions, sandbox = process.env.GRID_CHROMIUM_SANDBOX === 'true' && process.getuid?.() !== 0): Record<string, unknown> {
   const caps = stripHubCaps(requested);
   const key = OPTIONS_KEY[b.browserName] ?? 'goog:chromeOptions';
   for (const k of Object.values(OPTIONS_KEY)) if (k !== key) delete caps[k];
@@ -132,7 +132,10 @@ export function localCapabilities(b: GridBrowser, requested: Record<string, unkn
   const clientArgs = (Array.isArray(given.args) ? given.args : []).map(String).filter((a) => !FORBIDDEN_ARGS.test(a) && !/^--headless/.test(a));
   const args = [...clientArgs];
   if (opts.headless) args.push('--headless=new');
-  if (isRoot) args.push('--no-sandbox');
+  // Like Playwright, browsers run without Chromium's own sandbox by default: it needs user
+  // namespaces that many Linux hosts and containers block (Ubuntu 24.04 does for unbranded
+  // builds). GRID_CHROMIUM_SANDBOX=true keeps it, where the host allows it and not as root.
+  if (!sandbox) args.push('--no-sandbox');
   args.push('--disable-dev-shm-usage', ...(opts.browserArgs ?? []));
   if (!args.some((a) => a.startsWith('--window-size'))) args.push('--window-size=1366,768');
   const options: Record<string, unknown> = { ...given, binary: b.binary, args };

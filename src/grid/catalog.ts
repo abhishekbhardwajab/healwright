@@ -70,6 +70,10 @@ export function binaryVersion(bin: string): string | undefined {
     const out = execFileSync(bin, ['--version'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
     v = /(\d+\.\d+\.\d+(?:\.\d+)?)/.exec(out)?.[1];
   } catch { v = undefined; }
+  // Windows builds print nothing: the install folder has a folder (or .manifest) named after the version.
+  if (!v) {
+    try { v = readdirSync(path.dirname(bin)).map((f) => /^(\d+\.\d+\.\d+\.\d+)(\.manifest)?$/.exec(f)?.[1]).find(Boolean); } catch { v = undefined; }
+  }
   versionCache.set(bin, v);
   return v;
 }

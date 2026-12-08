@@ -44,10 +44,11 @@ export class VideoRecorder {
     if (!page) throw new Error('no page to record');
     this.ffmpeg = spawn(this.opts.ffmpeg, [
       '-loglevel', 'error', '-y',
-      '-f', 'image2pipe', '-framerate', String(this.fps), '-i', 'pipe:0',
+      // Explicit codecs: the small ffmpeg Playwright ships cannot probe its input or pick an encoder by itself.
+      '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(this.fps), '-i', 'pipe:0',
       // One frame size for the whole video, even when the window changes size or the test switches tabs.
       '-vf', 'scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:color=white',
-      '-c:v', 'libvpx', '-b:v', '1M', '-deadline', 'realtime', '-cpu-used', '8', '-auto-alt-ref', '0',
+      '-c:v', 'vp8', '-b:v', '1M', '-deadline', 'realtime', '-speed', '8',
       this.opts.outFile,
     ], { stdio: ['pipe', 'ignore', 'ignore'] });
     this.ffmpeg.on('error', () => { this.stopped = true; });

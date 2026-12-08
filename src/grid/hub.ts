@@ -301,6 +301,8 @@ export class GridHub {
     }
     const nodeCaps = node.capabilities;
     if (typeof nodeCaps.browserVersion === 'string') session.browserVersion = nodeCaps.browserVersion;
+    // Learn versions the binary would not tell (Windows), so later sessions can ask for them.
+    if (route.kind === 'local' && !route.browser.version && typeof nodeCaps.browserVersion === 'string') route.browser.version = nodeCaps.browserVersion;
     if (typeof nodeCaps.browserName === 'string' && route.kind === 'relay') session.browserName = nodeCaps.browserName;
     if (typeof nodeCaps.platformName === 'string') session.platformName = nodeCaps.platformName;
     const live: Live = { session, node, inflight: 0, n: 0, screenshots: hw.screenshots ?? this.options.screenshots, lastShotAt: 0, reservation };
