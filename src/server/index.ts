@@ -36,7 +36,8 @@ import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from
 import { Access, HttpError, notFound } from '../team/access.js';
 import { GridHub, gridOptionsFromEnv } from '../grid/hub.js';
 import { relaysFromEnv } from '../grid/nodes.js';
-import { mountGridApi, mountGridWebDriver } from '../grid/routes.js';
+import { handlePlaywrightUpgrade, mountGridApi, mountGridWebDriver } from '../grid/routes.js';
+import { PLAYWRIGHT_PATH, PlaywrightGateway, PlaywrightServers, playwrightServersFromEnv } from '../grid/playwright.js';
 import { FileGridStore, type GridSessionStore } from '../grid/store.js';
 import type { GridOptions } from '../grid/types.js';
 import { AUTH_MODES, LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, SsoAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
@@ -153,7 +154,7 @@ export interface ServerConfig {
    * The WebDriver grid at /wd/hub (Selenium, WebdriverIO, Appium clients in
    * any language). Default from GRID_* env (see docs/GRID.md); false turns it off.
    */
-  grid?: (GridOptions & { store?: GridSessionStore }) | false;
+  grid?: (GridOptions & { store?: GridSessionStore; playwrightServers?: Record<string, string> }) | false;
 }
 
 export interface PlannerConfig {
@@ -324,6 +325,8 @@ export async function startServer(cfg: ServerConfig) {
   });
   const gridDeps = gridHub && gridStore ? { hub: gridHub, store: gridStore, tenant: tenantId, auth, access, limiter, limitKey } : undefined;
   if (gridDeps) mountGridWebDriver(app, gridDeps);
+  const gateway = gridHub ? new PlaywrightGateway({ hub: gridHub, servers: new PlaywrightServers({ ...playwrightServersFromEnv(), ...(cfg.grid ? cfg.grid.playwrightServers ?? {} : {}) }), network }) : undefined;
+  if (gridHub && gateway) gridHub.playwrightVersions = () => gateway.versions();
 
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
@@ -342,6 +345,12 @@ export async function startServer(cfg: ServerConfig) {
     const upgrade = String(req.headers.upgrade ?? '').toLowerCase();
     if (upgrade === 'websocket' && (req.url ?? '').split('?')[0] === '/ws') {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+      return;
+    }
+    if (upgrade === 'websocket' && (req.url ?? '').split('?')[0] === PLAYWRIGHT_PATH) {
+      if (!hostOk(req as unknown as express.Request)) { socket.destroy(); return; }
+      if (gridDeps && gateway) handlePlaywrightUpgrade({ ...gridDeps, gateway }, req, socket, head);
+      else PlaywrightGateway.refuse(socket, 404, 'The grid is off on this server');
       return;
     }
     // Clients such as Java's HTTP client offer an HTTP/2 upgrade ("Upgrade: h2c") on
@@ -1008,6 +1017,7 @@ export async function startServer(cfg: ServerConfig) {
     grid: gridHub,
     async close() {
       await gridHub?.close();
+      gateway?.close();
       for (const s of sessions.values()) await s.stop();
       // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);

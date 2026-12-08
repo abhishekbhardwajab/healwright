@@ -1,4 +1,4 @@
-# healwright grid: run your existing Selenium, WebdriverIO and Appium tests
+# healwright grid: run your existing Selenium, WebdriverIO, Appium and Playwright tests
 
 The studio is also a **W3C WebDriver hub**. Point any WebDriver client at it and your tests run on the healwright server's browsers, or on Android and iOS devices through Appium. You keep your test code, language and framework, and you get a log, screenshots and a video of every session, plus session limits and sign-in.
 
@@ -60,6 +60,39 @@ export const config = {
 **Appium (any client)**: send `platformName: "Android"` or `"iOS"` with your usual `appium:` capabilities. The session goes to the Appium server at `APPIUM_URL` (see [Relays](#relays-appium-other-grids-device-labs)).
 
 Tests exported from the studio with **Export as** (Selenium Java/Python/JavaScript/C#, WebdriverIO) already read `SELENIUM_REMOTE_URL` / `WDIO_GRID_URL`. Set them to the grid address and they run here unchanged. See [FRAMEWORKS.md](FRAMEWORKS.md).
+
+## Playwright tests: connect to the grid
+
+Playwright clients in any language connect over WebSocket to `ws://<studio>/playwright` (`wss://` behind TLS):
+
+```ts
+// JavaScript / TypeScript
+const browser = await chromium.connect('ws://studio.example.com/playwright', {
+  headers: { Authorization: `Bearer ${process.env.HEALWRIGHT_TOKEN}`, 'x-healwright-options': JSON.stringify({ name: 'Checkout', build: 'nightly-42' }) },
+});
+```
+
+```python
+# Python
+browser = p.chromium.connect("ws://studio.example.com/playwright?name=Checkout&build=nightly-42",
+                             headers={"Authorization": f"Bearer {token}", "x-playwright-launch-options": '{"channel": "chrome"}'})
+```
+
+Java (`BrowserType.ConnectOptions().setHeaders(...)`) and .NET (`new BrowserTypeConnectOptions { Headers = ... }`) work the same way. With `@playwright/test`, set `use: { connectOptions: { wsEndpoint, headers } }` in `playwright.config.ts`, and every test runs on the grid.
+
+- **Sign-in**: an API token, sent as `Authorization: Bearer …` or in `?token=`.
+- **Session options**: name, build, project and workspace go in the `x-healwright-options` header (JSON) or as query parameters.
+- **Browser**: `chromium.connect`, `firefox.connect` or `webkit.connect` picks the browser, where the server has it. `x-playwright-launch-options` can set `channel` (`chrome`, `msedge`, plus beta/dev/canary), `headless`, `slowMo` and `timeout`. Any other launch option (`executablePath`, `args`, `env`…) is ignored.
+- **Versions**: Playwright needs the server's major.minor version to match the client's. The grid reads the client's version and sends the connection to a Playwright server of that version. It ships one version, the Playwright that healwright uses. Add more with `GRID_PLAYWRIGHT_SERVERS`, each one either a local `playwright-core` install, started when first needed, or the address of a `playwright run-server` running elsewhere (for example the official Docker image of that version):
+
+  ```bash
+  GRID_PLAYWRIGHT_SERVERS='{"1.65": "/opt/playwright-1.65/node_modules/playwright-core/cli.js", "1.60": "ws://pw-160.internal:3000/"}'
+  ```
+
+  A client of a version the grid does not run gets a clear refusal (HTTP 428) that lists the versions it does run. `/api/grid/status` lists them too.
+- **Session log**: each Playwright call is logged (open URL, fill, click, expect…) with its selector, the time it took and any error. Typed text is recorded as a character count. Screenshots and video are not recorded for Playwright sessions; use Playwright's own `video` and `trace` options, which save on the client.
+- **Status**: `page.evaluate('healwright_executor: {"action": "setSessionStatus", "arguments": {"status": "passed"}}')` works as it does for WebDriver.
+- **Limits and safety**: limits, the queue, idle and duration timeouts, stopping from the Grid page, and the `page.goto` check against `BROWSER_NETWORK` (cloud metadata is always refused) all apply.
 
 ## Sign-in
 
@@ -159,6 +192,7 @@ A `find element` that misses is logged but not counted as an error, because wait
 | `GRID_CHROMIUM_SANDBOX` | false | `true` keeps Chromium's sandbox on for grid browsers (needs user namespaces; not as root) |
 | `GRID_HEADLESS` | true | `false`: visible windows by default (needs a display) |
 | `GRID_RELAYS` | unset | Other WebDriver servers (below) |
+| `GRID_PLAYWRIGHT_SERVERS` | unset | More Playwright versions for `/playwright` (above) |
 | `GRID` | on | `off` turns the grid off |
 
 When the grid is full, new-session requests wait in a first-come, first-served queue. A request that cannot fit yet, for example because that person is at their own limit, does not hold up the others. A request that is still waiting after the queue timeout fails with `session not created` and a message explaining why. Sessions that were refused or timed out also appear in the dashboard, with the reason.
@@ -191,6 +225,7 @@ Navigations in local grid browsers are checked against `BROWSER_NETWORK`, the sa
 | | |
 |---|---|
 | `POST /wd/hub/session`, `…/session/<id>/…` | WebDriver (W3C) |
+| `WS /playwright` | Playwright connect (any client language) |
 | `GET /wd/hub/status` | Grid status (`value.ready`, browsers, relays, limits) |
 | `GET /api/grid/status` | The same, for the studio |
 | `GET /api/grid/sessions?status=&build=&workspace=&limit=` | Sessions you can see, newest first (`status=active` for running and queued) |
@@ -204,4 +239,5 @@ Navigations in local grid browsers are checked against `BROWSER_NETWORK`, the sa
 
 - WebDriver BiDi (`webSocketUrl`) is not proxied. Clients fall back to classic WebDriver; for WebdriverIO, set `'wdio:enforceWebDriverClassic': true`. Selenium's CDP features (`se:cdp`) are not proxied either.
 - Firefox, Safari and IE are not started locally: add a relay for them.
-- Video only for local Chromium-family sessions.
+- Video only for local Chromium-family WebDriver sessions.
+- Playwright's `exposeNetwork` (reaching the client's own localhost through the connection) is passed to the Playwright server as is, which then tunnels that traffic to the client.

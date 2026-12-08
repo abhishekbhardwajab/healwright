@@ -141,6 +141,8 @@ export class GridHub {
   private sweeper: NodeJS.Timeout;
   private readonly ffmpeg?: string;
   private readonly local: LocalNode;
+  /** Playwright versions clients can connect with at /playwright (set by the server when the gateway is on). */
+  playwrightVersions?: () => string[];
 
   constructor(private deps: HubDeps) {
     const o = { ...gridOptionsFromEnv({}), ...(deps.options ?? {}) };
@@ -177,6 +179,7 @@ export class GridHub {
       video: this.options.video && !!this.ffmpeg,
       screenshots: this.options.screenshots,
       browsers: browsers.map((b) => ({ browserName: b.browserName, version: b.version, channel: b.channel, label: b.label })),
+      playwright: this.playwrightVersions ? { endpoint: '/playwright', versions: this.playwrightVersions() } : undefined,
       relays: this.relays.map((r) => ({ name: r.name, url: displayUrl(r.config.url), match: r.config.match, maxSessions: r.config.maxSessions, running: [...this.reservations.values()].filter((x) => x.relay === r.name).length })),
     };
   }
@@ -315,6 +318,57 @@ export class GridHub {
     this.deps.store.save(session);
     this.deps.onChange?.(session);
     return { status: 200, body: { value: { sessionId: session.id, capabilities: this.clientCaps(nodeCaps, session) } } };
+  }
+
+  /**
+   * A session the hub does not forward itself (a Playwright connection): it
+   * takes a slot like any other (queue, limits), shows in the dashboard, and
+   * ends through `stop` on idle, time-out, a stop from the dashboard or
+   * shutdown. The caller logs its commands with record() and reports activity with touch().
+   */
+  async attach(caller: HubCaller, meta: Pick<GridSession, 'node' | 'browserName' | 'browserVersion' | 'platformName' | 'name' | 'build' | 'project' | 'requested'>, stop: () => Promise<void>, signal?: AbortSignal): Promise<{ id: string } | { error: string }> {
+    const session: GridSession = {
+      id: randomUUID().replace(/-/g, ''), tenant: this.deps.tenant, workspaceId: caller.workspaceId, userId: caller.userId,
+      ...meta, requested: safeCaps(meta.requested), status: 'queued', createdAt: Date.now(), commands: 0, errors: 0, screenshots: 0,
+    };
+    let reservation: string;
+    try { reservation = await this.reserve(caller.userId, undefined, signal); } catch (e) {
+      if (!signal?.aborted) this.finish(session, 'error', (e as Error).message);
+      return { error: (e as Error).message };
+    }
+    session.status = 'running';
+    session.startedAt = session.lastCommandAt = Date.now();
+    this.live.set(session.id, { session, node: { remoteId: '', sessionUrl: '', capabilities: {}, stop }, inflight: 0, n: 0, screenshots: 'off', lastShotAt: 0, reservation });
+    this.deps.store.save(session);
+    this.deps.onChange?.(session);
+    return { id: session.id };
+  }
+
+  /** healwright_executor for attached sessions (Playwright: page.evaluate('healwright_executor: {...}')). */
+  runExecutor(id: string, json: string): WdResponse {
+    const live = this.live.get(id);
+    return live ? this.executor(live, json) : wdError(404, 'invalid session id', 'The session has ended');
+  }
+
+  /** Logs a command of an attached session. */
+  record(id: string, c: Omit<GridCommand, 'n' | 'at' | 'name' | 'detail'> & { name: string; detail?: string }) {
+    const live = this.live.get(id);
+    if (!live) return;
+    const cmd: GridCommand = { n: live.n++, at: Date.now() - c.durationMs, ...c };
+    if (!cmd.detail) delete cmd.detail;
+    live.session.commands++;
+    if (c.error) live.session.errors++;
+    try { this.deps.store.appendCommand(live.session.tenant, live.session.id, cmd); } catch { /* disk full */ }
+  }
+
+  /** Activity on an attached session: keeps it from idling out while commands are pending. */
+  touch(id: string, inflight: number, patch?: Partial<Pick<GridSession, 'browserVersion' | 'reason'>> & { verdict?: { status: 'passed' | 'failed'; reason?: string } }) {
+    const live = this.live.get(id);
+    if (!live) return;
+    live.inflight = inflight;
+    live.session.lastCommandAt = Date.now();
+    if (patch?.browserVersion) live.session.browserVersion = patch.browserVersion;
+    if (patch?.verdict) { live.verdict = patch.verdict; live.session.reason = patch.verdict.reason; }
   }
 
   /** What the client sees: the node's capabilities without its internal addresses. */

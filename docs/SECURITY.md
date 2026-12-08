@@ -23,7 +23,7 @@ Checked and held up: OIDC (PKCE, state cookie, nonce, issuer/audience/expiry, no
 - Single-user mode (`AUTH_MODE=none`) serves screenshots without auth on loopback; anyone on the same machine can read them.
 - `X-Forwarded-Proto` is trusted for the cookie `Secure` flag; run behind a proxy that sets it.
 - No TLS in the studio itself; terminate TLS at a proxy.
-- **WebDriver grid** (`/wd/hub`, docs/GRID.md): grid browsers are driven by the client, so page sub-requests are not filtered and only navigations (`POST /url`) are checked against `BROWSER_NETWORK`; metadata host names never resolve, but metadata IP literals reached from a page script or link are not blocked. Clients cannot set flags that leave the session's sandbox (profile dir, debugging port, proxy, resolver rules, extensions). Run grid browsers in a network that only reaches what you test, or set `GRID=off`.
+- **WebDriver grid** (`/wd/hub`, docs/GRID.md): grid browsers are driven by the client, so page sub-requests are not filtered and only navigations (`POST /url`) are checked against `BROWSER_NETWORK`; metadata host names never resolve, but metadata IP literals reached from a page script or link are not blocked. Clients cannot set flags that leave the session's sandbox (profile dir, debugging port, proxy, resolver rules, extensions). The same holds for Playwright connect (`/playwright`): only `page.goto` is checked, and launch options are limited to channel, headless, slowMo and timeout. Run grid browsers in a network that only reaches what you test, or set `GRID=off`.
 
 ### Hardening checklist for a shared studio
 
