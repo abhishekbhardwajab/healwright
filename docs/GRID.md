@@ -145,6 +145,25 @@ A `find element` that misses is logged but not counted as an error, because wait
 - **Screenshots**: `actions` takes one after commands that can change the page (open URL, click, type, back/forward, script, pointer actions, alerts, window switch) and after every failed command. Pointer actions and scripts are limited to one every 400 ms, and a session keeps at most 300. `errors` takes them only after failures.
 - **Video**: local Chrome, Chromium and Edge sessions are recorded as WebM (5 fps, 1280×720, follows window switches). This needs `ffmpeg` on the PATH, in `FFMPEG_PATH`, or the copy Playwright installs. Relay sessions are not recorded.
 
+## The Grid page
+
+Open **Grid** in the studio's sidebar (under Workspace).
+
+- **Connect**: the remote URL for this studio, with ready-to-copy snippets for Python, Java, JavaScript, C#, WebdriverIO and Appium.
+- **This grid offers**: the browsers, versions and relays this grid can run.
+- **Health**: running and waiting sessions against the limit.
+- **Sessions**: the workspace's sessions, newest first. You can filter by status (running now, passed, failed, could not start, timed out, stopped) and by build. The list refreshes every 2 s while anything is running.
+- **Session detail**:
+  - the video;
+  - the command log, with timings and failures highlighted, and an "Only failed" switch;
+  - the screenshot taken after a command (📷);
+  - the test's annotations and the requested capabilities.
+  - Editors can stop a running session or delete a finished one.
+
+Links to a session (`#/grid?session=<id>`) can be shared with anyone in the workspace.
+
+![The Grid page](screenshots/grid.png)
+
 ## Limits and the queue
 
 | Env var | Default | |
@@ -191,7 +210,7 @@ Navigations in local grid browsers are checked against `BROWSER_NETWORK`, the sa
 |---|---|
 | `POST /wd/hub/session`, `…/session/<id>/…` | WebDriver (W3C) |
 | `GET /wd/hub/status` | Grid status (`value.ready`, browsers, relays, limits) |
-| `GET /api/grid/status` | The same, for the studio |
+| `GET /api/grid/status` | The same, for the studio's Grid page |
 | `GET /api/grid/sessions?status=&build=&workspace=&limit=` | Sessions you can see, newest first (`status=active` for running and queued) |
 | `GET /api/grid/sessions/<id>` | Session and its command log |
 | `GET /api/grid/sessions/<id>/video` | WebM video |
