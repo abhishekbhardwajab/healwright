@@ -417,7 +417,7 @@ const pythonSelenium = spawnSync('python3', ['-c', 'import selenium, pytest'], {
 test.describe('exported recordings pass in the real frameworks', () => {
   test.describe.configure({ timeout: 600_000 });
   let driver: Awaited<ReturnType<typeof startChromedriver>> | undefined;
-  test.beforeAll(async () => { if (chromedriverBin()) driver = await startChromedriver(); });
+  test.beforeAll(async () => { if (E2E && chromedriverBin()) driver = await startChromedriver(); });
   test.afterAll(() => { driver?.proc.kill(); });
 
   test('Selenium · Python', async () => {
