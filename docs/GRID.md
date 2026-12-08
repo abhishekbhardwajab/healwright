@@ -140,7 +140,7 @@ Browser versions are read from the binaries once. They show in `GET /wd/hub/stat
 
 Each session gets its own driver process and a fresh browser profile. The browser runs headless unless the client sends `"healwright:options": {"headless": false}` and the server has a display.
 
-Client browser options (`goog:chromeOptions`, `ms:edgeOptions`) are passed through: `args`, `prefs`, `mobileEmulation` and so on. The exception is anything that would reach outside the session on a shared server. That covers `--user-data-dir`, the remote-debugging flags, `--proxy-server`, `--host-resolver-rules`, launcher and logging flags, packed `extensions`, `debuggerAddress` and `--no-sandbox` (which the server sets itself when it runs as root).
+Client browser options (`goog:chromeOptions`, `ms:edgeOptions`) are passed through: `args`, `prefs`, `mobileEmulation` and so on. The exception is anything that would reach outside the session on a shared server. That covers `--user-data-dir`, the remote-debugging flags, `--proxy-server`, `--host-resolver-rules`, launcher and logging flags, packed `extensions`, `debuggerAddress` and `--no-sandbox`. Like Playwright, the server runs browsers without Chromium's own sandbox by default, because many Linux hosts and containers block what it needs; set `GRID_CHROMIUM_SANDBOX=true` to keep it where the host allows.
 
 ## The healwright:options capability
 
@@ -189,6 +189,7 @@ A `find element` that misses is logged but not counted as an error, because wait
 | `GRID_MAX_DURATION` | 1800 s | Hard limit on a session's length |
 | `GRID_SCREENSHOTS` | `actions` | `actions`, `errors` or `off` |
 | `GRID_VIDEO` | on | `off` turns videos off |
+| `GRID_CHROMIUM_SANDBOX` | false | `true` keeps Chromium's sandbox on for grid browsers (needs user namespaces; not as root) |
 | `GRID_HEADLESS` | true | `false`: visible windows by default (needs a display) |
 | `GRID_RELAYS` | unset | Other WebDriver servers (below) |
 | `GRID_PLAYWRIGHT_SERVERS` | unset | More Playwright versions for `/playwright` (above) |

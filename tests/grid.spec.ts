@@ -106,7 +106,7 @@ test.describe('pieces', () => {
       browserName: 'chrome', browserVersion: '158', 'healwright:options': { name: 'x' }, 'se:foo': 1, webSocketUrl: true,
       'goog:chromeOptions': { args: ['--lang=de', '--user-data-dir=/etc', '--remote-debugging-port=9', '--proxy-server=http://evil', '--headless'], debuggerAddress: 'x:1', extensions: ['AAAA'], prefs: { a: 1 } },
       'ms:edgeOptions': { args: [] },
-    }, { headless: true, browserArgs: ['--host-resolver-rules=MAP metadata ~NOTFOUND'] }, false);
+    }, { headless: true, browserArgs: ['--host-resolver-rules=MAP metadata ~NOTFOUND'] }, true);
     const o = caps['goog:chromeOptions'] as { args: string[]; binary: string; prefs: unknown; debuggerAddress?: string; extensions?: unknown };
     expect(caps.browserName).toBe('chrome');
     expect(caps.browserVersion).toBeUndefined();
@@ -122,7 +122,10 @@ test.describe('pieces', () => {
     expect(o.args).toContain('--headless=new');
     expect(o.args).toContain('--host-resolver-rules=MAP metadata ~NOTFOUND');
     expect(o.args.join(' ')).not.toMatch(/user-data-dir|remote-debugging|proxy-server|--headless(?!=new)/);
-    expect(o.args).not.toContain('--no-sandbox');
+    expect(o.args).not.toContain('--no-sandbox'); // kept on: GRID_CHROMIUM_SANDBOX=true
+    const dflt = localCapabilities({ browserName: 'chrome', binary: '/c', driver: 'cd' }, {}, { headless: false }, false)['goog:chromeOptions'] as { args: string[] };
+    expect(dflt.args).toContain('--no-sandbox'); // off by default, like Playwright
+    expect(dflt.args).not.toContain('--headless=new');
   });
 
   test('grid credentials: Basic with the token as password (or user), or Bearer; secrets never logged', () => {
@@ -216,6 +219,8 @@ test.describe('browser sessions', () => {
     const { server, base } = await boot('versions');
     const wd = new Wd(`${base}/wd/hub`);
     const [b] = server.grid!.browsers();
+    if (!b.version) { await wd.start({ browserName: b.browserName }); await wd.quit(); } // Windows: learnt from the first session
+    expect(b.version).toMatch(/^\d+\./);
     const major = b.version!.split('.')[0];
     const ok = await wd.start({ browserName: b.browserName, browserVersion: major });
     expect(ok.status).toBe(200);
@@ -291,7 +296,7 @@ test.describe('relays, quotas and sign-in', () => {
   test('session limits: the queue waits for a free slot, then gives up; idle sessions end', async () => {
     const appium = await startFakeAppium();
     closers.push(() => appium.close());
-    const { server, base } = await boot('quota', { grid: { maxSessions: 1, queueTimeoutMs: 800, idleTimeoutMs: 1500, relays: [{ name: 'appium', url: appium.url, match: { platformName: ['android'] } }] } });
+    const { server, base } = await boot('quota', { grid: { maxSessions: 1, queueTimeoutMs: 800, idleTimeoutMs: 2500, relays: [{ name: 'appium', url: appium.url, match: { platformName: ['android'] } }] } });
     const a = new Wd(`${base}/wd/hub`);
     const b = new Wd(`${base}/wd/hub`);
     expect((await a.start({ platformName: 'android' })).status).toBe(200);
@@ -301,15 +306,16 @@ test.describe('relays, quotas and sign-in', () => {
     expect(Date.now() - t0).toBeGreaterThanOrEqual(700);
     expect(full.value.message).toMatch(/No free session within 0.8 s: this grid runs 1 session\(s\) at once/);
     // A waiting request gets the slot as soon as the first session ends.
+    await a.cmd('GET', '/source'); // still in use: not idle
     const waiting = b.start({ platformName: 'android' });
     await until(() => server.grid!.status().queued === 1);
     await a.quit();
     expect((await waiting).status).toBe(200);
     // No commands for longer than the idle limit: the hub ends it.
-    await until(async () => (await (await fetch(`${base}/api/grid/sessions/${b.sessionId}`)).json()).session.status === 'timeout', 6000);
+    await until(async () => (await (await fetch(`${base}/api/grid/sessions/${b.sessionId}`)).json()).session.status === 'timeout', 10_000);
     const gone = await b.cmd('GET', '/title');
     expect(gone.value).toMatchObject({ error: 'invalid session id' });
-    expect(gone.value.message).toMatch(/has ended \(timeout: No command for 1.5 s\)/);
+    expect(gone.value.message).toMatch(/has ended \(timeout: No command for 2.5 s\)/);
     expect(server.grid!.status().running).toBe(0);
   });
 
