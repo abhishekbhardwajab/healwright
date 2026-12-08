@@ -408,7 +408,7 @@ async function run(cmd: string, args: string[], cwd: string, env: Record<string,
   const timer = setTimeout(() => p.kill('SIGKILL'), timeout);
   const code = await new Promise<number | null>((r) => p.on('close', r));
   clearTimeout(timer);
-  expect(code, `${cmd} ${args.join(' ')} failed:\n${out.slice(-6000)}`).toBe(0);
+  expect(code, `${cmd} ${args.join(' ')} failed:\n${out.slice(-12000)}`).toBe(0);
   return out;
 }
 
@@ -421,7 +421,7 @@ test.describe('exported recordings pass in the real frameworks', () => {
   test.afterAll(() => { driver?.proc.kill(); });
 
   test('Selenium · Python', async () => {
-    test.skip(!pythonSelenium || !chromedriverBin(), 'needs python3 with selenium + pytest, and chromedriver');
+    test.skip(!E2E || !pythonSelenium || !chromedriverBin(), 'HEALWRIGHT_EXPORT_E2E=1, python3 with selenium + pytest, and chromedriver');
     const dir = await writeProject('selenium-python');
     const out = await run('python3', ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', '.'], dir, { SELENIUM_REMOTE_URL: driver!.url });
     expect(out).toMatch(/4 passed/);

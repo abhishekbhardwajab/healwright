@@ -12,7 +12,26 @@ import { cypressKey } from './keys.js';
 const s = jsString;
 const get = (l: WdLocator) => (l.using === 'css selector' && !l.index ? `cy.get(${s(l.value)})` : `el(${s(l.using === 'xpath' ? 'xpath' : 'css')}, ${s(l.value)}${l.index ? `, ${l.index}` : ''})`);
 const q = (l: WdLocator) => `${s(l.using === 'xpath' ? 'xpath' : 'css')}, ${s(l.value)}${l.index ? `, ${l.index}` : ''}`;
-const val = (parts: ValuePart[]) => parts.map((p) => ('lit' in p ? s(p.lit) : `(Cypress.env(${s(p.env)}) ?? ${s(p.fallback ?? '')})`)).join(' + ') || "''";
+const val = (parts: ValuePart[]) => parts.map((p) => ('lit' in p ? s(p.lit) : `envValue(${s(p.env)}, ${s(p.fallback ?? '')})`)).join(' + ') || "''";
+/**
+ * Cypress 16 removed Cypress.env(): values come from cy.env(), which is a
+ * command, so they are loaded in beforeEach (it finishes before the test body
+ * queues its steps). Older Cypress versions fall back to Cypress.env().
+ */
+function envLoader(ctx: FileContext): string[] {
+  const keys = [...new Set([...ctx.secrets, ...ctx.variables.map((v) => v.env)])];
+  if (!keys.length) return [];
+  const all = [...new Set(keys.flatMap((k) => [k, k.toLowerCase()]))];
+  return [
+    '  let env = {};',
+    `  const envValue = (name, fallback) => env[name] ?? env[name.toLowerCase()] ?? fallback;`,
+    '  beforeEach(() => {',
+    `    const read = typeof cy.env === 'function' ? cy.env(${JSON.stringify(all)}) : cy.wrap(Cypress.env(), { log: false });`,
+    '    read.then((values) => { env = values ?? {}; });',
+    '  });',
+    '',
+  ];
+}
 const int = (n: number) => Math.trunc(n) || 0;
 const typedKey = (k: KeySpec) => {
   const main = cypressKey(k.key);
@@ -28,7 +47,7 @@ export const cypress: Dialect = {
     return [
       `// ${oneLine(ctx.testName)}: exported by healwright for Cypress.`,
       `// Run: put this file in cypress/e2e and run "npx cypress run --spec cypress/e2e/${ctx.fileBase}.cy.js".`,
-      ...(ctx.secrets.length ? [`// Secrets are read with Cypress.env (set CYPRESS_<NAME> in the environment): ${oneLine(ctx.secrets.join(', '))}`] : []),
+      ...(ctx.secrets.length ? [`// Secrets are read with cy.env (set CYPRESS_<NAME> in the environment): ${oneLine(ctx.secrets.join(', '))}`] : []),
       ...(ctx.variables.length ? [`// Test data can be overridden with: ${ctx.variables.map((v) => `CYPRESS_${v.env}`).join(', ')}`] : []),
       '',
       '/** First element matching a CSS selector or an XPath (0-based index), from the current document. */',
@@ -58,6 +77,7 @@ export const cypress: Dialect = {
       '}',
       '',
       `describe(${s(ctx.testName)}, () => {`,
+      ...envLoader(ctx),
       "  it('runs the recorded steps', () => {",
     ];
   },
