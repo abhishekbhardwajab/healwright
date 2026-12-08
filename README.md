@@ -213,7 +213,9 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 
 ### healwright grid: run Selenium, WebdriverIO and Appium tests
 
-The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<user>:<API token>@<studio>/wd/hub`, and Selenium in Java, Python, JavaScript or C#, WebdriverIO or any Appium client runs there unchanged. Pick the browser and version with the usual capabilities (`browserName: "chrome"`, `browserVersion: "stable"`, `"beta"` or `"158"`). Android and iOS sessions go to your Appium server. Every session gets a command log, screenshots and a video, and you can set the session's name, build and pass/fail status from the test. Session limits and a queue are applied per server and per person, and sessions stay in their workspace. See **[docs/GRID.md](docs/GRID.md)**.
+The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<user>:<API token>@<studio>/wd/hub`, and Selenium in Java, Python, JavaScript or C#, WebdriverIO or any Appium client runs there unchanged. Pick the browser and version with the usual capabilities (`browserName: "chrome"`, `browserVersion: "stable"`, `"beta"` or `"158"`). Android and iOS sessions go to your Appium server. Every session gets a command log, screenshots and a video, and you can set the session's name, build and pass/fail status from the test. Session limits and a queue are applied per server and per person, and sessions stay in their workspace. The **Grid** page shows the connect snippets for each language and every session's video, command log and screenshots. See **[docs/GRID.md](docs/GRID.md)**.
+
+![Grid page: a failed Selenium session with its video and command log](docs/screenshots/grid.png)
 
 ## Documentation
 
@@ -463,7 +465,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 322 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 323 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
