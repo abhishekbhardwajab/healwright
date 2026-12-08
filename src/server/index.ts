@@ -295,7 +295,7 @@ export async function startServer(cfg: ServerConfig) {
     if (!req.path.startsWith('/fixtures')) {
       res.setHeader('X-Frame-Options', 'DENY');
       res.setHeader('Content-Security-Policy',
-        "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'");
+        "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'");
     }
     if (!hostOk(req)) return res.status(403).json({ error: 'forbidden host' });
     if (stateChanging(req.method) && !originOk(req)) return res.status(403).json({ error: 'cross-origin request blocked' });
