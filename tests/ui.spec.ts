@@ -79,9 +79,19 @@ test('record, inspect code and replay entirely through the studio UI', async ({ 
   await expect(code).toContainText("fill(process.env.TEST_PASSWORD ?? '')");
   await expect(code).toContainText("await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();");
   await expect(code).not.toContainText('s3cret!');
+  await studio.screenshot({ path: path.join(ROOT, 'docs/screenshots/studio-code.png') });
+
+  // the same test in other frameworks
+  await studio.getByTestId('code-format').selectOption('selenium-python');
+  await expect(code).toContainText('from selenium import webdriver');
+  await expect(code).toContainText('os.environ.get("TEST_PASSWORD", "")');
+  await expect(studio.getByRole('button', { name: /Download test_ui_recorded_login\.py/ })).toBeVisible();
+  await studio.getByTestId('code-format').selectOption('cypress');
+  await expect(code).toContainText("cy.visit(");
+  await studio.getByTestId('code-format').selectOption('playwright-ts');
+  await expect(code).toContainText("await page.getByRole('button', { name: 'Login' }).click();");
 
   // replay
-  await studio.screenshot({ path: path.join(ROOT, 'docs/screenshots/studio-code.png') });
   await studio.getByTestId('run').click();
   await expect(studio.getByTestId('results')).toBeVisible();
   await expect(studio.getByTestId('results').locator('span', { hasText: /^passed$/ }).first()).toBeVisible({ timeout: 30_000 });

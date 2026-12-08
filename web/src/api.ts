@@ -31,6 +31,8 @@ export interface Workspace { id: string; name: string; createdAt: number; create
 export interface SsoProvider { id: string; label: string; kind: string }
 export interface Me { mode: 'none' | 'local' | 'sso' | 'proxy'; user: PublicUser | null; needsSetup: boolean; passwords?: boolean; sso?: SsoProvider[]; workspaces: Workspace[] }
 export interface Member { workspaceId: string; userId: string; role: Role; addedAt: number; user: PublicUser }
+export interface CodegenResult { code: string; language: string; editorLanguage?: string; fileName?: string; warnings?: string[] }
+export interface ExportFormat { id: string; label: string; framework: string; language: string; editorLanguage: string; version: string }
 export interface Comment { id: string; workspaceId: string; testId: string; stepId?: string; authorId: string; body: string; createdAt: number; editedAt?: number; resolved?: boolean; resolvedBy?: string; author: PublicUser }
 export interface ActivityEvent { id: string; workspaceId: string | null; actorId: string; action: string; targetType?: string; targetId?: string; testId?: string; at: number; details?: Record<string, string | number | boolean | null>; actor: { id: string; name: string } }
 export interface ApiToken { id: string; name?: string; createdAt: number; lastUsedAt?: number }
@@ -87,7 +89,8 @@ export const api = {
   lintFix: (id: string, ids?: string[]) => call<{ applied: string[]; secrets?: string[]; variables?: string[]; test: TestCase }>('POST', `/api/tests/${id}/lint/fix`, { ids }),
   deleteTest: (id: string) => call('DELETE', `/api/tests/${id}`),
   cloneTest: (id: string) => call<TestCase>('POST', `/api/tests/${id}/clone`),
-  codegen: (test: Partial<TestCase>) => call<{ code: string }>('POST', '/api/codegen', { test }),
+  codegen: (test: Partial<TestCase>, format?: string) => call<CodegenResult>('POST', '/api/codegen', { test, format }),
+  exportFormats: () => call<ExportFormat[]>('GET', '/api/export-formats'),
   approveSnapshot: (executionId: string, stepIndex: number) => call<{ ok: true }>('POST', `/api/executions/${executionId}/steps/${stepIndex}/approve-snapshot`),
   run: (id: string, options: ExecutionOptions, liveSessionId?: string) => call<{ executionId: string }>('POST', `/api/tests/${id}/run`, { options, liveSessionId }),
   stopRun: (id: string) => call('POST', `/api/executions/${id}/stop`),

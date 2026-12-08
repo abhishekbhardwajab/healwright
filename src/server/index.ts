@@ -14,6 +14,7 @@ import { generateDesktopTest } from '../desktop/codegen.js';
 import { adviseViolation } from '../a11y/advice.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
 import { generateAppiumTest } from '../codegen/appium.js';
+import { EXPORT_TARGETS, exportTest } from '../codegen/export/index.js';
 import { NativeRecorderSession } from '../mobile/NativeRecorderSession.js';
 import { createEngine, type Engine } from '../replay/engines.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
@@ -713,9 +714,22 @@ export async function startServer(cfg: ServerConfig) {
       return res.json(full);
     }
     const native = isNativeMobile(t);
+    // Web tests can be exported to other frameworks and languages (?format=selenium-java, cypress…).
+    const format = typeof req.query.format === 'string' && req.query.format !== 'code' ? req.query.format : undefined;
+    if (format && !native && t.platform !== 'windows') {
+      let out: ReturnType<typeof exportTest>;
+      try { out = exportTest(full, format); } catch (e) { return res.status(400).json({ error: (e as Error).message }); }
+      res.setHeader('Content-Disposition', `attachment; filename="${out.fileName.replace(/["\\\r\n]/g, '')}"`);
+      return res.type('text/plain').send(out.code);
+    }
     res.setHeader('Content-Disposition', `attachment; filename="${slug}${native ? '.appium' : '.spec'}.ts"`);
     res.type('text/plain').send(native ? generateAppiumTest(full) : t.platform === 'windows' ? generateDesktopTest(full) : generatePlaywrightTest(full));
   });
+  /** Frameworks and languages a web test can be exported to. */
+  app.get('/api/export-formats', wrap((req) => {
+    who(req);
+    return EXPORT_TARGETS.map((t) => ({ id: t.id, label: t.label, framework: t.framework, language: t.language, editorLanguage: t.editorLanguage, version: t.defaultVersion }));
+  }));
   app.post('/api/codegen', wrap((req) => {
     const p = who(req);
     const body = req.body.test as TestCase;
@@ -727,7 +741,12 @@ export async function startServer(cfg: ServerConfig) {
     }
     if (isNativeMobile(full ?? {})) return { code: generateAppiumTest(full), language: 'appium' };
     if (full?.platform === 'windows') return { code: generateDesktopTest(full, req.body.options), language: 'webdriverio' };
-    return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright' };
+    const format = typeof req.body.format === 'string' ? req.body.format : 'playwright-ts';
+    if (format !== 'playwright-ts') {
+      const out = exportTest(full, format, req.body.options);
+      return { code: out.code, language: out.target.id, editorLanguage: out.target.editorLanguage, fileName: out.fileName, warnings: out.warnings };
+    }
+    return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright', editorLanguage: 'typescript', warnings: [] };
   }));
   // Mobile: device profiles for web emulation, and the app driver servers native tests may use.
   app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() } })));

@@ -14,6 +14,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
 | 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
+| 🔀 | [Export to other frameworks](#export-to-other-frameworks) | The same test as Selenium (Java, Python, JS, C#), WebdriverIO, Cypress or Playwright (TS, Python, Java, C#) code, with the framework version pinned | [FRAMEWORKS.md](docs/FRAMEWORKS.md) |
 | 📸 | [Visual snapshots](#visual-snapshots) | Screenshot checks against approved baselines, side-by-side diff review, AI tells real changes from noise | [VISUAL.md](docs/VISUAL.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
 | 🩺 | [Failure triage](#failure-triage) | Every failure labelled product bug, environment, test data, behaviour change, broken locator, slowness or flaky, with the evidence and grouped by root cause | [TRIAGE.md](docs/TRIAGE.md) |
@@ -80,6 +81,10 @@ Mix API calls into a recorded test with **+ API request**: method, URL, headers 
 
 ### Cross-browser replay
 Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
+
+### Export to other frameworks
+
+Your team runs Selenium, WebdriverIO or Cypress? The **Code** tab's **Export as** picker shows the same test as **Selenium** (Java, Python, JavaScript, C#), **WebdriverIO**, **Cypress** or **Playwright** for TypeScript, Python, Java and .NET. `healwright export --format selenium-java --framework-version 4.21.0` writes a whole folder plus the `pom.xml` (or `requirements.txt`, `package.json`, `.csproj`) pinned to that version. Exports wait for elements like Playwright does, read secrets from the environment, follow tabs, frames and dialogs, and say at the top of the file what could not be exported. CI runs the exported recordings in every one of those frameworks. See **[docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)**.
 
 ### AI self-healing and prompt editing
 
