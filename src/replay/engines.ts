@@ -5,6 +5,8 @@ import { DesktopReplayEngine, type DesktopDeps } from '../desktop/DesktopReplayE
 import { NativeReplayEngine } from '../mobile/NativeReplayEngine.js';
 import { isNativeMobile } from '../mobile/appium.js';
 import type { WebDriverClient } from '../mobile/webdriver.js';
+import { WebDriverReplayEngine } from './WebDriverReplayEngine.js';
+import { allowedWebDriverUrls } from './webdriverTarget.js';
 
 /**
  * The replay seam: every engine reports the same Execution shape (steps,
@@ -22,12 +24,20 @@ export interface EngineDeps extends ReplayDeps {
   desktop?: Omit<DesktopDeps, 'artifactsDir' | 'vault' | 'ai'>;
   /** Native app tests: WebDriver client factory (tests inject a fake server). */
   appDriver?: (serverUrl: string) => WebDriverClient;
+  /**
+   * WebDriver servers web tests may replay on with `engine: 'webdriver'`
+   * (with credentials). Default: WEBDRIVER_URL / WEBDRIVER_ALLOWED_URLS.
+   */
+  webdriverUrls?: string[];
+  /** Web tests on WebDriver: client factory (tests inject one). */
+  webDriver?: (serverUrl: string) => WebDriverClient;
   env?: NodeJS.ProcessEnv;
 }
 
 /**
  * Picks the engine for a test's platform: web tests (with or without mobile
- * device emulation) replay in Playwright; android / ios tests drive the app
+ * device emulation) replay in Playwright, or over W3C WebDriver on a grid
+ * with `engine: 'webdriver'`; android / ios tests drive the app
  * through Appium; windows tests drive the app through WinAppDriver.
  */
 export function createEngine(test: TestCase, options: ExecutionOptions, deps: EngineDeps): Engine {
@@ -36,7 +46,15 @@ export function createEngine(test: TestCase, options: ExecutionOptions, deps: En
     return new NativeReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, driver: deps.appDriver, env: deps.env });
   }
   switch (test.platform ?? 'web') {
-    case 'web': return new ReplayEngine(test, options, deps);
+    case 'web':
+      if (options.engine === 'webdriver') {
+        if (deps.livePages) throw new Error('A recording session replays in its own browser; run the test to use a WebDriver server');
+        return new WebDriverReplayEngine(test, options, {
+          artifactsDir: deps.artifactsDir, vault: deps.vault, fileRoots: deps.fileRoots, env: deps.env, driver: deps.webDriver,
+          webdriverUrls: deps.webdriverUrls ?? allowedWebDriverUrls(deps.env),
+        });
+      }
+      return new ReplayEngine(test, options, deps);
     case 'windows':
       if (deps.livePages) throw new Error('A Windows desktop test cannot replay inside a browser recording session');
       return new DesktopReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, ai: deps.ai, ...deps.desktop });

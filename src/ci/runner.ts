@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, BROWSER_NAMES } from '../model/actions.js';
+import { describeAction, type Action, type BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, type WebDriverTarget, BROWSER_NAMES } from '../model/actions.js';
 import { createEngine } from '../replay/engines.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -65,6 +65,11 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv;
   /** Windows driver URL for desktop tests (default: the test's own, then WINDOWS_DRIVER_URL / APPIUM_URL). */
   windowsDriverUrl?: string;
+  /**
+   * Replay web tests over W3C WebDriver on this server (a grid, a driver, a
+   * device cloud) instead of in Playwright. `url` may carry credentials.
+   */
+  webdriver?: WebDriverTarget & { url: string };
   /** Mobile web: run every web test on this device profile ("Pixel 7", "iPhone 15 landscape", "desktop"). */
   device?: string;
   /**
@@ -148,6 +153,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
       dataRow: item.dataRow,
       ...(o.network?.length ? { network: o.network } : {}),
+      ...(o.webdriver ? { engine: 'webdriver' as const, webdriver: { ...o.webdriver, url: undefined } } : {}),
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
@@ -156,6 +162,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
       snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
       desktop: { driverUrl: o.windowsDriverUrl },
+      ...(o.webdriver ? { webdriverUrls: [o.webdriver.url] } : {}),
       env: o.env,
       sessions,
     });
