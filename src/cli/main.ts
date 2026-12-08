@@ -1,7 +1,8 @@
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { cpSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { EXPORT_FORMATS, EXPORT_TARGETS, checkVersion, exportTarget, exportTest, testPathInProject, type ExportTarget } from '../codegen/export/index.js';
 import { fileURLToPath } from 'node:url';
 import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
@@ -23,7 +24,7 @@ import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 import { resolveFlows } from '../flows/resolve.js';
-import type { BrowserChannel, BrowserName, NetworkRule } from '../model/actions.js';
+import type { BrowserChannel, BrowserName, NetworkRule, TestCase } from '../model/actions.js';
 import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
 import { BROWSER_CHANNELS, browserInfo, browserInstalled, channelInfo, channelInstallHint, channelInstalled, channelLabel, isBrowserChannel, parseBrowsers, playwrightVersion } from '../recorder/browser.js';
 
@@ -35,7 +36,11 @@ const HELP = `healwright: run recorded tests headlessly (CI) and export them
 
 Usage:
   healwright run [test files or folders...] [options]
-  healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
+  healwright export --out <folder> (--data-dir <dir> | --server <url>) [--format <id>] [--framework-version <v>]
+                           Test files for "healwright run" (default), or code for another framework:
+                           --format selenium-java|selenium-python|selenium-js|selenium-csharp|webdriverio|cypress|
+                           playwright-ts|playwright-python|playwright-java|playwright-csharp (see --list-formats).
+                           Writes the project file too (pom.xml, requirements.txt…) pinned to --framework-version.
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
   healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
@@ -442,12 +447,24 @@ function browsersCmd(io: Io): number {
 }
 
 async function exportCmd(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' }, format: { type: 'string' }, 'framework-version': { type: 'string' }, 'list-formats': { type: 'boolean' } } });
+  if (values['list-formats']) {
+    for (const t of EXPORT_TARGETS) io.out(`${t.id.padEnd(18)} ${t.label} (default version ${t.defaultVersion})`);
+    io.out(`${'json'.padEnd(18)} healwright test files, for "healwright run" (the default)`);
+    return EXIT.OK;
+  }
   if (!values.out) throw new ConfigError('export needs --out <folder>');
+  const format = values.format ?? 'json';
+  const target = format === 'json' ? undefined : exportTarget(format);
+  if (format !== 'json' && !target) throw new ConfigError(`Unknown --format "${format}". Use json or one of: ${EXPORT_FORMATS.join(', ')} (healwright export --list-formats)`);
+  if (values['framework-version'] && !target) throw new ConfigError('--framework-version needs a code --format');
+  let version = target?.defaultVersion;
+  if (values['framework-version']) { try { version = checkVersion(values['framework-version']); } catch (e) { throw new ConfigError((e as Error).message); } }
   const tenant = values.tenant ?? io.env.HEALWRIGHT_TENANT ?? 'default';
   const src = source(values, positionals, io, tenant);
   const tests = filterTests(await src.load(), { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
   if (!tests.length) { io.err(`healwright: no tests found in ${src.describe()}`); return EXIT.CONFIG_ERROR; }
+  if (target) return exportCode(tests.map((t) => t.test), target, version!, path.resolve(io.cwd, values.out), io);
   const files = exportTests(tests, path.resolve(io.cwd, values.out));
   for (const f of files) io.out(path.relative(io.cwd, f) || f);
   const own = src.baselines?.(tenant);
@@ -458,6 +475,40 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   const uploads = tests.filter((t) => t.test.actions.some((a) => a.type === 'setInputFiles'));
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
+  return EXIT.OK;
+}
+
+/** Tests as code for another framework, plus the project files that pin its version. */
+function exportCode(tests: TestCase[], target: ExportTarget, version: string, outDir: string, io: Io): number {
+  mkdirSync(outDir, { recursive: true });
+  const written: string[] = [];
+  const used = new Set<string>();
+  let warned = 0;
+  let testCount = 0;
+  for (const t of tests) {
+    if (t.platform && t.platform !== 'web') { io.err(`healwright: skipped "${t.name}": ${t.platform} app tests export only as Appium/WebdriverIO code (studio Code tab)`); continue; }
+    const out = exportTest(t, target.id);
+    let rel = testPathInProject(target, out.fileName);
+    for (let n = 2; used.has(rel); n++) rel = testPathInProject(target, out.fileName.replace(/(\.[^.]+(\.[^.]+)?)$/, `${n}$1`));
+    used.add(rel);
+    const file = path.join(outDir, rel);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, out.code);
+    written.push(file);
+    testCount++;
+    if (out.warnings.length) { warned++; for (const w of out.warnings) io.err(`healwright: ${t.name}: ${w}`); }
+  }
+  const kept: string[] = [];
+  for (const [name, content] of Object.entries(target.projectFiles(version))) {
+    const file = path.join(outDir, name);
+    // A project file the team already has (and may have edited) is never overwritten.
+    if (existsSync(file)) { kept.push(name); continue; }
+    writeFileSync(file, content);
+    written.push(file);
+  }
+  for (const f of written) io.out(path.relative(io.cwd, f) || f);
+  if (kept.length) io.out(`Kept the existing ${kept.join(', ')} (delete it to get one pinned to ${target.framework} ${version}).`);
+  io.out(`Exported ${testCount} test(s) as ${target.label}, ${target.framework} ${version}.${warned ? ` ${warned} test(s) have steps that could not be exported exactly (see the comments at the top of each file).` : ''}`);
   return EXIT.OK;
 }
 

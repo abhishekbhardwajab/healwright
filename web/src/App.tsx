@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
-import { api, connectWs, teamApi, type ActivityEvent, type BrowserInfo, type ChannelInfo, type Comment, type EditProposal, type Me } from './api';
+import { api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type ChannelInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
 import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
@@ -96,7 +96,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState<CodegenResult>({ code: '', language: 'playwright' });
+  // Export format for the Code tab (web tests): kept per browser.
+  const [codeFormat, setCodeFormat] = useState(() => localStorage.getItem('hw.codeFormat') ?? 'playwright-ts');
+  const [formats, setFormats] = useState<ExportFormat[]>([]);
+  useEffect(() => { api.exportFormats().then(setFormats).catch(() => {}); }, []);
   const [executions, setExecutions] = useState<Record<string, Execution>>({});
   const [currentExec, setCurrentExec] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -173,9 +177,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   // live code generation from the action model
   useEffect(() => {
-    const h = setTimeout(() => api.codegen(draft).then((r) => setCode(r.code)).catch(() => {}), 150);
+    const h = setTimeout(() => api.codegen(draft, codeFormat).then(setCode).catch(() => {}), 150);
     return () => clearTimeout(h);
-  }, [draft]);
+  }, [draft, codeFormat]);
 
   const guard = (fn: () => Promise<unknown>) => () => { setError(null); fn().catch((e) => setError(e.message)); };
 
@@ -521,7 +525,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   else if (r.variables?.length) setError(`Removed tokens from URLs. Provide ${r.variables.map((v) => '${' + v + '}').join(', ')} as test variables per environment.`);
                 } finally { setDoctorBusy(false); }
               })()} />}
-            {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
+            {panel === 'code' && <CodePanel result={code} fallbackName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`}
+              formats={!draft.platform || draft.platform === 'web' ? formats : []} format={codeFormat}
+              onFormat={(f) => { setCodeFormat(f); localStorage.setItem('hw.codeFormat', f); }} />}
             {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} aiEnabled={aiStatus.enabled} onExplainA11y={canEdit ? explainA11y : undefined}
               onRerunSameData={canEdit && exec?.data ? () => run({ seed: exec.data!.seed, dataRow: exec.data!.row }) : undefined}
               onBugReport={exec?.status === 'failed' ? () => { setBugRun(exec.id); go('bugs'); } : undefined}
@@ -573,7 +579,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 const TAB_HINT: Record<string, string> = {
   steps: 'The recorded steps: edit, reorder, replay one step or add checks',
   results: 'The last run: each step with its screenshot, and fixes to review',
-  code: 'The same test as Playwright code, to copy or download',
+  code: 'The same test as code (Playwright, Selenium, WebdriverIO, Cypress…), to copy or download',
   ai: 'Change the test by describing what you want',
   doctor: 'Test health: flaky habits and risky steps, with one-click fixes',
   comments: 'Comments on this test and its steps',
