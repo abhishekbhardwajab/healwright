@@ -31,6 +31,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
 | 🪟 | [Windows desktop apps](#windows-desktop-apps) | Record and replay Win32/WPF/UWP apps through WinAppDriver or Appium, with the same self-healing; healwright also runs on Windows | [WINDOWS.md](docs/WINDOWS.md) |
 | 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
+| 🕸 | [healwright grid](#healwright-grid-run-selenium-webdriverio-and-appium-tests) | Point Selenium (Java, Python, JS, C#), WebdriverIO or Appium tests at `/wd/hub`: pick browser and version, get logs, screenshots and video per session, with sign-in and session limits | [GRID.md](docs/GRID.md) |
 
 ### Finding your way around
 
@@ -210,6 +211,10 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 |---|---|
 | ![Recording on an emulated iPhone](docs/screenshots/mobile-web-recording.png) | ![Recording an Android app](docs/screenshots/mobile-native-recording.png) |
 
+### healwright grid: run Selenium, WebdriverIO and Appium tests
+
+The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<user>:<API token>@<studio>/wd/hub`, and Selenium in Java, Python, JavaScript or C#, WebdriverIO or any Appium client runs there unchanged. Pick the browser and version with the usual capabilities (`browserName: "chrome"`, `browserVersion: "stable"`, `"beta"` or `"158"`). Android and iOS sessions go to your Appium server. Every session gets a command log, screenshots and a video, and you can set the session's name, build and pass/fail status from the test. Session limits and a queue are applied per server and per person, and sessions stay in their workspace. See **[docs/GRID.md](docs/GRID.md)**.
+
 ## Documentation
 
 | Document | What it covers |
@@ -236,6 +241,7 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
+| [docs/GRID.md](docs/GRID.md) | The WebDriver grid: clients in any language, browser/version capabilities, sign-in, limits, logs, video, relays |
 | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
 | [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | Load test: how to run it, measured throughput and latency, bottlenecks |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security reviews: findings, fixes, residual risks, hardening checklist |
@@ -408,6 +414,9 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `WINDOWS_DRIVER_URL` | `http://127.0.0.1:4723` | WinAppDriver / Appium URL for Windows desktop tests |
 | `APPIUM_URL` | `http://127.0.0.1:4723` | Appium server for native app tests (docs/MOBILE.md) |
 | `APPIUM_ALLOWED_URLS` | unset | Other Appium servers or device-cloud hubs tests may use, comma-separated; cloud credentials go here, never in tests |
+| `GRID` | on | `off` turns the WebDriver grid (`/wd/hub`) off |
+| `GRID_MAX_SESSIONS`, `GRID_MAX_SESSIONS_PER_USER`, `GRID_QUEUE_TIMEOUT`, `GRID_IDLE_TIMEOUT`, `GRID_MAX_DURATION` | 4, =max, 60 s, 300 s, 1800 s | Grid session limits and timeouts (docs/GRID.md) |
+| `GRID_BROWSERS`, `GRID_RELAYS`, `GRID_SCREENSHOTS`, `GRID_VIDEO`, `GRID_HEADLESS` | detected | Grid browsers and versions, relays to Appium or other grids, screenshots, video, headless (docs/GRID.md) |
 | `PLANNER` | on | `off` turns the QA test planner off |
 | `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
 | `CONFLUENCE_ALLOWED_HOSTS` | `INTEGRATION_ALLOWED_HOSTS` | Private hosts the planner may read Confluence pages from (a self-hosted Confluence). See docs/PLANNER.md. |
@@ -454,7 +463,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 309 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 322 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
