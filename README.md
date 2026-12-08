@@ -80,7 +80,7 @@ Mix API calls into a recorded test with **+ API request**: method, URL, headers 
 ![An API step in the results](docs/screenshots/api-step.png)
 
 ### Cross-browser replay
-Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
+Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. Need the real thing? **Chromium build** (or `--channel chrome|msedge|chrome-beta|msedge-dev…`) replays in the Google Chrome or Microsoft Edge installed on the machine, and every run records the browser and its version; `healwright browsers` lists what is installed. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
 
 ### Export to other frameworks
 

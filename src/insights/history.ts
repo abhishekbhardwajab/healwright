@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BROWSER_NAMES, describeAction, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
+import { BROWSER_CHANNELS, BROWSER_NAMES, describeAction, type BrowserChannel, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
 import type { RunReport, TestRunResult } from '../ci/types.js';
 import type { HealRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord, RunA11yRecord } from './types.js';
@@ -101,6 +101,8 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     actorId: e.startedBy,
     ...(e.environment?.name ? { environment: clip(e.environment.name, 40) } : {}),
     ...(e.browser ? { browser: e.browser } : {}),
+    ...(e.channel ? { channel: e.channel } : {}),
+    ...(e.browserVersion ? { browserVersion: clip(e.browserVersion, 40) } : {}),
     error: failed ? firstLine(failed.error) ?? 'Step failed' : undefined,
     failedStep: failed?.index,
     ...(e.status === 'failed' && e.triage ? { triage: triageRecord(e.triage) } : {}),
@@ -117,6 +119,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
 }
 
 const isBrowserName = (v: unknown): v is BrowserName => (BROWSER_NAMES as readonly unknown[]).includes(v);
+const isBrowserChannel = (v: unknown): v is BrowserChannel => (BROWSER_CHANNELS as readonly unknown[]).includes(v);
 
 export class UploadError extends Error {}
 
@@ -182,6 +185,8 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       source: 'ci',
       outcome: t.outcome,
       ...(browser ? { browser } : {}),
+      ...(isBrowserChannel(t.channel) && (browser ?? 'chromium') === 'chromium' ? { channel: t.channel } : {}),
+      ...(typeof (attempts[attempts.length - 1] as Partial<Execution> | undefined)?.browserVersion === 'string' ? { browserVersion: clip((attempts[attempts.length - 1] as Partial<Execution>).browserVersion, 40) } : {}),
       startedAt: firstStart,
       finishedAt: firstStart + duration,
       durationMs: duration,

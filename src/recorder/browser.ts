@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { chromium, firefox, webkit, type Browser, type BrowserType } from 'playwright';
-import { BROWSER_NAMES, type BrowserName } from '../model/actions.js';
+import { BROWSER_CHANNELS, BROWSER_NAMES, type BrowserChannel, type BrowserName } from '../model/actions.js';
 
-export { BROWSER_NAMES, type BrowserName };
+export { BROWSER_CHANNELS, BROWSER_NAMES, type BrowserChannel, type BrowserName };
 
 const TYPES: Record<BrowserName, BrowserType> = { chromium, firefox, webkit };
 const LABELS: Record<BrowserName, string> = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit (Safari)' };
@@ -35,6 +37,74 @@ export function parseBrowsers(v: string | string[] | undefined): BrowserName[] {
 
 export interface BrowserInfo { name: BrowserName; label: string; installed: boolean }
 
+const CHANNEL_LABELS: Record<BrowserChannel, string> = {
+  chrome: 'Google Chrome', 'chrome-beta': 'Google Chrome Beta', 'chrome-dev': 'Google Chrome Dev', 'chrome-canary': 'Google Chrome Canary',
+  msedge: 'Microsoft Edge', 'msedge-beta': 'Microsoft Edge Beta', 'msedge-dev': 'Microsoft Edge Dev', 'msedge-canary': 'Microsoft Edge Canary',
+};
+
+export function isBrowserChannel(v: unknown): v is BrowserChannel {
+  return typeof v === 'string' && (BROWSER_CHANNELS as readonly string[]).includes(v);
+}
+
+export function channelLabel(c: BrowserChannel): string {
+  return CHANNEL_LABELS[c];
+}
+
+/**
+ * Where each channel is installed, per OS (the locations Chrome and Edge
+ * installers use, which are also where Playwright looks for them).
+ */
+export function channelPaths(c: BrowserChannel, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (platform === 'linux') {
+    return [({
+      chrome: '/opt/google/chrome/chrome', 'chrome-beta': '/opt/google/chrome-beta/chrome', 'chrome-dev': '/opt/google/chrome-unstable/chrome', 'chrome-canary': '/opt/google/chrome-canary/chrome',
+      msedge: '/opt/microsoft/msedge/msedge', 'msedge-beta': '/opt/microsoft/msedge-beta/msedge', 'msedge-dev': '/opt/microsoft/msedge-dev/msedge', 'msedge-canary': '/opt/microsoft/msedge-canary/msedge',
+    } as Record<BrowserChannel, string>)[c]];
+  }
+  if (platform === 'darwin') {
+    const app = ({
+      chrome: 'Google Chrome', 'chrome-beta': 'Google Chrome Beta', 'chrome-dev': 'Google Chrome Dev', 'chrome-canary': 'Google Chrome Canary',
+      msedge: 'Microsoft Edge', 'msedge-beta': 'Microsoft Edge Beta', 'msedge-dev': 'Microsoft Edge Dev', 'msedge-canary': 'Microsoft Edge Canary',
+    } as Record<BrowserChannel, string>)[c];
+    return [`/Applications/${app}.app/Contents/MacOS/${app}`];
+  }
+  if (platform === 'win32') {
+    const rel = ({
+      chrome: 'Google\\Chrome\\Application\\chrome.exe', 'chrome-beta': 'Google\\Chrome Beta\\Application\\chrome.exe', 'chrome-dev': 'Google\\Chrome Dev\\Application\\chrome.exe', 'chrome-canary': 'Google\\Chrome SxS\\Application\\chrome.exe',
+      msedge: 'Microsoft\\Edge\\Application\\msedge.exe', 'msedge-beta': 'Microsoft\\Edge Beta\\Application\\msedge.exe', 'msedge-dev': 'Microsoft\\Edge Dev\\Application\\msedge.exe', 'msedge-canary': 'Microsoft\\Edge SxS\\Application\\msedge.exe',
+    } as Record<BrowserChannel, string>)[c];
+    return [env.LOCALAPPDATA, env.PROGRAMFILES, env['PROGRAMFILES(X86)']].filter((d): d is string => !!d).map((d) => path.win32.join(d, rel));
+  }
+  return [];
+}
+
+export interface ChannelInfo { channel: BrowserChannel; label: string; installed: boolean }
+
+/** Which branded browsers are installed on this machine. */
+export function channelInfo(exists: (p: string) => boolean = existsSync, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): ChannelInfo[] {
+  return BROWSER_CHANNELS.map((channel) => ({ channel, label: CHANNEL_LABELS[channel], installed: channelPaths(channel, platform, env).some((p) => exists(p)) }));
+}
+
+export function channelInstalled(c: BrowserChannel): boolean {
+  return channelInfo().find((x) => x.channel === c)!.installed;
+}
+
+/** Install hint for a missing channel. */
+export function channelInstallHint(c: BrowserChannel): string {
+  return `${CHANNEL_LABELS[c]} is not installed on this machine. Install it, or run "npx playwright install ${c}" (stable and beta channels).`;
+}
+
+let pwVersion: string | undefined;
+/** Version of the Playwright library replays run on (e.g. "1.63.0"). */
+export function playwrightVersion(): string {
+  if (pwVersion) return pwVersion;
+  try {
+    const require = createRequire(import.meta.url);
+    pwVersion = (require('playwright/package.json') as { version: string }).version;
+  } catch { pwVersion = 'unknown'; }
+  return pwVersion;
+}
+
 /** Which engines have their Playwright build installed on this machine. */
 export function browserInfo(): BrowserInfo[] {
   return BROWSER_NAMES.map((name) => {
@@ -60,13 +130,14 @@ const browsers = new Map<string, Promise<Browser>>();
  *             ("live browser" mode). Used when a session or run asks for it, or
  *             for everything when HEADED is set.
  */
-export function getBrowser(opts: { headed?: boolean; browser?: BrowserName } = {}): Promise<Browser> {
+export function getBrowser(opts: { headed?: boolean; browser?: BrowserName; channel?: BrowserChannel } = {}): Promise<Browser> {
   const name = opts.browser ?? 'chromium';
+  const channel = name === 'chromium' ? opts.channel : undefined;
   const headed = !!(opts.headed || process.env.HEADED);
-  const key = `${name}:${headed ? 'headed' : 'headless'}`;
+  const key = `${name}${channel ? `@${channel}` : ''}:${headed ? 'headed' : 'headless'}`;
   let p = browsers.get(key);
   if (!p) {
-    p = launch(name, headed).then((b) => {
+    p = launch(name, headed, channel).then((b) => {
       b.on('disconnected', () => { if (browsers.get(key) === p) browsers.delete(key); });
       return b;
     });
@@ -81,15 +152,17 @@ export function liveBrowserAvailable(): boolean {
   return process.platform !== 'linux' || !!process.env.DISPLAY || !!process.env.WAYLAND_DISPLAY;
 }
 
-async function launch(name: BrowserName, headed: boolean): Promise<Browser> {
+async function launch(name: BrowserName, headed: boolean, channel?: BrowserChannel): Promise<Browser> {
   if (headed && !liveBrowserAvailable()) {
     throw new Error('Live browser needs a display. Run the studio on your desktop, or start it with "xvfb-run npm start" on a server.');
   }
+  if (channel && !channelInstalled(channel)) throw new Error(channelInstallHint(channel));
   if (name !== 'chromium' && !browserInstalled(name)) {
     throw new Error(`${LABELS[name]} is not installed on this machine. Install it with "npx playwright install --with-deps ${name}".`);
   }
   return TYPES[name].launch({
     headless: !headed,
+    ...(channel ? { channel } : {}),
     ...(name === 'chromium' ? { args: ['--disable-dev-shm-usage'] } : {}),
   });
 }

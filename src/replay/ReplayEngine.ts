@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { request as playwrightRequest, type APIRequestContext, type BrowserContext, type Locator, type Page } from 'playwright';
 import { expect } from '@playwright/test';
-import { browserLabel, getBrowser } from '../recorder/browser.js';
+import { browserLabel, getBrowser, channelLabel } from '../recorder/browser.js';
 import {
   newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions,
   type SelectorCandidate, type StepResult, type TestCase,
@@ -73,7 +73,7 @@ export interface ReplayDeps {
   snapshots?: SnapshotDeps;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'environment' | 'confirmProtected' | 'network'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'channel' | 'environment' | 'confirmProtected' | 'network'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -133,6 +133,7 @@ export class ReplayEngine extends EventEmitter {
         ...(this.row ? { row: rowIndex, rowLabel: rowLabel(this.row, rowIndex) } : {}),
       },
       browser: deps.livePages ? 'chromium' : options.browser ?? 'chromium',
+      ...(!deps.livePages && (options.browser ?? 'chromium') === 'chromium' && options.channel ? { channel: options.channel } : {}),
     };
   }
 
@@ -186,9 +187,11 @@ export class ReplayEngine extends EventEmitter {
       } else {
         const headed = this.o.headless === false;
         const name = this.execution.browser!;
-        const browser = await getBrowser({ headed, browser: name });
+        const channel = this.execution.channel;
+        const browser = await getBrowser({ headed, browser: name, channel });
         this.execution.browserVersion = browser.version();
-        if (name !== 'chromium') this.log('info', `Replaying in ${browserLabel(name)} ${browser.version()}`);
+        if (channel) this.log('info', `Replaying in ${channelLabel(channel)} ${browser.version()}`);
+        else if (name !== 'chromium') this.log('info', `Replaying in ${browserLabel(name)} ${browser.version()}`);
         if (headed) this.log('info', 'Replaying in a live browser window');
         this.reuse = this.findReusableSession(actions, indices);
         const device = effectiveDevice(this.test, this.options.device);

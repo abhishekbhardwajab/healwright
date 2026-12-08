@@ -1,5 +1,5 @@
 import type { Triage, TriageCluster } from '../triage/types.js';
-import type { BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
+import type { BrowserChannel, BrowserName, Execution, HealProposal, TestCase } from '../model/actions.js';
 import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
 import type { A11ySuiteSummary } from '../a11y/report.js';
 import type { A11yStandard } from '../a11y/standards.js';
@@ -35,6 +35,8 @@ export interface TestRunResult {
   source: string;
   /** Engine this result is for. A test run in several browsers has one result per browser. Absent in older reports = chromium. */
   browser?: BrowserName;
+  /** Branded browser a Chromium result ran in (--channel), e.g. "msedge". */
+  channel?: BrowserChannel;
   outcome: TestOutcome;
   durationMs: number;
   /** Human description of each step ("Click button \"Login\""), for reports. */
@@ -82,6 +84,8 @@ export interface RunReport {
     seed?: string;
     /** Engines every test ran in (absent in older reports = ["chromium"]). */
     browsers?: BrowserName[];
+    /** --channel: Chromium runs used this installed Chrome / Edge. */
+    channel?: BrowserChannel;
   };
   totals: { total: number; passed: number; failed: number; flaky: number; skipped: number; healedSteps: number };
   /** Suite-wide accessibility roll-up (rules across all tests), when --a11y was on. */
