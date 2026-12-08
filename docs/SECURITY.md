@@ -24,10 +24,11 @@ Checked and held up: OIDC (PKCE, state cookie, nonce, issuer/audience/expiry, no
 - `X-Forwarded-Proto` is trusted for the cookie `Secure` flag; run behind a proxy that sets it.
 - No TLS in the studio itself; terminate TLS at a proxy.
 - WebDriver runs (`engine: "webdriver"`) only go to servers listed in `WEBDRIVER_URL` / `WEBDRIVER_ALLOWED_URLS`, and the studio refuses browser-binary capabilities (`goog:chromeOptions`, `moz:firefoxOptions`…). The browser on that server is outside `BROWSER_NETWORK`: a grid's browsers reach whatever the grid's network reaches. Upload steps send paths on the studio's machine, which only a local driver can read.
+- **WebDriver grid** (`/wd/hub`, docs/GRID.md): grid browsers are driven by the client, so page sub-requests are not filtered and only navigations (`POST /url`) are checked against `BROWSER_NETWORK`; metadata host names never resolve, but metadata IP literals reached from a page script or link are not blocked. Clients cannot set flags that leave the session's sandbox (profile dir, debugging port, proxy, resolver rules, extensions). Run grid browsers in a network that only reaches what you test, or set `GRID=off`.
 
 ### Hardening checklist for a shared studio
 
-`AUTH_MODE=sso` (or `local`) · `BROWSER_NETWORK=public` · `PUBLIC_URL` and `ALLOWED_HOSTS` set · TLS proxy in front · `DATA_KEY` kept outside the data folder · `SETUP_TOKEN` only during setup.
+`AUTH_MODE=sso` (or `local`) · `BROWSER_NETWORK=public` · `PUBLIC_URL` and `ALLOWED_HOSTS` set · TLS proxy in front · `DATA_KEY` kept outside the data folder · `SETUP_TOKEN` only during setup · `GRID_MAX_SESSIONS_PER_USER` set, or `GRID=off` if nobody needs the WebDriver grid.
 
 ## Review 1 (2026-11-19)
 

@@ -1,7 +1,8 @@
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { normalizeRows } from '../data/csv.js';
 import express from 'express';
-import { createServer } from 'node:http';
+import { createServer, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +35,11 @@ import { proposeEdit, applyHealProposal, type EditProposal } from '../ai/edit.js
 import { snapshotFrame } from '../ai/heal.js';
 import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import { Access, HttpError, notFound } from '../team/access.js';
+import { GridHub, gridOptionsFromEnv } from '../grid/hub.js';
+import { relaysFromEnv } from '../grid/nodes.js';
+import { mountGridApi, mountGridWebDriver } from '../grid/routes.js';
+import { FileGridStore, type GridSessionStore } from '../grid/store.js';
+import type { GridOptions } from '../grid/types.js';
 import { AUTH_MODES, LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, SsoAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
 import { SsoService, type SsoServiceOptions } from '../team/sso/service.js';
 import { ssoFromEnv } from '../team/sso/config.js';
@@ -144,6 +150,11 @@ export interface ServerConfig {
   integrations?: IntegrationsConfig | false;
   /** QA test planner. false turns it off. */
   planner?: PlannerConfig | false;
+  /**
+   * The WebDriver grid at /wd/hub (Selenium, WebdriverIO, Appium clients in
+   * any language). Default from GRID_* env (see docs/GRID.md); false turns it off.
+   */
+  grid?: (GridOptions & { store?: GridSessionStore }) | false;
 }
 
 export interface PlannerConfig {
@@ -168,6 +179,40 @@ export interface IntegrationsConfig {
   retryDelaysMs?: number[];
   /** Outbound request timeout. Default 10 s. */
   timeoutMs?: number;
+}
+
+/**
+ * Serves a request that arrived as an upgrade offer (h2c) as a normal
+ * HTTP/1.1 request. Node hands such requests to the 'upgrade' event with the
+ * body still unread on the socket, so the body is read here (Content-Length
+ * only), handed to the routes as the body parsers would, and the
+ * connection closes after the answer.
+ */
+function answerOverHttp1(server: import('node:http').Server, req: IncomingMessage, socket: Duplex, head: Buffer) {
+  const length = Number(req.headers['content-length'] ?? 0);
+  if (req.headers['transfer-encoding'] || !Number.isFinite(length) || length < 0 || length > 64 * 1024 * 1024) { socket.destroy(); return; }
+  delete req.headers.upgrade;
+  delete req.headers['http2-settings'];
+  req.headers.connection = 'close';
+  const chunks: Buffer[] = head.length ? [head] : [];
+  let got = head.length;
+  const done = () => {
+    socket.removeListener('data', onData);
+    const res = new ServerResponse(req);
+    res.shouldKeepAlive = false;
+    res.assignSocket(socket as import('node:net').Socket);
+    res.on('finish', () => { res.detachSocket(socket as import('node:net').Socket); socket.end(); });
+    const body = Buffer.concat(chunks).subarray(0, length);
+    // The request stream is spent: hand the body over the way the body parsers leave it (they skip requests marked _body).
+    const r = req as IncomingMessage & { _body?: boolean; body?: unknown };
+    r._body = true;
+    if (/^\/(wd\/hub|session|status)(\/|$|\?)/.test(req.url ?? '')) r.body = body;
+    else { try { r.body = body.length && /json/i.test(String(req.headers['content-type'])) ? JSON.parse(body.toString('utf8')) : {}; } catch { r.body = {}; } }
+    server.emit('request', req, res);
+  };
+  const onData = (d: Buffer) => { chunks.push(d); got += d.length; if (got >= length) done(); };
+  if (got >= length) done();
+  else socket.on('data', onData);
 }
 
 export async function startServer(cfg: ServerConfig) {
@@ -270,6 +315,17 @@ export async function startServer(cfg: ServerConfig) {
     });
   }
 
+  // --- WebDriver grid (before the JSON parser: command bodies pass through as they are) ---
+  let notifyGrid: (workspaceId: string, msg: object) => void = () => {};
+  const gridStore = cfg.grid === false ? undefined : cfg.grid?.store ?? new FileGridStore(path.join(cfg.dataDir, 'grid'));
+  const gridHub = cfg.grid === false || !gridStore ? undefined : new GridHub({
+    store: gridStore, tenant: tenantId, network,
+    options: { ...gridOptionsFromEnv(), relays: relaysFromEnv(), ...(cfg.grid ?? {}) },
+    onChange: (s) => notifyGrid(s.workspaceId, { t: 'gridSession', session: s }),
+  });
+  const gridDeps = gridHub && gridStore ? { hub: gridHub, store: gridStore, tenant: tenantId, auth, access, limiter, limitKey } : undefined;
+  if (gridDeps) mountGridWebDriver(app, gridDeps);
+
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
   const uploadJson = express.json({ limit: '15mb' });
@@ -282,7 +338,19 @@ export async function startServer(cfg: ServerConfig) {
   });
   const server = createServer(app);
   // maxPayload: the studio only sends small input events; refuse giant frames outright.
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 256 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const upgrade = String(req.headers.upgrade ?? '').toLowerCase();
+    if (upgrade === 'websocket' && (req.url ?? '').split('?')[0] === '/ws') {
+      wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+      return;
+    }
+    // Clients such as Java's HTTP client offer an HTTP/2 upgrade ("Upgrade: h2c") on
+    // ordinary requests, e.g. Selenium's POST /session to the grid. Ignore the offer
+    // and answer over HTTP/1.1 as usual.
+    if (upgrade === 'h2c' && req.headers['sec-websocket-key'] === undefined) { answerOverHttp1(server, req, socket, head); return; }
+    socket.destroy();
+  });
   const clients = new Map<WebSocket, Principal>();
 
   /** Sends to every socket whose user can see the workspace (role checked per send, so removals take effect at once). */
@@ -291,6 +359,7 @@ export async function startServer(cfg: ServerConfig) {
     const s = JSON.stringify(msg);
     for (const [c, p] of clients) if (c.readyState === c.OPEN && access.can(p, workspaceId, 'viewer')) c.send(s);
   };
+  notifyGrid = (ws, msg) => broadcastTo(ws, msg);
   access.onActivity = (e) => {
     if (!e.workspaceId) return;
     const actor = store.getUser(e.actorId);
@@ -372,6 +441,7 @@ export async function startServer(cfg: ServerConfig) {
   app.get('/api/network/presets', wrap((req) => { who(req); return NETWORK_PRESETS; }));
 
   mountRecordingRoutes(app, { store, access, wrap, who, broadcastTo });
+  if (gridDeps) mountGridApi(app, { ...gridDeps, wrap, who });
   mountTeamRoutes(app, { store, access, auth, wrap, who, broadcastTo, setupToken: cfg.setupToken, ssoProviders: ssoOn ? sso!.list() : [] });
   if (ssoOn) mountSsoRoutes(app, { sso: sso!, auth, access, extensionOrigins });
   const envMinutes = Number(process.env.HEAL_MINUTES_SAVED);
@@ -855,7 +925,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), ai: { enabled: !!ai, model: ai?.name ?? null } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false } })));
   app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
     if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
@@ -943,7 +1013,9 @@ export async function startServer(cfg: ServerConfig) {
     access,
     authMode: auth.mode,
     alerts,
+    grid: gridHub,
     async close() {
+      await gridHub?.close();
       for (const s of sessions.values()) await s.stop();
       // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);
@@ -1011,7 +1083,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     confluence: process.env.CONFLUENCE_IMPORT !== 'off',
   };
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner }).then((s) => {
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, grid: process.env.GRID === 'off' ? false : undefined }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
@@ -1022,6 +1094,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       if (authMode === 'sso' && !sso.policy?.admins?.length && !s.store.listUsers().some((u) => u.admin && u.id !== 'local')) console.warn('No administrator yet: set AUTH_ADMINS=<your email> so the first sign-in can become admin.');
     }
     console.log(`Demo site: http://${shown}:${s.port}/fixtures/index.html`);
+    if (s.grid) console.log(`WebDriver grid: http://${shown}:${s.port}/wd/hub (${s.grid.browsers().map((b) => `${b.browserName} ${b.version ?? ''}`.trim()).join(', ') || 'no local browsers: install chromedriver'}${s.grid.relays.length ? `; relays: ${s.grid.relays.map((r) => r.name).join(', ')}` : ''})`);
   });
   const shutdown = async () => { await closeBrowser(); process.exit(0); };
   process.on('SIGINT', shutdown);
