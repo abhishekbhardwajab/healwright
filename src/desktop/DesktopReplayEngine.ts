@@ -14,6 +14,9 @@ import { WebDriverClient, WebDriverError } from './webdriver.js';
 import { parseUiaXml, rankDesktopSelectors, roleOf, snapshotUia, toW3c } from './uia.js';
 import { webdriverKeys } from './keys.js';
 import { appLabel, checkAppAllowed, desktopCapabilities, driverUrl } from './app.js';
+import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
+import { handleAppFailure } from '../exceptions/app.js';
+import type { ExceptionPolicy } from '../exceptions/types.js';
 
 export interface DesktopDeps {
   artifactsDir: string;
@@ -30,6 +33,8 @@ export interface DesktopDeps {
   trustTestDriverUrl?: boolean;
   /** Test seam. */
   fetch?: typeof fetch;
+  /** The workspace's exception rules (see src/exceptions). */
+  exceptions?: ExceptionPolicy;
 }
 
 const DEFAULTS = { stepTimeoutMs: 10_000, stepRetries: 1, continueOnFailure: false, screenshots: 'every-step' as const, stepDelayMs: 0 };
@@ -51,6 +56,7 @@ export class DesktopReplayEngine extends EventEmitter {
   private stopped = false;
   private wd: WebDriverClient;
   private healCount = 0;
+  private guard: ExceptionHandler;
 
   constructor(private test: TestCase, private options: ExecutionOptions, private deps: DesktopDeps) {
     super();
@@ -58,6 +64,7 @@ export class DesktopReplayEngine extends EventEmitter {
       id: newId('exec'), testId: test.id, status: 'queued', startedAt: Date.now(), options,
       steps: test.actions.map((a, i) => ({ actionId: a.id, index: i, status: 'pending' })), logs: [], healProposals: [],
     };
+    this.guard = new ExceptionHandler({ test, run: options.exceptions, workspace: deps.exceptions, builtinsOff: options.builtinHandlers === false, platform: 'desktop', defaultRetries: Math.max(0, options.stepRetries ?? DEFAULTS.stepRetries) });
     const url = (deps.trustTestDriverUrl !== false && test.app?.serverUrl) || deps.driverUrl || driverUrl();
     this.wd = new WebDriverClient(url, { fetch: deps.fetch });
   }
@@ -98,6 +105,7 @@ export class DesktopReplayEngine extends EventEmitter {
         if (!ok && !a.optional) failed = true;
       }
       ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';
+      if (this.guard.handledCount) ex.exceptionsHandled = this.guard.handledCount;
     } catch (e) {
       ex.status = this.stopped ? 'stopped' : 'failed';
       this.log('error', `Execution error: ${(e as Error).message}`);
@@ -141,12 +149,12 @@ export class DesktopReplayEngine extends EventEmitter {
   }
 
   private async runStep(a: Action, step: StepResult, dir: string): Promise<boolean> {
-    const attempts = 1 + Math.max(0, this.o.stepRetries);
     step.status = 'running';
     step.startedAt = Date.now();
     step.logs = [];
     this.emit('update', this.execution);
-    for (let attempt = 1; attempt <= attempts; attempt++) {
+    const counters: Counters = new Map();
+    for (let attempt = 1; ; attempt++) {
       step.attempts = attempt;
       try {
         await this.perform(a, step);
@@ -158,8 +166,13 @@ export class DesktopReplayEngine extends EventEmitter {
         step.error = this.deps.vault ? this.deps.vault.mask(msg) : msg;
         step.logs.push(`attempt ${attempt} failed: ${step.error.split('\n')[0]}`);
         if (this.stopped) break;
-        if (attempt < attempts) this.log('warn', `Step ${step.index + 1} attempt ${attempt} failed, retrying`);
-        else step.status = 'failed';
+        const next = await handleAppFailure({
+          guard: this.guard, a, step, attempt, counters, label: String(step.index + 1), log: (l, m) => this.log(l, m),
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)), pressKey: (k) => this.wd.keys(webdriverKeys(k)),
+        });
+        if (next === 'retry') continue;
+        if (next === 'continue') step.continued = true;
+        break;
       }
     }
     if (step.status === 'running') step.status = 'failed';
@@ -171,8 +184,8 @@ export class DesktopReplayEngine extends EventEmitter {
         .then((buf) => { if (buf.length) { writeFileSync(path.join(dir, file), buf); step.screenshot = `${this.execution.id}/${file}`; } })
         .catch(() => {});
     }
-    this.log(step.status === 'passed' ? 'info' : 'error', `Step ${step.index + 1} ${step.status} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
-    return step.status === 'passed';
+    this.log(step.status === 'passed' ? 'info' : step.continued ? 'warn' : 'error', `Step ${step.index + 1} ${step.status}${step.continued ? ' (continuing: exception rule)' : ''} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
+    return step.status === 'passed' || !!step.continued;
   }
 
   // ------------------------------------------------------------------ locating

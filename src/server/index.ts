@@ -51,6 +51,8 @@ import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
 import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
+import { exceptionPolicyForRun, exceptionRulesOr400, mountExceptionRoutes, workspaceFlows } from './exceptions.js';
+import { resolveRecoveryFlows } from '../flows/resolve.js';
 import { applyEnvironment } from '../envs/apply.js';
 import { mountFlowRoutes } from './flows.js';
 import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
@@ -452,6 +454,7 @@ export async function startServer(cfg: ServerConfig) {
     onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
   });
   mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
+  mountExceptionRoutes(app, { store, access, wrap, who, broadcastTo });
   mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
   mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
@@ -594,6 +597,7 @@ export async function startServer(cfg: ServerConfig) {
       ...(Array.isArray(body.dataRows) && body.dataRows.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
       ...(body.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!body.reuseSession } : {}),
       ...(body.network !== undefined && body.network !== null && rulesOr400(body.network).length ? { network: rulesOr400(body.network) } : {}),
+      ...(body.exceptions !== undefined && body.exceptions !== null && exceptionRulesOr400(body.exceptions, 'Test exception rules').length ? { exceptions: exceptionRulesOr400(body.exceptions, 'Test exception rules') } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
     access.log(p, { workspaceId: wsId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -615,6 +619,7 @@ export async function startServer(cfg: ServerConfig) {
     if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
     if (body.dataRows !== undefined) body.dataRows = body.dataRows === null || !body.dataRows.length ? undefined : normalizeRows(body.dataRows);
     if (body.network !== undefined) body.network = rulesOr400(body.network);
+    if (body.exceptions !== undefined) { const r = body.exceptions === null ? [] : exceptionRulesOr400(body.exceptions, 'Test exception rules'); body.exceptions = r.length ? r : undefined; }
     const where = sanitizeTargetFields(body as Record<string, unknown>);
     const saved = store.saveTest(definedOnly({ ...t, ...body, ...where, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id }) as TestCase);
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
@@ -781,6 +786,8 @@ export async function startServer(cfg: ServerConfig) {
     if (options.seed !== undefined && (typeof options.seed !== 'string' || !/^[\w./#-]{0,128}$/.test(options.seed))) throw new Error('seed must be letters, digits, _ . / # or -');
     if (options.dataRow !== undefined && (!Number.isInteger(options.dataRow) || options.dataRow < 0)) throw new Error('dataRow must be a row number from 0');
     if (options.network !== undefined) options.network = rulesOr400(options.network);
+    if (options.exceptions !== undefined) options.exceptions = resolveRecoveryFlows(exceptionRulesOr400(options.exceptions, 'Run exception rules'), workspaceFlows(store, t.projectId));
+    if (options.builtinHandlers !== undefined) options.builtinHandlers = options.builtinHandlers !== false;
     if (options.browser !== undefined) {
       if (!isBrowserName(options.browser)) throw new Error('browser must be chromium, firefox or webkit');
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
@@ -799,6 +806,7 @@ export async function startServer(cfg: ServerConfig) {
     const engine = createEngine(runTest, { ...options, variables }, {
       artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai, fileRoots: [uploadsDir],
       sessions: flowSessions, snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
+      exceptions: exceptionPolicyForRun(store, t.projectId),
       // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
       desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
     });

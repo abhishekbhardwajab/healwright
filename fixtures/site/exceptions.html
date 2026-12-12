@@ -1,0 +1,48 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Exceptions demo</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    #promo { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
+    #promo .box { background: #fff; padding: 24px; }
+  </style>
+</head>
+<body>
+  <h1>Shop</h1>
+  <button id="buy">Buy now</button>
+  <p id="bought"></p>
+  <button id="signin">Sign in</button>
+  <a id="private" href="#" style="display:none">My orders</a>
+  <p id="orders"></p>
+  <button id="count">Count</button>
+  <p id="counter">0</p>
+  <button id="alerter">Save draft</button>
+  <p id="saved"></p>
+  <script>
+    const q = new URLSearchParams(location.search);
+    // ?promo=1: a newsletter popup covers the page shortly after load.
+    if (q.get('promo')) {
+      setTimeout(() => {
+        const d = document.createElement('div');
+        d.id = 'promo';
+        d.innerHTML = '<div class="box" role="dialog" aria-label="Newsletter"><p>Get 10% off!</p><button>No thanks</button></div>';
+        d.querySelector('button').onclick = () => d.remove();
+        document.body.appendChild(d);
+      }, 50);
+    }
+    document.getElementById('buy').onclick = () => { document.getElementById('bought').textContent = 'Thanks for your order'; };
+    // "Signed in" lives in sessionStorage; the orders link only shows when signed in.
+    const showPrivate = () => { document.getElementById('private').style.display = sessionStorage.getItem('auth') ? 'inline' : 'none'; };
+    document.getElementById('signin').onclick = () => { sessionStorage.setItem('auth', '1'); showPrivate(); };
+    document.getElementById('private').onclick = (e) => { e.preventDefault(); document.getElementById('orders').textContent = '3 orders'; };
+    showPrivate();
+    // Each click adds one; the count survives reloads.
+    const n = () => Number(sessionStorage.getItem('count') || 0);
+    document.getElementById('counter').textContent = String(n());
+    document.getElementById('count').onclick = () => { sessionStorage.setItem('count', String(n() + 1)); document.getElementById('counter').textContent = String(n()); };
+    document.getElementById('alerter').onclick = () => { alert('Your session expires in 1 minute'); document.getElementById('saved').textContent = 'Draft saved'; };
+  </script>
+</body>
+</html>

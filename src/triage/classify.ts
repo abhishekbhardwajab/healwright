@@ -63,7 +63,7 @@ export function triageExecution(input: TriageInput): Triage | undefined {
   }
 
   const steps = ex.steps;
-  const failed = steps.find((s) => s.status === 'failed');
+  const failed = steps.find((s) => s.status === 'failed' && !s.continued);
   const name = (s?: StepResult) => (s ? input.stepNames?.[s.index] ?? `step ${s.index + 1}` : 'the test');
   const at = failed ? ` at step ${failed.index + 1} (${name(failed)})` : '';
   const error = failed?.error ?? [...ex.logs].reverse().find((l) => l.level === 'error')?.message ?? '';

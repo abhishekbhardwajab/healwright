@@ -17,7 +17,8 @@ import { newSeed } from '../data/generators.js';
 import { rowLabel, type DataRow } from '../data/rows.js';
 import type { ResolvedEnvironment } from '../envs/types.js';
 import { applyEnvironment } from '../envs/apply.js';
-import { FlowError, resolveFlows, type FlowLookup } from '../flows/resolve.js';
+import { FlowError, resolveFlows, resolveRecoveryFlows, type FlowLookup } from '../flows/resolve.js';
+import type { ExceptionPolicy } from '../exceptions/types.js';
 import { SessionCache } from '../flows/sessions.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
@@ -74,6 +75,10 @@ export interface RunOptions {
   flows?: FlowLookup;
   /** Network rules for every test of the run (e.g. --block), after each test's own. */
   network?: NetworkRule[];
+  /** Exception rules and built-in choices for the whole run (healwright.exceptions.json, level "workspace"). */
+  exceptions?: ExceptionPolicy;
+  /** false = no built-in exception handlers (--no-builtin-handlers). */
+  builtinHandlers?: boolean;
 }
 
 export { recordedOrigin, withBaseUrl } from '../envs/baseUrl.js';
@@ -99,7 +104,7 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
 }
 
 function firstFailure(e: Execution): { error?: string; failedStep?: number } {
-  const s = e.steps.find((x) => x.status === 'failed');
+  const s = e.steps.find((x) => x.status === 'failed' && !x.continued);
   if (s) return { error: `Step ${s.index + 1}: ${(s.error ?? 'failed').split('\n')[0]}`, failedStep: s.index };
   const a = e.accessibility;
   if (a?.failed) {
@@ -148,6 +153,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
       dataRow: item.dataRow,
       ...(o.network?.length ? { network: o.network } : {}),
+      ...(o.builtinHandlers === false ? { builtinHandlers: false } : {}),
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
@@ -158,6 +164,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       desktop: { driverUrl: o.windowsDriverUrl },
       env: o.env,
       sessions,
+      exceptions: o.exceptions ? { ...o.exceptions, rules: resolveRecoveryFlows(o.exceptions.rules, o.flows ?? (() => undefined)) } : undefined,
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
@@ -165,7 +172,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     attempts.push(ex);
     if (ex.status === 'passed') break;
     // Failed only on the accessibility gate: a re-run finds the same markup, so do not retry.
-    if (ex.accessibility?.failed && ex.steps.every((s) => s.status !== 'failed')) break;
+    if (ex.accessibility?.failed && ex.steps.every((s) => s.status !== 'failed' || s.continued)) break;
   }
   const last = attempts[attempts.length - 1];
   const outcome = last.status === 'passed' ? (attempts.length > 1 ? 'flaky' : 'passed') : 'failed';

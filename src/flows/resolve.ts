@@ -1,4 +1,5 @@
 import { describeAction, type Action, type TestCase, type UseFlowAction } from '../model/actions.js';
+import type { ExceptionRule } from '../exceptions/types.js';
 
 /**
  * Shared steps ("flows"): a test marked kind 'flow' that other tests run in
@@ -44,28 +45,64 @@ export function fillParams(actions: Action[], params: Record<string, string> | u
  * steps embedded by an export, else it is an error.
  */
 export function resolveFlows(test: TestCase, lookup: FlowLookup): TestCase {
+  return resolveWithChain(test, lookup, [test.id]);
+}
+
+function resolveWithChain(test: TestCase, lookup: FlowLookup, root: string[]): TestCase {
   const out = structuredClone(test);
   const vars: Record<string, string> = {};
   const visit = (actions: Action[], chain: string[]): Action[] => actions.map((a) => {
-    if (a.type !== 'useFlow') return a;
-    if (chain.includes(a.flowId)) throw new FlowError(`Shared steps "${a.flowName}" use themselves (${[...chain, a.flowId].join(' → ')})`);
-    if (chain.length >= MAX_FLOW_DEPTH) throw new FlowError(`Shared steps are nested more than ${MAX_FLOW_DEPTH} deep at "${a.flowName}"`);
-    const flow = lookup(a.flowId);
-    if (!flow && !a.steps) throw new FlowError(`Shared steps "${a.flowName}" (${a.flowId}) no longer exist. Remove the step or pick other shared steps.`);
+    const withRules = a.onError?.length ? { ...a, onError: resolveRecoveryFlows(a.onError, lookup, chain) } : a;
+    if (withRules.type !== 'useFlow') return withRules;
+    const u = withRules;
+    if (chain.includes(u.flowId)) throw new FlowError(`Shared steps "${u.flowName}" use themselves (${[...chain, u.flowId].join(' → ')})`);
+    if (chain.length >= MAX_FLOW_DEPTH) throw new FlowError(`Shared steps are nested more than ${MAX_FLOW_DEPTH} deep at "${u.flowName}"`);
+    const flow = lookup(u.flowId);
+    if (!flow && !u.steps) throw new FlowError(`Shared steps "${u.flowName}" (${u.flowId}) no longer exist. Remove the step or pick other shared steps.`);
     if (flow && flow.kind !== 'flow') throw new FlowError(`"${flow.name}" is not marked as shared steps`);
-    const source = flow ? flow.actions : a.steps!;
+    const source = flow ? flow.actions : u.steps!;
     if (flow) for (const [k, v] of Object.entries(flow.variables ?? {})) if (!(k in vars)) vars[k] = v;
-    return {
-      ...a,
-      flowName: flow?.name ?? a.flowName,
-      reuseSession: flow ? !!flow.reuseSession : a.reuseSession,
-      sessionTtlMinutes: flow ? flow.sessionTtlMinutes : a.sessionTtlMinutes,
-      steps: visit(fillParams(source, a.params), [...chain, a.flowId]),
+    const flowRules = flow ? flow.exceptions : u.flowExceptions;
+    const next: UseFlowAction = {
+      ...u,
+      flowName: flow?.name ?? u.flowName,
+      reuseSession: flow ? !!flow.reuseSession : u.reuseSession,
+      sessionTtlMinutes: flow ? flow.sessionTtlMinutes : u.sessionTtlMinutes,
+      steps: visit(fillParams(source, u.params), [...chain, u.flowId]),
     };
+    if (flowRules?.length) next.flowExceptions = resolveRecoveryFlows(fillParams(flowRules as never, u.params) as unknown as ExceptionRule[], lookup, [...chain, u.flowId]);
+    else delete next.flowExceptions;
+    return next;
   });
-  out.actions = visit(out.actions, [test.id]);
+  out.actions = visit(out.actions, root);
+  if (out.exceptions?.length) out.exceptions = resolveRecoveryFlows(out.exceptions, lookup, root);
   out.variables = { ...vars, ...out.variables };
   return out;
+}
+
+/**
+ * Exception rules whose recovery runs shared steps ("Log in" when the session
+ * expired) get the flow's current steps filled in, like a useFlow step. A flow
+ * that is missing, or that is already running further up (a loop), is left
+ * without steps: that recovery step then fails with a clear message.
+ */
+export function resolveRecoveryFlows(rules: ExceptionRule[], lookup: FlowLookup, chain: string[] = []): ExceptionRule[] {
+  return rules.map((r) => {
+    if (!r.recovery?.some((s) => s.do === 'runFlow')) return r;
+    return {
+      ...r,
+      recovery: r.recovery.map((s) => {
+        if (s.do !== 'runFlow') return s;
+        const { steps: _old, ...rest } = s;
+        const flow = lookup(s.flowId);
+        if (!flow || flow.kind !== 'flow' || chain.includes(s.flowId) || chain.length >= MAX_FLOW_DEPTH) return rest;
+        try {
+          const resolved = resolveWithChain({ ...flow, actions: fillParams(flow.actions, s.params) }, lookup, [...chain, s.flowId]);
+          return { ...rest, flowName: flow.name, steps: resolved.actions };
+        } catch { return rest; }
+      }),
+    };
+  });
 }
 
 /** Tests (and flows) whose steps use this flow directly. */
