@@ -1,5 +1,6 @@
 import type { ApiAssertion, ApiExtract } from '../model/actions.js';
 import { apiAssertLabel } from '../model/actions.js';
+import { safeRegExp, UnsafeRegexError } from '../net/safeRegex.js';
 
 /**
  * Pure helpers for API steps: JSON paths, checks and extraction. No network
@@ -82,7 +83,7 @@ export function evaluate(c: ApiAssertion, r: ApiResponseView, expected = c.expec
     case 'notContains': ok = actual === MISSING || !contains(actual, exp, expected ?? ''); break;
     case 'matches': {
       let re: RegExp;
-      try { re = new RegExp(expected ?? ''); } catch { return { ok: false, actual: `invalid regular expression ${expected}`, label }; }
+      try { re = safeRegExp(expected ?? ''); } catch (e) { return { ok: false, actual: e instanceof UnsafeRegexError ? e.message : `invalid regular expression ${expected}`, label }; }
       ok = actual !== MISSING && re.test(text(actual));
       break;
     }

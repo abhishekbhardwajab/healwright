@@ -5,6 +5,7 @@
  * W3C endpoint that fronts them, such as a device cloud. Only the commands the
  * native replay engine and recorder need are implemented.
  */
+import { stripUnsafeAppiumCaps } from './settings.js';
 
 export const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
 
@@ -79,7 +80,7 @@ export class WebDriverClient {
 
   async newSession(capabilities: Record<string, unknown>): Promise<string> {
     const value = await this.call<{ sessionId: string; capabilities: Record<string, unknown> }>(
-      'POST', '/session', { capabilities: { alwaysMatch: capabilities, firstMatch: [{}] } }, this.opts.sessionTimeoutMs ?? 300_000,
+      'POST', '/session', { capabilities: { alwaysMatch: stripUnsafeAppiumCaps(capabilities), firstMatch: [{}] } }, this.opts.sessionTimeoutMs ?? 300_000,
     );
     this.sessionId = value.sessionId;
     this.capabilities = value.capabilities ?? {};
