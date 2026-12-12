@@ -122,7 +122,9 @@ export function parseKey(raw: string): KeySpec {
 export const envName = (k: string) => 'TEST_' + k.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/\W+/g, '_').toUpperCase();
 
 /** One-line comment text (no line breaks, no comment terminators). */
-export const oneLine = (s: unknown) => String(s ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\*\//g, '* /');
+// "\u" is broken up too: Java turns \u000a into a line break before it reads comments, so a
+// step name like "x \u000a Runtime.getRuntime().exec(...)" would become code in an exported test.
+export const oneLine = (s: unknown) => String(s ?? '').replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\*\//g, '* /').replace(/\\+u/gi, '\\ u');
 
 /** PascalCase identifier from a test name ("Log in & pay" -> "LogInPay"). */
 export function pascal(name: string, fallback = 'RecordedFlow'): string {

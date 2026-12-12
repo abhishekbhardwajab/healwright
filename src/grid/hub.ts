@@ -128,6 +128,33 @@ export function safeCaps(caps: Record<string, unknown>): Record<string, unknown>
   return out;
 }
 
+/**
+ * Pages a grid browser on this server may open with "navigate to": web pages,
+ * about:blank and data: URLs. Never file: (it would read the server's own
+ * files), chrome:, view-source: and friends.
+ */
+export function isGridNavigable(raw: string): boolean {
+  const t = raw.trim();
+  if (/^about:blank$/i.test(t) || /^data:/i.test(t)) return true;
+  try { const u = new URL(t); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; }
+}
+
+/**
+ * Driver-specific commands that talk to the browser below WebDriver: Chrome
+ * DevTools commands (/goog/cdp/execute, /chromium/send_command...) can open
+ * file: pages, set a download folder anywhere on the server, or change the
+ * browser's network, past every check the hub makes. Local sessions refuse
+ * them unless GRID_ALLOW_CDP=true (a single-user grid you trust). Relays to
+ * other servers are not affected: those machines are theirs to protect.
+ */
+export function localCommandRefused(method: string, sub: string, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.GRID_ALLOW_CDP === 'true') return undefined;
+  if (/^\/(goog|ms|chromium)\/(cdp|send_command)|^\/chromium\/send_command|^\/(goog|ms)\/cast\//i.test(sub)) {
+    return `${method} ${sub} (Chrome DevTools commands) is turned off on this grid: it reaches past the grid's safety checks. An administrator can allow it with GRID_ALLOW_CDP=true.`;
+  }
+  return undefined;
+}
+
 type Route = { kind: 'local'; browser: GridBrowser } | { kind: 'relay'; relay: RelayNode };
 
 export class GridHub {
@@ -355,8 +382,19 @@ export class GridHub {
       const script = String((body as { script?: unknown } | undefined)?.script ?? '');
       if (script.startsWith('healwright_executor:')) return this.executor(live, script.slice('healwright_executor:'.length));
     }
+    if (s.node === 'local') {
+      const why = localCommandRefused(method, sub);
+      if (why) {
+        this.log(live, { method, path: sub, status: 400, durationMs: 0, error: `unsupported operation: ${why}` }, body);
+        return wdError(400, 'unsupported operation', why);
+      }
+    }
     if (method === 'POST' && sub === '/url' && s.node === 'local') {
-      try { await assertRequestAllowed(String((body as { url?: unknown } | undefined)?.url ?? ''), this.deps.network ?? { mode: 'default' }); }
+      try {
+        const url = String((body as { url?: unknown } | undefined)?.url ?? '');
+        if (!isGridNavigable(url)) throw new Error(`Navigation to a "${url.split(':', 1)[0]}:" URL is blocked; only http(s), about:blank and data: pages can be opened on this grid.`);
+        await assertRequestAllowed(url, this.deps.network ?? { mode: 'default' });
+      }
       catch (e) {
         const r = wdError(400, 'invalid argument', (e as Error).message);
         this.log(live, { method, path: sub, status: 400, durationMs: 0, error: `invalid argument: ${(e as Error).message}` }, body);

@@ -29,6 +29,7 @@ import { deviceContextOptions, deviceLabel, effectiveDevice } from '../mobile/de
 import { swipe } from '../mobile/touch.js';
 import type { SnapshotStore } from '../visual/store.js';
 import { changedRegions, comparePng } from '../visual/compare.js';
+import { safeRegExp } from '../net/safeRegex.js';
 
 /** Baselines for visual snapshot steps. */
 export interface SnapshotDeps {
@@ -716,7 +717,7 @@ export class ReplayEngine extends EventEmitter {
       case 'wait':
         if (a.wait === 'timeout') await page.waitForTimeout(a.ms ?? 1000);
         else if (a.wait === 'loadState') await page.waitForLoadState(a.loadState ?? 'load', { timeout });
-        else if (a.wait === 'url') await page.waitForURL(new RegExp(a.urlPattern ?? '.*'), { timeout });
+        else if (a.wait === 'url') await page.waitForURL(safeRegExp(a.urlPattern ?? '.*'), { timeout });
         else if (a.target) await (await L(a.target)).waitFor({ state: a.wait === 'elementHidden' ? 'hidden' : 'visible', timeout });
         break;
       case 'assert': await this.assert(a, page, step, timeout); break;

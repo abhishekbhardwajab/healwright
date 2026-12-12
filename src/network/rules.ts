@@ -1,5 +1,6 @@
 import type { BrowserContext, Request, Route } from 'playwright';
 import type { NetworkRule, NetworkRuleResult } from '../model/actions.js';
+import { safeRegExp, UnsafeRegexError } from '../net/safeRegex.js';
 
 export class NetworkRuleError extends Error {}
 
@@ -18,7 +19,7 @@ export function checkNetworkRules(v: unknown): NetworkRule[] {
     const url = typeof x.url === 'string' ? x.url.trim() : '';
     if (!url) throw new NetworkRuleError(`${where}: say which URLs it matches, e.g. **/api/orders`);
     if (url.length > NETWORK_LIMITS.url) throw new NetworkRuleError(`${where}: URL pattern is too long`);
-    if (isRegex(url)) { try { toRegex(url); } catch { throw new NetworkRuleError(`${where}: ${url} is not a valid regular expression`); } }
+    if (isRegex(url)) { try { toRegex(url); } catch (e) { throw new NetworkRuleError(e instanceof UnsafeRegexError ? `${where}: ${e.message}` : `${where}: ${url} is not a valid regular expression`); } }
     const action = x.action as NetworkRule['action'];
     if (!ACTIONS.includes(action)) throw new NetworkRuleError(`${where}: action must be one of ${ACTIONS.join(', ')}`);
     const method = typeof x.method === 'string' && x.method.trim() ? x.method.trim().toUpperCase() : undefined;
@@ -52,7 +53,7 @@ const guessType = (body: string) => (/^\s*[[{]/.test(body) ? 'application/json' 
 export const isRegex = (u: string) => /^\/.+\/[gimsuy]*$/.test(u);
 export function toRegex(u: string): RegExp {
   const m = /^\/(.+)\/([gimsuy]*)$/.exec(u)!;
-  return new RegExp(m[1], m[2].replace('g', ''));
+  return safeRegExp(m[1], m[2].replace('g', ''));
 }
 
 /**
