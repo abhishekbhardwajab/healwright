@@ -54,7 +54,9 @@ test('grid page: connect snippet, sessions, command log with screenshots, video,
   await expect(page.getByTestId('grid-offer')).toContainText(/Chromium/);
   await page.getByTestId('grid-lang-java').click();
   await expect(page.getByTestId('grid-snippet')).toContainText('new RemoteWebDriver(new URL("http://localhost:');
-  await expect(page.getByTestId('grid-health')).toContainText('1 of 4 running');
+  // The session cap depends on the machine (two per CPU core, at least 4).
+  const { value: st } = await (await fetch(`${base}/wd/hub/status`)).json() as { value: { maxSessions: number } };
+  await expect(page.getByTestId('grid-health')).toContainText(`1 of ${st.maxSessions} running`);
 
   const rows = page.getByTestId('grid-row');
   await expect(rows).toHaveCount(2);
