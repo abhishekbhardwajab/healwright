@@ -20,6 +20,7 @@ import { TestsPage } from './pages/tests';
 import { RunsPage } from './pages/runs';
 import { GetStartedPage, setupSteps, useSetupProgress } from './pages/start';
 import { CiPage } from './pages/ci';
+import { GridPage } from './pages/grid';
 import { PlannerPage } from './pages/planner';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'updatedAt'>> & { id?: string };
@@ -92,6 +93,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [activeTab, setActiveTab] = useState('page');
   const [doctorBusy, setDoctorBusy] = useState(false);
   const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity' | 'doctor'>('steps');
+  const [gridOn, setGridOn] = useState(true);
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
@@ -162,7 +164,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.status().then((s) => { setAiStatus(s.ai); setGridOn(s.grid?.enabled !== false); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
     api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
@@ -350,6 +352,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
           runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, flows: { hidden: !current }, network: { hidden: !current },
+          grid: { hidden: !current || !gridOn },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -379,6 +382,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have run in CI from a file)'); }} />}
         {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
+        {page === 'grid' && current && <GridPage me={me} workspace={current} canEdit={canEdit} onTokens={() => setDialog('tokens')} />}
         {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
         {page === 'flows' && current && (
           <FlowsPage workspace={current} tests={tests} draft={draft} refreshKey={tests.length} onChanged={() => void refreshTests().then(() => { if (draft.id && !sessionId) void api.test(draft.id).then(setDraft).catch(() => {}); })}
