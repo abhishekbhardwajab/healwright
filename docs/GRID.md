@@ -107,7 +107,7 @@ Browser versions are read from the binaries once. They show in `GET /wd/hub/stat
 
 Each session gets its own driver process and a fresh browser profile. The browser runs headless unless the client sends `"healwright:options": {"headless": false}` and the server has a display.
 
-Client browser options (`goog:chromeOptions`, `ms:edgeOptions`) are passed through: `args`, `prefs`, `mobileEmulation` and so on. The exception is anything that would reach outside the session on a shared server. That covers `--user-data-dir`, the remote-debugging flags, `--proxy-server`, `--host-resolver-rules`, launcher and logging flags, packed `extensions`, `debuggerAddress` and `--no-sandbox`. Like Playwright, the server runs browsers without Chromium's own sandbox by default, because many Linux hosts and containers block what it needs; set `GRID_CHROMIUM_SANDBOX=true` to keep it where the host allows.
+Client browser options (`goog:chromeOptions`, `ms:edgeOptions`) are passed through where they stay inside the session: `args`, `prefs`, `excludeSwitches`, `mobileEmulation`, `perfLoggingPrefs` and `windowTypes`. Anything that would reach outside the session on a shared server is dropped: flags (with or without dashes) that launch programs, name files or folders, set a proxy or the resolver, open debugging channels, load extensions or plugins or turn off web security; start-up URLs and paths; preferences that name download or save folders; `binary`, `extensions`, `debuggerAddress`, `localState`, `minidumpPath` and `detach`. Pages open only over http(s), `about:blank` and `data:` (never `file:`), and Chrome DevTools pass-through (`/goog/cdp/execute`) is off unless `GRID_ALLOW_CDP=true`. See docs/SECURITY.md, Review 3. Like Playwright, the server runs browsers without Chromium's own sandbox by default, because many Linux hosts and containers block what it needs; set `GRID_CHROMIUM_SANDBOX=true` to keep it where the host allows.
 
 ## The healwright:options capability
 
@@ -145,17 +145,37 @@ A `find element` that misses is logged but not counted as an error, because wait
 - **Screenshots**: `actions` takes one after commands that can change the page (open URL, click, type, back/forward, script, pointer actions, alerts, window switch) and after every failed command. Pointer actions and scripts are limited to one every 400 ms, and a session keeps at most 300. `errors` takes them only after failures.
 - **Video**: local Chrome, Chromium and Edge sessions are recorded as WebM (5 fps, 1280×720, follows window switches). This needs `ffmpeg` on the PATH, in `FFMPEG_PATH`, or the copy Playwright installs. Relay sessions are not recorded.
 
+## The Grid page
+
+Open **Grid** in the studio's sidebar (under Workspace).
+
+- **Connect**: the remote URL for this studio, with ready-to-copy snippets for Python, Java, JavaScript, C#, WebdriverIO and Appium.
+- **This grid offers**: the browsers, versions and relays this grid can run.
+- **Health**: running and waiting sessions against the limit.
+- **Sessions**: the workspace's sessions, newest first. You can filter by status (running now, passed, failed, could not start, timed out, stopped) and by build. The list refreshes every 2 s while anything is running.
+- **Session detail**:
+  - the video;
+  - the command log, with timings and failures highlighted, and an "Only failed" switch;
+  - the screenshot taken after a command (📷);
+  - the test's annotations and the requested capabilities.
+  - Editors can stop a running session or delete a finished one.
+
+Links to a session (`#/grid?session=<id>`) can be shared with anyone in the workspace.
+
+![The Grid page](screenshots/grid.png)
+
 ## Limits and the queue
 
 | Env var | Default | |
 |---|---|---|
-| `GRID_MAX_SESSIONS` | 4 | Sessions at once on this server (all users) |
+| `GRID_MAX_SESSIONS` | 2 per CPU core (at least 4) | Sessions at once on this server (all users); more wait in the queue |
 | `GRID_MAX_SESSIONS_PER_USER` | = max | Sessions at once per person |
 | `GRID_QUEUE_TIMEOUT` | 60 s | How long a new session waits for a free slot |
 | `GRID_IDLE_TIMEOUT` | 300 s | A session with no command for this long is ended (`timeout`) |
 | `GRID_MAX_DURATION` | 1800 s | Hard limit on a session's length |
 | `GRID_SCREENSHOTS` | `actions` | `actions`, `errors` or `off` |
 | `GRID_VIDEO` | on | `off` turns videos off |
+| `GRID_ALLOW_CDP` | false | `true` lets local grid sessions use Chrome DevTools commands (`/goog/cdp/execute`). Only for a single-user grid you trust: they reach past the grid's file and network checks |
 | `GRID_CHROMIUM_SANDBOX` | false | `true` keeps Chromium's sandbox on for grid browsers (needs user namespaces; not as root) |
 | `GRID_HEADLESS` | true | `false`: visible windows by default (needs a display) |
 | `GRID_RELAYS` | unset | Other WebDriver servers (below) |
@@ -192,7 +212,7 @@ Navigations in local grid browsers are checked against `BROWSER_NETWORK`, the sa
 |---|---|
 | `POST /wd/hub/session`, `…/session/<id>/…` | WebDriver (W3C) |
 | `GET /wd/hub/status` | Grid status (`value.ready`, browsers, relays, limits) |
-| `GET /api/grid/status` | The same, for the studio |
+| `GET /api/grid/status` | The same, for the studio's Grid page |
 | `GET /api/grid/sessions?status=&build=&workspace=&limit=` | Sessions you can see, newest first (`status=active` for running and queued) |
 | `GET /api/grid/sessions/<id>` | Session and its command log |
 | `GET /api/grid/sessions/<id>/video` | WebM video |

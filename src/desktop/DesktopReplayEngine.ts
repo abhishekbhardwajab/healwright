@@ -14,6 +14,7 @@ import { WebDriverClient, WebDriverError } from './webdriver.js';
 import { parseUiaXml, rankDesktopSelectors, roleOf, snapshotUia, toW3c } from './uia.js';
 import { webdriverKeys } from './keys.js';
 import { appLabel, checkAppAllowed, desktopCapabilities, driverUrl } from './app.js';
+import { safeRegExp } from '../net/safeRegex.js';
 
 export interface DesktopDeps {
   artifactsDir: string;
@@ -446,7 +447,7 @@ export class DesktopReplayEngine extends EventEmitter {
   private async assert(a: Extract<Action, { type: 'assert' }>, step: StepResult, timeout: number) {
     const as = a.assertion;
     const expected = as.expected === undefined ? '' : this.value(as.expected);
-    const match = (actual: string, full: boolean) => as.regex ? new RegExp(expected).test(actual) : full ? actual === expected : actual.includes(expected);
+    const match = (actual: string, full: boolean) => as.regex ? safeRegExp(expected).test(actual) : full ? actual === expected : actual.includes(expected);
     const neg = (ok: boolean) => (as.negate ? !ok : ok);
     const say = (what: string, actual: string) => `expected ${as.negate ? 'not ' : ''}${what} "${expected}", got "${actual}"`;
     if (as.kind === 'url') throw new Error('URL assertions do not apply to desktop apps; assert the window title instead');

@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { normalizeRows } from '../data/csv.js';
 import express from 'express';
@@ -19,12 +20,14 @@ import { NativeRecorderSession } from '../mobile/NativeRecorderSession.js';
 import { createEngine, type Engine } from '../replay/engines.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import { appiumServersForDisplay, isNativeMobile } from '../mobile/appium.js';
+import { allowedWebDriverUrls, checkStudioWebDriverTarget, resolveWebDriverUrl, webDriverServersForDisplay } from '../replay/webdriverTarget.js';
 import { sanitizeTargetFields } from '../mobile/settings.js';
 import { JsonFileStore } from '../store/Store.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
 import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
 import type { IncomingMessage } from 'node:http';
+import { normalizeAction, normalizeActions, normalizeName, normalizeVariables } from '../model/validate.js';
 import { newId, type Action, type ExecutionOptions, type TestCase } from '../model/actions.js';
 import { BROWSER_CHANNELS, browserInfo, browserInstalled, browserLabel, channelInfo, channelInstallHint, channelInstalled, channelLabel, closeBrowser, isBrowserChannel, isBrowserName, liveBrowserAvailable, playwrightVersion } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
@@ -120,6 +123,9 @@ export interface ServerConfig {
   extensionOrigins?: string[];
   maxSessions?: number;
   maxExecutions?: number;
+  /** Runs that may wait for a free slot (default 200) and per workspace (default 50); past that, 429. */
+  maxQueuedExecutions?: number;
+  maxQueuedPerWorkspace?: number;
   executionTimeoutMs?: number;
   /**
    * Encrypt db.json at rest (AES-256-GCM). Default true. The key comes from
@@ -214,6 +220,13 @@ function answerOverHttp1(server: import('node:http').Server, req: IncomingMessag
   else socket.on('data', onData);
 }
 
+/** Studio runs at once by default: MAX_EXECUTIONS, else two per CPU core (at least 4). Measured in docs/PARALLEL.md. */
+export function defaultMaxExecutions(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.MAX_EXECUTIONS);
+  if (Number.isInteger(n) && n > 0) return n;
+  return Math.max(4, 2 * os.cpus().length);
+}
+
 export async function startServer(cfg: ServerConfig) {
   const artifactsDir = path.join(cfg.dataDir, 'artifacts');
   const snapshots: SnapshotStore = cfg.snapshots ?? new FileSnapshotStore(path.join(cfg.dataDir, 'snapshots'));
@@ -239,6 +252,18 @@ export async function startServer(cfg: ServerConfig) {
   /** Which workspace each recording session belongs to, and who started it. */
   const sessionMeta = new Map<string, { workspaceId: string; userId: string; target: Pick<TestCase, 'platform' | 'app' | 'device'> }>();
   const runs = new Map<string, Engine>();
+  /**
+   * Studio runs: maxRunning at once (default two per CPU core, at least 4; MAX_EXECUTIONS or
+   * cfg.maxExecutions), the rest wait first come, first served, up to maxQueued
+   * (MAX_QUEUED_EXECUTIONS, default 200; 50 per workspace so one team cannot fill it).
+   * Before, the third run at once was refused. See docs/PARALLEL.md.
+   */
+  const maxRunning = cfg.maxExecutions ?? defaultMaxExecutions();
+  const maxQueued = cfg.maxQueuedExecutions ?? (Number(process.env.MAX_QUEUED_EXECUTIONS) > 0 ? Number(process.env.MAX_QUEUED_EXECUTIONS) : 200);
+  const maxQueuedPerWorkspace = Math.min(maxQueued, cfg.maxQueuedPerWorkspace ?? 50);
+  const runQueue: Array<{ id: string; workspaceId: string; begin: () => void }> = [];
+  let activeRuns = 0;
+  const pumpRuns = () => { while (activeRuns < maxRunning && runQueue.length) runQueue.shift()!.begin(); };
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
   const windowsApps = cfg.windows?.allowedApps ?? allowedAppsFromEnv();
@@ -295,7 +320,7 @@ export async function startServer(cfg: ServerConfig) {
     if (!req.path.startsWith('/fixtures')) {
       res.setHeader('X-Frame-Options', 'DENY');
       res.setHeader('Content-Security-Policy',
-        "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'");
+        "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'");
     }
     if (!hostOk(req)) return res.status(403).json({ error: 'forbidden host' });
     if (stateChanging(req.method) && !originOk(req)) return res.status(403).json({ error: 'cross-origin request blocked' });
@@ -401,7 +426,8 @@ export async function startServer(cfg: ServerConfig) {
       if (limiter && !limiter.take('wsMessages', key).ok) return; // excess input events are dropped
       let msg: { t: string; sessionId: string; ev: InputEvent };
       try { msg = JSON.parse(String(raw)); } catch { return; }
-      if (msg.t !== 'input') return;
+      // A throw here would escape the socket and stop the whole server: check the shape first ("null", [], 1…).
+      if (!msg || typeof msg !== 'object' || msg.t !== 'input' || typeof msg.sessionId !== 'string' || !msg.ev || typeof msg.ev !== 'object') return;
       // Driving a recording is editing the test: editors and owners only.
       const meta = sessionMeta.get(msg.sessionId);
       if (!meta || !access.can(principal, meta.workspaceId, 'editor')) return;
@@ -513,15 +539,23 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/sessions/:id/history', wrap((req) => session(req, req.params.id).history(req.body.kind)));
   app.post('/api/sessions/:id/mode', wrap((req) => session(req, req.params.id).setMode(req.body.mode as RecorderMode)));
   app.post('/api/sessions/:id/tab', wrap((req) => session(req, req.params.id).switchTab(String(req.body.alias))));
-  app.put('/api/sessions/:id/actions', wrap((req) => { const s = session(req, req.params.id); s.actions = req.body.actions as Action[]; s.emit('actions', s.actions); }));
-  app.post('/api/sessions/:id/actions', wrap((req) => { const s = session(req, req.params.id); const a = req.body.action as Action; a.id ||= newId('step'); s.addAction(a, req.body.index); return a; }));
+  app.put('/api/sessions/:id/actions', wrap((req) => { const s = session(req, req.params.id); s.actions = normalizeActions(req.body?.actions); s.emit('actions', s.actions); }));
+  app.post('/api/sessions/:id/actions', wrap((req) => {
+    const s = session(req, req.params.id);
+    const a = normalizeAction(req.body?.action, 'The step');
+    const index = req.body?.index;
+    s.addAction(a, Number.isInteger(index) ? index : undefined);
+    return a;
+  }));
   app.post('/api/sessions/:id/select', wrap((req) => session(req, req.params.id).chooseOption(req.body.target, req.body.values, req.body.pageAlias)));
   app.post('/api/sessions/:id/filechooser', wrap(async (req) => {
     const s = session(req, req.params.id);
     const dir = path.join(uploadsDir, s.id);
     mkdirSync(dir, { recursive: true });
-    const files = (req.body.files as { name: string; dataBase64: string }[]).map((f) => {
-      const name = path.basename(f.name).replace(/[^\w.\- ]/g, '_').slice(0, 100) || 'upload.bin';
+    const list = req.body?.files;
+    if (!Array.isArray(list) || list.some((f) => !f || typeof f !== 'object' || typeof f.dataBase64 !== 'string')) throw new HttpError(400, 'files must be a list of { name, dataBase64 }');
+    const files = (list as { name: unknown; dataBase64: string }[]).map((f) => {
+      const name = path.basename(String(f.name ?? '')).replace(/[^\w.\- ]/g, '_').slice(0, 100) || 'upload.bin';
       const p = path.join(dir, name);
       writeFileSync(p, Buffer.from(f.dataBase64, 'base64'));
       return { name, path: p };
@@ -531,8 +565,9 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/sessions/:id/save', wrap((req) => {
     const p = who(req);
     const s = session(req, req.params.id);
-    const { name, testId } = req.body as { name?: string; testId?: string };
-    const existing = testId ? test(req, testId, 'editor') : undefined;
+    const { name: rawName, testId } = (req.body ?? {}) as { name?: unknown; testId?: unknown };
+    const existing = typeof testId === 'string' && testId ? test(req, testId, 'editor') : undefined;
+    const name = rawName === undefined || rawName === null || rawName === '' ? undefined : normalizeName(rawName, 'Recorded flow');
     const now = Date.now();
     // The test now runs where it was recorded (device, native app).
     const where = sessionMeta.get(s.id)!.target;
@@ -565,8 +600,11 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/tests', wrap((req) => {
     // create or import (accepts an exported JSON test)
     const p = who(req);
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw new HttpError(400, 'Send the test as a JSON object');
     const body = req.body as Partial<TestCase> & { workspaceId?: string };
-    if (!Array.isArray(body.actions ?? [])) throw new Error('actions must be an array');
+    const actions = normalizeActions(body.actions);
+    if (body.workspaceId !== undefined && typeof body.workspaceId !== 'string') throw new HttpError(400, 'workspaceId must be text');
+    if (body.projectId !== undefined && typeof body.projectId !== 'string') delete body.projectId;
     // An explicit workspaceId must be writable. An imported file's projectId is honoured only when it
     // names a workspace here that the caller can write to; otherwise the test lands in their default.
     const wsId = body.workspaceId ? (access.require(p, body.workspaceId, 'editor'), body.workspaceId)
@@ -574,12 +612,12 @@ export async function startServer(cfg: ServerConfig) {
       : access.defaultWorkspaceFor(p);
     const now = Date.now();
     const t = store.saveTest({
-      id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
-      viewport: clampViewport(body.viewport), variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
+      id: newId('test'), name: normalizeName(body.name, 'Imported test'), projectId: wsId, createdAt: now, updatedAt: now,
+      viewport: clampViewport(body.viewport), variables: normalizeVariables(body.variables), actions, startUrl: typeof body.startUrl === 'string' ? body.startUrl : undefined,
       ...definedOnly(sanitizeTargetFields(body as Record<string, unknown>)),
-      ...(body.dataRows?.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
+      ...(Array.isArray(body.dataRows) && body.dataRows.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
       ...(body.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!body.reuseSession } : {}),
-      ...(body.network?.length ? { network: rulesOr400(body.network) } : {}),
+      ...(body.network !== undefined && body.network !== null && rulesOr400(body.network).length ? { network: rulesOr400(body.network) } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
     access.log(p, { workspaceId: wsId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -588,7 +626,14 @@ export async function startServer(cfg: ServerConfig) {
   app.put('/api/tests/:id', wrap((req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw new HttpError(400, 'Send the changes as a JSON object');
     const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
+    if (body.actions === null) throw new HttpError(400, 'actions must be a list of steps');
+    if (body.actions !== undefined) body.actions = normalizeActions(body.actions);
+    if (body.name !== undefined) body.name = normalizeName(body.name, t.name);
+    if (body.variables !== undefined) body.variables = normalizeVariables(body.variables);
+    if (body.startUrl !== undefined && body.startUrl !== null && typeof body.startUrl !== 'string') throw new HttpError(400, 'startUrl must be text');
+    if (body.dataRows !== undefined && body.dataRows !== null && !Array.isArray(body.dataRows)) throw new HttpError(400, 'dataRows must be a list');
     // Optional optimistic locking: a client that sends the version it edited gets 409 instead of overwriting a teammate's change.
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
     if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
@@ -723,7 +768,13 @@ export async function startServer(cfg: ServerConfig) {
   }));
   app.post('/api/codegen', wrap((req) => {
     const p = who(req);
-    const body = req.body.test as TestCase;
+    const raw = req.body?.test;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'Send the test to generate code for as "test"');
+    // A draft from the editor may hold half-made steps: leave those out of the code instead of failing.
+    const draftSteps = Array.isArray((raw as TestCase).actions) ? (raw as TestCase).actions : [];
+    const skipped: string[] = [];
+    const steps = draftSteps.flatMap((a, i) => { try { return [normalizeAction(a, `Step ${i + 1}`)]; } catch (e) { skipped.push((e as Error).message); return []; } });
+    const body = { ...(raw as TestCase), name: typeof (raw as TestCase).name === 'string' ? (raw as TestCase).name : 'Recorded flow', variables: normalizeVariables((raw as TestCase).variables && typeof (raw as TestCase).variables === 'object' ? (raw as TestCase).variables : {}), actions: steps };
     // Fill in shared steps from the caller's workspace, so the Code tab shows what will run.
     const ws = typeof body?.projectId === 'string' && access.can(p, body.projectId, 'viewer') ? body.projectId : undefined;
     let full = body;
@@ -735,16 +786,18 @@ export async function startServer(cfg: ServerConfig) {
     const format = typeof req.body.format === 'string' ? req.body.format : 'playwright-ts';
     if (format !== 'playwright-ts') {
       const out = exportTest(full, format, req.body.options);
-      return { code: out.code, language: out.target.id, editorLanguage: out.target.editorLanguage, fileName: out.fileName, warnings: out.warnings };
+      return { code: out.code, language: out.target.id, editorLanguage: out.target.editorLanguage, fileName: out.fileName, warnings: [...skipped, ...out.warnings] };
     }
-    return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright', editorLanguage: 'typescript', warnings: [] };
+    return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright', editorLanguage: 'typescript', warnings: skipped };
   }));
   // Mobile: device profiles for web emulation, and the app driver servers native tests may use.
-  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() } })));
+  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() }, webdriver: { servers: webDriverServersForDisplay() } })));
 
   // --- executions ---------------------------------------------------------------------
   app.post('/api/tests/:id/run', wrap(async (req) => {
-    if (runs.size >= (cfg.maxExecutions ?? 2)) throw new Error('Execution capacity reached; try again shortly');
+    // More runs than slots wait in the queue (they show as "queued"); only a full queue refuses.
+    if (runQueue.length >= maxQueued) throw new HttpError(429, `The run queue is full (${maxQueued} waiting, ${maxRunning} running); try again shortly`);
+    if (runQueue.filter((q) => q.workspaceId === (req.params.id && store.getTest(req.params.id)?.projectId)).length >= maxQueuedPerWorkspace) throw new HttpError(429, `This workspace already has ${maxQueuedPerWorkspace} runs waiting; try again shortly`);
     if ((req.body as { options?: ExecutionOptions }).options?.headless === false && !liveBrowserAvailable()) {
       throw new Error('Live browser needs a display. Run the studio on your desktop, or start it with "xvfb-run npm start" on a server.');
     }
@@ -754,6 +807,13 @@ export async function startServer(cfg: ServerConfig) {
     if (options.seed !== undefined && (typeof options.seed !== 'string' || !/^[\w./#-]{0,128}$/.test(options.seed))) throw new Error('seed must be letters, digits, _ . / # or -');
     if (options.dataRow !== undefined && (!Number.isInteger(options.dataRow) || options.dataRow < 0)) throw new Error('dataRow must be a row number from 0');
     if (options.network !== undefined) options.network = rulesOr400(options.network);
+    if (options.engine !== undefined && options.engine !== 'playwright' && options.engine !== 'webdriver') throw new Error('engine must be playwright or webdriver');
+    if (options.engine === 'webdriver') {
+      if (t.platform && t.platform !== 'web') throw new Error('The WebDriver engine replays web tests; app tests already run over WebDriver');
+      if (liveSessionId) throw new Error('Replaying inside the recording session uses its own browser; turn off "run in the recording session" to run on a WebDriver server.');
+      options.webdriver = checkStudioWebDriverTarget(options.webdriver);
+      resolveWebDriverUrl(options.webdriver.url, allowedWebDriverUrls()); // not allowed: 400 before anything starts
+    } else delete options.webdriver;
     if (options.browser !== undefined) {
       if (!isBrowserName(options.browser)) throw new Error('browser must be chromium, firefox or webkit');
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
@@ -793,6 +853,8 @@ export async function startServer(cfg: ServerConfig) {
     access.log(p, { workspaceId: t.projectId, action: 'run.started', targetType: 'execution', targetId: engine.execution.id, testId: t.id, details: { name: t.name } });
     const prevMode = live?.mode;
     if (live) await live.setMode('off'); // never record our own replay
+    const begin = () => {
+    activeRuns++;
     const timeout = setTimeout(() => engine.stop(), cfg.executionTimeoutMs ?? 5 * 60_000);
     void engine.run().then((e) => {
       clearTimeout(timeout);
@@ -825,8 +887,29 @@ export async function startServer(cfg: ServerConfig) {
       broadcastTo(wsNow, { t: 'execution', execution: e });
       access.log(p, { workspaceId: wsNow, action: 'run.finished', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, status: e.status } });
       if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode);
-    });
-    return { executionId: engine.execution.id };
+    }).catch((err: unknown) => {
+      // The engine or the bookkeeping above failed: free the slot and say so, instead of an
+      // unhandled rejection that would leave the run "running" forever (or stop the server).
+      clearTimeout(timeout);
+      runs.delete(engine.execution.id);
+      const e = engine.execution;
+      if (e.status === 'running' || e.status === 'queued') {
+        e.status = 'failed';
+        e.finishedAt = Date.now();
+        e.logs.push({ ts: Date.now(), level: 'error', message: `Run stopped by an internal error: ${(err as Error)?.message ?? String(err)}` });
+      }
+      try { store.saveExecution(e); } catch { /* store unavailable */ }
+      broadcastTo(t.projectId, { t: 'execution', execution: e });
+      if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode).catch(() => {});
+    }).finally(() => { activeRuns--; pumpRuns(); });
+    };
+    if (activeRuns < maxRunning && !runQueue.length) begin();
+    else {
+      runQueue.push({ id: engine.execution.id, workspaceId: t.projectId, begin });
+      engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Waiting for a free slot (${runQueue.length} in the queue, ${maxRunning} run at once)` });
+      broadcastTo(t.projectId, { t: 'execution', execution: engine.execution });
+    }
+    return { executionId: engine.execution.id, ...(engine.execution.status === 'queued' && runQueue.some((q) => q.id === engine.execution.id) ? { queued: runQueue.length } : {}) };
   }));
   // --- visual snapshots: baselines --------------------------------------------------
   const BROWSERS = ['chromium', 'firefox', 'webkit'];
@@ -977,6 +1060,9 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/executions/:id/stop', wrap((req) => {
     const e = execution(req, req.params.id, 'editor');
     runs.get(e.id)?.stop();
+    // A queued run that is stopped starts at once and ends straight away, instead of waiting its turn.
+    const qi = runQueue.findIndex((q) => q.id === e.id);
+    if (qi >= 0) { const [q] = runQueue.splice(qi, 1); q.begin(); }
   }));
   app.get('/api/executions/:id', wrap((req) => execution(req, req.params.id, 'viewer')));
   app.get('/api/tests/:id/executions', wrap((req) => store.listExecutions(test(req, req.params.id, 'viewer').id)));
@@ -1017,6 +1103,7 @@ export async function startServer(cfg: ServerConfig) {
       for (const s of sessions.values()) await s.stop();
       // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);
+      runQueue.length = 0; // queued runs never start
       for (const r of runs.values()) r.stop();
       store.flushNow();
       for (const c of clients.keys()) c.terminate();
@@ -1081,6 +1168,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     confluence: process.env.CONFLUENCE_IMPORT !== 'off',
   };
+  // A promise nobody awaited that fails (a browser closed mid-step, a socket gone) must not take the
+  // whole studio down with every running test: log it and keep serving.
+  process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, grid: process.env.GRID === 'off' ? false : undefined }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
