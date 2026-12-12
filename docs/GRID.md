@@ -107,7 +107,7 @@ Browser versions are read from the binaries once. They show in `GET /wd/hub/stat
 
 Each session gets its own driver process and a fresh browser profile. The browser runs headless unless the client sends `"healwright:options": {"headless": false}` and the server has a display.
 
-Client browser options (`goog:chromeOptions`, `ms:edgeOptions`) are passed through: `args`, `prefs`, `mobileEmulation` and so on. The exception is anything that would reach outside the session on a shared server. That covers `--user-data-dir`, the remote-debugging flags, `--proxy-server`, `--host-resolver-rules`, launcher and logging flags, packed `extensions`, `debuggerAddress` and `--no-sandbox`. Like Playwright, the server runs browsers without Chromium's own sandbox by default, because many Linux hosts and containers block what it needs; set `GRID_CHROMIUM_SANDBOX=true` to keep it where the host allows.
+Client browser options (`goog:chromeOptions`, `ms:edgeOptions`) are passed through where they stay inside the session: `args`, `prefs`, `excludeSwitches`, `mobileEmulation`, `perfLoggingPrefs` and `windowTypes`. Anything that would reach outside the session on a shared server is dropped: flags (with or without dashes) that launch programs, name files or folders, set a proxy or the resolver, open debugging channels, load extensions or plugins or turn off web security; start-up URLs and paths; preferences that name download or save folders; `binary`, `extensions`, `debuggerAddress`, `localState`, `minidumpPath` and `detach`. Pages open only over http(s), `about:blank` and `data:` (never `file:`), and Chrome DevTools pass-through (`/goog/cdp/execute`) is off unless `GRID_ALLOW_CDP=true`. See docs/SECURITY.md, Review 3. Like Playwright, the server runs browsers without Chromium's own sandbox by default, because many Linux hosts and containers block what it needs; set `GRID_CHROMIUM_SANDBOX=true` to keep it where the host allows.
 
 ## The healwright:options capability
 
@@ -156,6 +156,7 @@ A `find element` that misses is logged but not counted as an error, because wait
 | `GRID_MAX_DURATION` | 1800 s | Hard limit on a session's length |
 | `GRID_SCREENSHOTS` | `actions` | `actions`, `errors` or `off` |
 | `GRID_VIDEO` | on | `off` turns videos off |
+| `GRID_ALLOW_CDP` | false | `true` lets local grid sessions use Chrome DevTools commands (`/goog/cdp/execute`). Only for a single-user grid you trust: they reach past the grid's file and network checks |
 | `GRID_CHROMIUM_SANDBOX` | false | `true` keeps Chromium's sandbox on for grid browsers (needs user namespaces; not as root) |
 | `GRID_HEADLESS` | true | `false`: visible windows by default (needs a display) |
 | `GRID_RELAYS` | unset | Other WebDriver servers (below) |
