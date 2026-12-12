@@ -91,6 +91,8 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {a.signals?.popup && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">opens {a.signals.popup}</span>}
                 {a.signals?.dialog && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">dialog</span>}
                 {a.always && <span data-testid="step-always" className="text-[10px] px-1 rounded bg-teal-100 text-teal-800" title="Clean-up: runs even if an earlier step failed">always runs</span>}
+ {!!a.onError?.length && <span data-testid="step-onerror" className="text-[10px] px-1 rounded bg-indigo-100 text-indigo-800" title={a.onError.map((x) => `${x.name}: ${x.action}`).join('\n')}>on error: {a.onError.length} rule{a.onError.length > 1 ? 's' : ''}</span>}
+                {r && <ExceptionChip r={r} />}
                 {r?.reusedSession && <span data-testid="step-reused" className="text-[10px] px-1 rounded bg-emerald-100 text-emerald-800" title="Started from the sign-in saved by an earlier run">reused sign-in</span>}
                 {!!commentCounts?.[a.id] && <button data-testid="step-comments" className="text-[10px] px-1 rounded bg-sky-100 text-sky-800" title="Open comments on this step" onClick={() => onComment?.(a.id)}>💬 {commentCounts[a.id]}</button>}
               </div>
@@ -372,6 +374,7 @@ function FlowChildren({ results }: { results: NonNullable<Execution['steps'][num
         <li key={c.actionId + c.index} className="flex items-center gap-2 text-[11px]">
           <span className="text-slate-400 w-5 text-right">{c.index + 1}</span><StatusBadge status={c.status} />
           {c.healed && <span className="px-1 rounded bg-amber-100 text-amber-800">healed</span>}
+          <ExceptionChip r={c} />
           {c.error && <span className="text-red-700 truncate" title={c.error}>{c.error.split('\n')[0]}</span>}
         </li>
       ))}
@@ -427,6 +430,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
               <td>{s.visual && <VisualChip v={s.visual} />}{s.api?.status !== undefined && <span data-testid="api-status" className={`mr-1 ${s.status === 'failed' ? 'text-red-700' : 'text-emerald-700'}`}>HTTP {s.api.status}</span>}{s.reusedSession ? <span className="text-emerald-700">reused sign-in</span> : s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
                 : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}
+                <span className="ml-1"><ExceptionChip r={s} /></span>
                 {!!s.a11yFindings && <span data-testid="step-a11y" className="ml-1 text-sky-800" title={`${s.a11yFindings} new accessibility finding(s) after this step`}>♿ {s.a11yFindings}</span>}</td>
             </tr>
           ))}
@@ -632,5 +636,17 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
         </div>
       )}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------
+/** Small chip on a step result: how many errors the exception chain handled, and how. */
+export function ExceptionChip({ r }: { r: Pick<StepResult, 'exceptions' | 'continued'> }) {
+  if (!r.exceptions?.length && !r.continued) return null;
+  const title = (r.exceptions ?? []).map((h) => `attempt ${h.attempt}: ${h.kinds.join(', ')} → ${h.source} "${h.ruleName}": ${h.outcome}${h.recovery?.length ? ` (${h.recovery.join('; ')})` : ''}`).join('\n');
+  return (
+    <span data-testid="step-exceptions" title={title} className={`text-[10px] px-1 rounded ${r.continued ? 'bg-orange-100 text-orange-800' : 'bg-sky-100 text-sky-800'}`}>
+      ⚡ {r.continued ? 'continued' : `handled ${r.exceptions!.length}`}
+    </span>
   );
 }

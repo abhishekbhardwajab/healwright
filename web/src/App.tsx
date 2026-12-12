@@ -12,6 +12,7 @@ import { IntegrationsModal } from './integrations';
 import { EnvRunPicker, EnvironmentsPage } from './environments';
 import { FlowsPage } from './flows';
 import { NetworkPage } from './network';
+import { ExceptionsPage } from './exceptions';
 import { BugsPage } from './bugs';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
@@ -23,7 +24,7 @@ import { CiPage } from './pages/ci';
 import { GridPage } from './pages/grid';
 import { PlannerPage } from './pages/planner';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'updatedAt'>> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -392,6 +393,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'network' && current && (
           <NetworkPage workspace={current} tests={tests} currentTestId={draft.id}
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
+            onOpenTest={openTest} />
+        )}
+        {page === 'exceptions' && current && (
+          <ExceptionsPage workspace={current} tests={tests} currentTestId={draft.id}
+            onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, exceptions: t.exceptions, actions: t.actions, updatedAt: t.updatedAt }); }}
             onOpenTest={openTest} />
         )}
         {page === 'dashboard' && current && (

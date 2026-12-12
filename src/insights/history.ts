@@ -86,7 +86,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
   if (e.options?.onlyStep !== undefined || e.options?.fromStep !== undefined) return undefined;
   const names = new Map(t.actions.map((a) => [a.id, a.name || describeAction(a)]));
   const finishedAt = e.finishedAt ?? Date.now();
-  const failed = e.steps.find((s) => s.status === 'failed');
+  const failed = e.steps.find((s) => s.status === 'failed' && !s.continued);
   return {
     id: e.id,
     workspaceId: t.projectId,
@@ -109,6 +109,8 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
       durationMs: s.durationMs, healed: s.healed || undefined, error: s.status === 'failed' ? firstLine(s.error) : undefined,
       ...(num(s.api?.status) !== undefined ? { httpStatus: num(s.api!.status) } : {}),
       ...(s.visual ? { visual: visualRecord(s.visual) } : {}),
+      ...(s.continued ? { continued: true } : {}),
+      ...(s.exceptions?.length ? { exceptions: s.exceptions.length } : {}),
     })),
     heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
     ...(e.accessibility ? { a11y: a11yRecord(e.accessibility) } : {}),
@@ -166,6 +168,8 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       error: s.status === 'failed' ? firstLine(typeof s.error === 'string' ? s.error : undefined) : undefined,
       ...(num(s.api?.status) !== undefined ? { httpStatus: num(s.api!.status) } : {}),
       ...(s.visual ? { visual: visualRecord(s.visual) } : {}),
+      ...(s.continued === true ? { continued: true } : {}),
+      ...(Array.isArray(s.exceptions) && s.exceptions.length ? { exceptions: Math.min(s.exceptions.length, 100) } : {}),
     }));
     const seen = new Set<string>();
     const heals = (Array.isArray(t.healProposals) ? t.healProposals : []).filter((h) => h && !seen.has(h.id) && seen.add(h.id)).slice(0, UPLOAD_LIMITS.healsPerTest)

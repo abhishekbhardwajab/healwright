@@ -10,6 +10,9 @@ import { WebDriverClient } from './webdriver.js';
 import { resolveAppiumUrl, sessionCapabilities } from './appium.js';
 import { nativeSelectorLabel, toW3C } from './source.js';
 import { swipeEnd } from './touch.js';
+import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
+import { handleAppFailure } from '../exceptions/app.js';
+import type { ExceptionPolicy } from '../exceptions/types.js';
 import { safeRegExp } from '../net/safeRegex.js';
 
 export interface NativeReplayDeps {
@@ -18,6 +21,8 @@ export interface NativeReplayDeps {
   /** Tests inject a client; otherwise one is made for the allowed Appium URL. */
   driver?: (serverUrl: string) => WebDriverClient;
   env?: NodeJS.ProcessEnv;
+  /** The workspace's exception rules (see src/exceptions). */
+  exceptions?: ExceptionPolicy;
 }
 
 /** Keys with a meaning on a phone, besides typing. */
@@ -46,7 +51,10 @@ export class NativeReplayEngine extends EventEmitter {
       id: newId('exec'), testId: test.id, status: 'queued', startedAt: Date.now(), options,
       steps: test.actions.map((a, i) => ({ actionId: a.id, index: i, status: 'pending' })), logs: [], healProposals: [],
     };
+    this.guard = new ExceptionHandler({ test, run: options.exceptions, workspace: deps.exceptions, builtinsOff: options.builtinHandlers === false, platform: 'native', defaultRetries: Math.max(0, options.stepRetries ?? 1) });
   }
+
+  private guard: ExceptionHandler;
 
   private get o() {
     return { stepTimeoutMs: 10_000, stepRetries: 1, continueOnFailure: false, screenshots: 'every-step' as const, stepDelayMs: 0, ...this.options };
@@ -88,6 +96,7 @@ export class NativeReplayEngine extends EventEmitter {
         if (!ok && !a.optional) failed = true;
       }
       ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';
+      if (this.guard.handledCount) ex.exceptionsHandled = this.guard.handledCount;
     } catch (e) {
       ex.status = this.stopped ? 'stopped' : 'failed';
       this.log('error', `Execution error: ${(e as Error).message}`);
@@ -104,8 +113,8 @@ export class NativeReplayEngine extends EventEmitter {
     step.startedAt = Date.now();
     step.logs = [];
     this.emit('update', this.execution);
-    const attempts = 1 + Math.max(0, this.o.stepRetries);
-    for (let attempt = 1; attempt <= attempts && !this.stopped; attempt++) {
+    const counters: Counters = new Map();
+    for (let attempt = 1; !this.stopped; attempt++) {
       step.attempts = attempt;
       try {
         await this.perform(a, step);
@@ -117,7 +126,11 @@ export class NativeReplayEngine extends EventEmitter {
         step.error = this.deps.vault ? this.deps.vault.mask(msg) : msg;
         step.logs.push(`attempt ${attempt} failed: ${step.error.split('\n')[0]}`);
         // A step type the app driver cannot do will not work on a retry either.
-        if (e instanceof NativeStepError) break;
+        if (e instanceof NativeStepError || this.stopped) break;
+        const next = await handleAppFailure({ guard: this.guard, a, step, attempt, counters, label: String(step.index + 1), log: (l, m) => this.log(l, m), sleep });
+        if (next === 'retry') continue;
+        if (next === 'continue') step.continued = true;
+        break;
       }
     }
     if (step.status !== 'passed') step.status = 'failed';
@@ -131,8 +144,8 @@ export class NativeReplayEngine extends EventEmitter {
         step.screenshot = `${this.execution.id}/${file}`;
       } catch { /* app gone */ }
     }
-    this.log(step.status === 'passed' ? 'info' : 'error', `Step ${step.index + 1} ${step.status} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
-    return step.status === 'passed';
+    this.log(step.status === 'passed' ? 'info' : step.continued ? 'warn' : 'error', `Step ${step.index + 1} ${step.status}${step.continued ? ' (continuing: exception rule)' : ''} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
+    return step.status === 'passed' || !!step.continued;
   }
 
   /** First recorded locator that matches exactly one element; polls until the step timeout. */

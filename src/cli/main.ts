@@ -27,6 +27,11 @@ import { resolveFlows } from '../flows/resolve.js';
 import type { BrowserName, NetworkRule, TestCase, WebDriverTarget } from '../model/actions.js';
 import { browserFamily, webDriverOrigin } from '../replay/webdriverTarget.js';
 import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
+import { checkPolicy } from '../exceptions/validate.js';
+import { ExceptionRuleError, type ExceptionPolicy } from '../exceptions/types.js';
+
+/** Exception rules for CI runs (export it from the studio's Exceptions page). */
+const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -82,6 +87,9 @@ Running:
   --screenshots <mode>     on-failure (default) | every-step | off
   --block <url glob>       Block requests matching this pattern in every test (e.g. "**/*hotjar.com/**"),
                            may repeat. "--block trackers" blocks common analytics, ads and chat widgets.
+  --exceptions <file>      Exception rules for every test (default: ./healwright.exceptions.json if present,
+                           or HEALWRIGHT_EXCEPTIONS). Export it from the studio's Exceptions page.
+  --no-builtin-handlers    Turn off the built-in exception handlers (popups, stale elements, network blips…)
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
   --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
                            variables); replaces the tests' own data rows
@@ -250,6 +258,8 @@ async function run(args: string[], io: Io): Promise<number> {
       'data-rows': { type: 'string' },
       seed: { type: 'string' },
       block: { type: 'string', multiple: true },
+      exceptions: { type: 'string' },
+      'no-builtin-handlers': { type: 'boolean' },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -312,6 +322,18 @@ async function run(args: string[], io: Io): Promise<number> {
     else network.push({ id: `cli-block-${network.length + 1}`, url: b, action: 'block' });
   }
   try { checkNetworkRules(network); } catch (e) { throw new ConfigError(`--block: ${(e as Error).message}`); }
+  let exceptions: ExceptionPolicy | undefined;
+  {
+    const named = values.exceptions ?? env.HEALWRIGHT_EXCEPTIONS ?? undefined;
+    const file = path.resolve(io.cwd, named ?? DEFAULT_EXCEPTIONS_FILE);
+    if (named || existsSync(file)) {
+      if (!existsSync(file)) throw new ConfigError(`--exceptions: ${path.relative(io.cwd, file) || file} not found (export it from the studio's Exceptions page)`);
+      let raw: unknown;
+      try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new ConfigError(`--exceptions: cannot read ${path.relative(io.cwd, file) || file}: ${(e as Error).message}`); }
+      try { exceptions = checkPolicy(raw); } catch (e) { if (e instanceof ExceptionRuleError) throw new ConfigError(`--exceptions: ${e.message}`); throw e; }
+      io.out(`healwright: ${exceptions.rules.length} exception rule(s) from ${path.relative(io.cwd, file) || file}`);
+    }
+  }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
   const webdriver = webDriverOption(values, env, io.cwd);
@@ -412,6 +434,7 @@ async function run(args: string[], io: Io): Promise<number> {
     artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
+    exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
