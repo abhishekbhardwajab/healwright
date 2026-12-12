@@ -67,8 +67,9 @@ test('record on an emulated phone; the saved test keeps the device; runs can ove
   expect((await run({ device: 'iPad Pro 11 landscape' })).json).toMatchObject({ status: 'passed', device: 'iPad Pro 11 (landscape)' });
   expect(await run({ device: 'Nokia 3310' })).toMatchObject({ status: 400, json: { error: expect.stringMatching(/Unknown device/) } });
   // the run history keeps the device
-  const runs = await call('GET', `/tests/${saved.json.id}/runs`);
-  expect(runs.json.map((r: { device?: string }) => r.device)).toEqual(expect.arrayContaining(['Pixel 7', 'iPad Pro 11 (landscape)']));
+  // (written just after the execution reports its status, so wait for it)
+  await expect.poll(async () => (await call('GET', `/tests/${saved.json.id}/runs`)).json.map((r: { device?: string }) => r.device))
+    .toEqual(expect.arrayContaining(['Pixel 7', 'iPad Pro 11 (landscape)']));
 });
 
 test('settings are validated: unknown device, bad platform, credentials in a test', async () => {
