@@ -1,5 +1,6 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
 import type { A11yViolation } from '@a11y/types';
+import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
 
 export interface BrowserInfo { name: 'chromium' | 'firefox' | 'webkit'; label: string; installed: boolean }
 export interface EditOp { op: string; index: number; to: number; json: string; explanation: string; error?: string }
@@ -216,6 +217,27 @@ export const flowsApi = {
 
 // --- network rules (block / mock / fail / delay / watch) -----------------------------
 export type NetworkPresets = Record<string, { label: string; description: string; rules: Array<Omit<import('@model/actions').NetworkRule, 'id'>> }>;
+// --- exception handling ---------------------------------------------------------------
+export interface ExceptionCatalog {
+  kinds: Array<{ kind: ErrorKind; label: string; hint: string }>;
+  levels: string[];
+  recoveries: RecoveryStep['do'][];
+  builtins: Array<ExceptionRule & { defaultOn: boolean; description: string; platforms: string[] }>;
+  limits: Record<string, number>;
+}
+export interface ExplainResult {
+  kinds: ErrorKind[]; stepType: string;
+  levels: Array<{ level: string; source: string; rules: Array<{ id: string; name: string; action: string; matches: boolean }> }>;
+  decision: { level: string; source: string; ruleId: string; ruleName: string; action: 'retry' | 'continue' | 'fail'; delayMs: number; recovery: RecoveryStep[]; passedUp: string[] };
+}
+const excPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/exceptions`;
+export const exceptionsApi = {
+  catalog: () => call<ExceptionCatalog>('GET', '/api/exceptions/catalog'),
+  get: (ws: string) => call<ExceptionPolicy>('GET', excPath(ws)),
+  save: (ws: string, p: ExceptionPolicy) => call<ExceptionPolicy>('PUT', excPath(ws), p),
+  explain: (ws: string, body: { error: string; stepType?: string; target?: string; url?: string; testId?: string; stepIndex?: number; policy?: ExceptionPolicy }) => call<ExplainResult>('POST', `${excPath(ws)}/explain`, body),
+};
+
 export const networkApi = {
   presets: () => call<NetworkPresets>('GET', '/api/network/presets'),
 };

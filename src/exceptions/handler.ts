@@ -56,7 +56,7 @@ export class ExceptionHandler {
 
   constructor(private o: HandlerOptions) {
     this.maxHandled = Math.min(o.workspace?.maxHandledPerRun ?? EXCEPTION_LIMITS.defaultHandledPerRun, EXCEPTION_LIMITS.maxHandledPerRun);
-    this.builtins = activeBuiltins(o.platform, o.workspace?.builtins, o.builtinsOff);
+    this.builtins = activeBuiltins(o.platform, o.workspace?.builtins, o.builtinsOff, o.defaultRetries);
   }
 
   get unexpectedDialogs(): 'dismiss' | 'accept' { return this.o.workspace?.unexpectedDialogs ?? 'dismiss'; }

@@ -32,6 +32,17 @@
         document.body.appendChild(d);
       }, 50);
     }
+    // ?cookies=1: a consent banner; ?confirm=1: the app's own modal whose OK does something real.
+    const layer = (cls, html, onOk) => setTimeout(() => {
+      const d = document.createElement('div');
+      d.className = cls;
+      d.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center';
+      d.innerHTML = '<div style="background:#fff;padding:20px">' + html + '</div>';
+      d.querySelector('button').onclick = () => { onOk(); d.remove(); };
+      document.body.appendChild(d);
+    }, 50);
+    if (q.get('cookies')) layer('cookie-consent', '<p>We use cookies</p><button>Accept all</button>', () => {});
+    if (q.get('confirm')) layer('app-modal', '<p>Delete everything?</p><button>OK</button>', () => { document.getElementById('bought').textContent = 'Everything deleted'; });
     document.getElementById('buy').onclick = () => { document.getElementById('bought').textContent = 'Thanks for your order'; };
     // "Signed in" lives in sessionStorage; the orders link only shows when signed in.
     const showPrivate = () => { document.getElementById('private').style.display = sessionStorage.getItem('auth') ? 'inline' : 'none'; };

@@ -299,3 +299,99 @@ test.describe('studio and CLI', () => {
     expect(await main(['run', 'cli-test.json', '--exceptions', 'bad.json'], io as never)).toBe(2);
   });
 });
+
+test.describe('Exceptions page', () => {
+  test('workspace rules, built-ins, "try an error", and test and step rules from the UI', async ({ page }) => {
+    test.setTimeout(90_000);
+    const { existsSync } = await import('node:fs');
+    const { execSync } = await import('node:child_process');
+    const { ROOT } = await import('./helpers.js');
+    if (!existsSync(path.join(ROOT, 'web/dist/index.html'))) execSync('npm run build', { cwd: ROOT, stdio: 'inherit' });
+    const j = async (method: string, url: string, body?: unknown) => (await fetch(base + url, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json();
+    await j('PUT', '/api/workspaces/default/exceptions', { rules: [] });
+    const flow = await j('POST', '/api/tests', { name: 'Sign in', kind: 'flow', actions: [open(), click('#signin')] });
+    const t = await j('POST', '/api/tests', { name: 'Checkout with promo', actions: [open('?promo=1'), step({ type: 'click', target: el('#promo-banner', 'promo banner') }), click('#buy'), seeText('#bought', 'Thanks for your order')] });
+    await page.setViewportSize({ width: 1400, height: 1000 });
+    await page.goto(base + '/#/exceptions');
+    await expect(page.getByTestId('exceptions-page')).toBeVisible();
+    await expect(page.getByTestId('exc-levels')).toContainText('Workspace');
+    await expect(page.getByTestId('exc-empty')).toBeVisible();
+    // Workspace: an optional promo banner, from a template.
+    await page.getByTestId('exc-template-optional').click();
+    await page.getByTestId('exc-rule').last().getByTestId('exc-target').fill('promo banner');
+    await page.getByTestId('exc-rule').last().getByTestId('exc-name').fill('Promo banner is optional');
+    await page.getByTestId('exc-template-signin').click();
+    await page.getByTestId('exc-rule').last().getByTestId('exc-flow').selectOption(flow.id);
+    await page.getByTestId('builtin-checks-fail-fast').check();
+    // Try the unsaved rules on an error first.
+    await page.getByTestId('exc-try-error').fill('Element not found: button "promo banner". Tried:\n  css=#promo-banner -> 0');
+    await page.getByTestId('exc-try').getByPlaceholder('e.g. Accept cookies').fill('promo banner');
+    await page.getByTestId('exc-try-btn').click();
+    await expect(page.getByTestId('exc-try-decision')).toContainText('Decided by the workspace level: "Promo banner is optional" → continue');
+    await page.getByTestId('exceptions-page').evaluate((e) => { e.scrollTop = 0; });
+    await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/exceptions-workspace.png') });
+    await page.getByTestId('exc-save').click();
+    await expect(page.getByTestId('exc-notice')).toContainText('Saved');
+    const saved = await j('GET', '/api/workspaces/default/exceptions');
+    expect(saved.rules.map((r: ExceptionRule) => r.name)).toEqual(['Promo banner is optional', 'Signed out: run Log in, then retry']);
+    expect(saved.rules[1].recovery[0]).toMatchObject({ do: 'runFlow', flowId: flow.id, flowName: 'Sign in' });
+    expect(saved.builtins['builtin:checks-fail-fast']).toBe(true);
+
+    // Test and step rules.
+    await page.getByTestId('exc-tab-test').click();
+    await page.getByTestId('exc-test').selectOption(t.id);
+    await page.getByTestId('exc-step').selectOption('2');
+    await expect(page.getByTestId('exc-scope-help')).toContainText('Step rules');
+    await page.getByTestId('exc-add').click();
+    const card = page.getByTestId('exc-rule').last();
+    await card.getByTestId('exc-name').fill('Buy: retry twice after closing popups');
+    await card.locator('[data-kind="element-blocked"]').click();
+    await card.getByTestId('exc-retries').fill('2');
+    await card.getByTestId('exc-add-recovery').selectOption('dismissOverlays');
+    await page.getByTestId('exc-save-test').click();
+    await expect(page.getByTestId('exc-notice')).toContainText('Saved with the test');
+    const after = await j('GET', `/api/tests/${t.id}`);
+    expect(after.actions[2].onError[0]).toMatchObject({ name: 'Buy: retry twice after closing popups', action: 'retry', retries: 2, match: { kinds: ['element-blocked'] }, recovery: [{ do: 'dismissOverlays' }] });
+
+    // Run it: the promo banner step continues, the click is handled by the step rule.
+    await j('POST', `/api/tests/${t.id}/run`, { options: { stepTimeoutMs: 1500, screenshots: 'off' } });
+    await expect.poll(async () => server.store.listExecutions(t.id)[0]?.status, { timeout: 30_000 }).toBe('passed');
+    const ex = server.store.listExecutions(t.id)[0];
+    expect(ex.steps[1].continued).toBe(true);
+    expect(ex.steps[2].exceptions?.[0]).toMatchObject({ level: 'step', outcome: 'retried' });
+    await page.getByTestId('exc-step').selectOption('');
+    await page.reload();
+    await page.getByTestId('exc-tab-test').click();
+    await page.getByTestId('exc-test').selectOption(t.id);
+    await expect(page.getByTestId('exc-last-run')).toContainText('Buy: retry twice after closing popups');
+    await page.screenshot({ path: path.join(ROOT, 'docs/screenshots/exceptions-test.png') });
+    // The recorder's step list shows the chips.
+    await page.getByTestId('nav-studio').click();
+    await page.getByTestId('test-select').selectOption(t.id);
+    await expect(page.getByTestId('step-onerror')).toContainText('on error: 1 rule');
+    await j('PUT', '/api/workspaces/default/exceptions', { rules: [] });
+  });
+});
+
+test('built-ins never retry fewer times than the step retries setting, and "slow page" is off with 0 retries', () => {
+  const a = { id: 'a', type: 'click', timestamp: 0, pageAlias: 'page', metadata: { url: '' } } as Action;
+  const f = { message: 'Element not found', kinds: ['element-not-found' as const], stepType: 'click' as const };
+  const attempts = (defaultRetries: number) => {
+    const h = new ExceptionHandler({ test: tc('t', []), platform: 'web', defaultRetries });
+    const c = new Map();
+    let n = 1;
+    while (h.decide(f, a, [], 'step', c).action === 'retry') n++;
+    return n;
+  };
+  expect([attempts(0), attempts(1), attempts(3)]).toEqual([1, 2, 4]);
+});
+
+test('closing overlays: "Accept all" on a cookie banner, but never "OK" in the app\'s own modal', async () => {
+  const wait = step({ type: 'wait', wait: 'timeout', ms: 200 });
+  const cookies = await run(tc('cookies', [open('?cookies=1'), wait, click('#buy'), seeText('#bought', 'Thanks for your order')]));
+  expect(cookies.status).toBe('passed');
+  expect(cookies.steps[2].exceptions![0].recovery![0]).toMatch(/clicked "Accept all"/);
+  const modal = await run(tc('modal', [open('?confirm=1'), wait, click('#buy')]), { stepTimeoutMs: 800 });
+  expect(modal.status).toBe('failed');
+  expect(modal.steps[2].exceptions![0].recovery![0]).toMatch(/no close button found/);
+});

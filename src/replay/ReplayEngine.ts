@@ -607,7 +607,8 @@ export class ReplayEngine extends EventEmitter {
       case 'goBack': await page.goBack({ timeout, waitUntil: 'domcontentloaded' }); return 'done';
       case 'navigate': { const url = this.value(r.url); assertNavigable(url, { network: this.network }); await page.goto(url, { timeout, waitUntil: 'domcontentloaded' }); return 'done'; }
       case 'waitForLoad': {
-        const ok = await page.waitForLoadState(r.state ?? 'load', { timeout: Math.min(timeout, 10_000) }).then(() => true, () => false);
+        // Pages that poll or keep a socket open never go idle: wait a few seconds at most.
+        const ok = await page.waitForLoadState(r.state ?? 'load', { timeout: Math.min(timeout, r.state === 'networkidle' ? 5_000 : 10_000) }).then(() => true, () => false);
         return ok ? 'done' : 'still loading, went on';
       }
       case 'wait': await this.pause(r.ms); return 'done';
@@ -1066,23 +1067,31 @@ function cleanError(e: unknown): string {
 
 /**
  * Closes what usually covers a page: presses Escape, then clicks up to three
- * close / accept / "no thanks" buttons that sit inside a dialog, a fixed or
- * sticky layer, or a container named like a modal, popup, cookie or consent
- * banner. Buttons in the page's normal flow are never clicked.
+ * close / "no thanks" / reject buttons that sit inside a dialog, a fixed or
+ * sticky layer, or a container named like a modal, popup or banner ("Accept"
+ * and "OK" only inside a cookie or consent banner). Buttons in the page's
+ * normal flow are never clicked.
  */
 async function dismissOverlays(page: Page): Promise<string> {
   await page.keyboard.press('Escape').catch(() => {});
   const marked: string[] = await page.evaluate(() => {
-    const re = /^(close|close dialog|close popup|dismiss|no,? thanks|not now|maybe later|skip|got it|ok|okay|accept( all)?( cookies)?|allow( all)?( cookies)?|i agree|agree|reject( all)?|decline|×|✕|✖|x)$/i;
+    // Buttons that only close something. "Accept"/"OK"-style buttons are clicked only inside a
+    // cookie or consent banner: in an app's own modal they could confirm a real action.
+    const closeRe = /^(close|close dialog|close popup|dismiss|no,? thanks|not now|maybe later|skip|got it|reject( all)?|decline|×|✕|✖|x)$/i;
+    const consentRe = /^(ok|okay|accept( all)?( cookies)?|allow( all)?( cookies)?|i agree|agree)$/i;
     const layer = (el: Element) => {
+      let isLayer = false;
+      let consent = false;
       for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
         const cs = getComputedStyle(e);
-        if (cs.position === 'fixed' || cs.position === 'sticky' || e.tagName === 'DIALOG') return true;
+        const name = String(e.getAttribute('class') ?? '') + ' ' + (e.id ?? '') + ' ' + (e.getAttribute('aria-label') ?? '');
+        if (/cookie|consent|gdpr|privacy/i.test(name)) consent = true;
+        if (cs.position === 'fixed' || cs.position === 'sticky' || e.tagName === 'DIALOG') isLayer = true;
         const role = e.getAttribute('role');
-        if (role === 'dialog' || role === 'alertdialog' || e.getAttribute('aria-modal') === 'true') return true;
-        if (/modal|popup|pop-up|overlay|cookie|consent|banner|newsletter|lightbox|interstitial/i.test(String(e.getAttribute('class') ?? '') + ' ' + (e.id ?? ''))) return true;
+        if (role === 'dialog' || role === 'alertdialog' || e.getAttribute('aria-modal') === 'true') isLayer = true;
+        if (/modal|popup|pop-up|overlay|cookie|consent|banner|newsletter|lightbox|interstitial/i.test(name)) isLayer = true;
       }
-      return false;
+      return { isLayer, consent };
     };
     const out: string[] = [];
     document.querySelectorAll('[data-hw-dismiss]').forEach((e) => e.removeAttribute('data-hw-dismiss'));
@@ -1091,8 +1100,10 @@ async function dismissOverlays(page: Page): Promise<string> {
       const cs = getComputedStyle(el);
       if (!r.width || !r.height || cs.visibility === 'hidden' || cs.display === 'none') continue;
       const label = (el.getAttribute('aria-label') || (el as HTMLInputElement).value || el.textContent || '').trim().replace(/\s+/g, ' ');
-      const closeish = re.test(label) || /^(close|dismiss)\b/i.test(el.getAttribute('aria-label') ?? '') || el.matches('[data-dismiss], [data-bs-dismiss], .close, .modal-close');
-      if (!closeish || !layer(el)) continue;
+      const where = layer(el);
+      if (!where.isLayer) continue;
+      const closeish = closeRe.test(label) || /^(close|dismiss)\b/i.test(el.getAttribute('aria-label') ?? '') || el.matches('[data-dismiss], [data-bs-dismiss], .close, .modal-close');
+      if (!closeish && !(where.consent && consentRe.test(label))) continue;
       el.setAttribute('data-hw-dismiss', String(out.length));
       out.push(label.slice(0, 40) || el.tagName.toLowerCase());
       if (out.length >= 3) break;

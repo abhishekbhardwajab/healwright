@@ -31,7 +31,7 @@ export const BUILTIN_HANDLERS: BuiltinHandler[] = [
   {
     rule: { id: 'builtin:overlay', name: 'Popup or banner in the way: close it and retry', match: { kinds: ['element-blocked'] }, action: 'retry', retries: 2, recovery: [{ do: 'dismissOverlays' }] },
     defaultOn: true,
-    description: 'When a modal, cookie banner or newsletter popup covers the element, press Escape and click its close / accept / "no thanks" button, then try the step again (twice at most).',
+    description: 'When a modal, cookie banner or newsletter popup covers the element, press Escape and click its close / "no thanks" button (accept only on cookie banners), then try the step again (twice at most).',
     platforms: ['web'],
   },
   {
@@ -72,10 +72,16 @@ export const BUILTIN_HANDLERS: BuiltinHandler[] = [
   },
 ];
 
-/** Built-ins switched on for a run: defaults, then the workspace's choices. */
-export function activeBuiltins(platform: 'web' | 'native' | 'desktop', choices: Record<string, boolean> | undefined, allOff = false): ExceptionRule[] {
+/**
+ * Built-ins switched on for a run: defaults, then the workspace's choices.
+ * A built-in retry never retries fewer times than the default level would
+ * (stepRetries), and "slow page", which stands in for the default retry, is
+ * left out when step retries are 0.
+ */
+export function activeBuiltins(platform: 'web' | 'native' | 'desktop', choices: Record<string, boolean> | undefined, allOff = false, defaultRetries = 1): ExceptionRule[] {
   if (allOff) return [];
   return BUILTIN_HANDLERS
     .filter((b) => b.platforms.includes(platform) && (choices?.[b.rule.id] ?? b.defaultOn))
-    .map((b) => b.rule);
+    .filter((b) => !(b.rule.id === 'builtin:slow-page' && defaultRetries <= 0))
+    .map((b) => (b.rule.action === 'retry' ? { ...b.rule, retries: Math.max(b.rule.retries ?? 1, defaultRetries) } : b.rule));
 }
