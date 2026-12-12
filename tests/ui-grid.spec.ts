@@ -6,6 +6,7 @@ import { test, expect } from '@playwright/test';
 import { execSync } from 'node:child_process';
 import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { startServer } from '../src/server/index.js';
 import { findChromedriver } from '../src/grid/catalog.js';
 import { ROOT, TMP, type Server } from './helpers.js';
@@ -54,7 +55,9 @@ test('grid page: connect snippet, sessions, command log with screenshots, video,
   await expect(page.getByTestId('grid-offer')).toContainText(/Chromium/);
   await page.getByTestId('grid-lang-java').click();
   await expect(page.getByTestId('grid-snippet')).toContainText('new RemoteWebDriver(new URL("http://localhost:');
-  await expect(page.getByTestId('grid-health')).toContainText('1 of 4 running');
+  // The grid allows GRID_MAX_SESSIONS, else 2 per CPU core (at least 4): see src/grid/hub.ts.
+  const maxSessions = Number(process.env.GRID_MAX_SESSIONS) || Math.max(4, 2 * os.cpus().length);
+  await expect(page.getByTestId('grid-health')).toContainText(`1 of ${maxSessions} running`);
 
   const rows = page.getByTestId('grid-row');
   await expect(rows).toHaveCount(2);
