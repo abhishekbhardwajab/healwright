@@ -32,6 +32,26 @@ export interface GridBrowser {
   driverArgs?: string[];
   /** Shown in the dashboard. */
   label?: string;
+  /**
+   * The same build as a headless-only shell (Playwright's chromium-headless-shell). Headless
+   * sessions use it when set: about half the CPU and memory of the full browser per session,
+   * so a grid machine runs about twice as many sessions at the same speed (docs/PARALLEL.md).
+   * GRID_HEADLESS_SHELL=false turns it off.
+   */
+  headlessBinary?: string;
+}
+
+/** Playwright's headless shell next to its full Chromium (same build number), if installed. */
+export function headlessShellFor(chromiumPath: string, exists: (p: string) => boolean = existsSync): string | undefined {
+  const m = /^(.*[\\/])chromium-(\d+)[\\/]/.exec(chromiumPath);
+  if (!m) return undefined;
+  const root = `${m[1]}chromium_headless_shell-${m[2]}`;
+  const names: Record<string, string[]> = {
+    linux: ['chrome-headless-shell-linux64/chrome-headless-shell', 'chrome-linux/headless_shell'],
+    darwin: ['chrome-headless-shell-mac-arm64/chrome-headless-shell', 'chrome-headless-shell-mac-x64/chrome-headless-shell', 'chrome-mac/headless_shell'],
+    win32: ['chrome-headless-shell-win64/chrome-headless-shell.exe', 'chrome-win/headless_shell.exe'],
+  };
+  return (names[process.platform] ?? []).map((n) => path.join(root, n)).find((p) => exists(p));
 }
 
 const which = (cmd: string): string | undefined => {
@@ -95,7 +115,7 @@ export function parseCatalog(json: string): GridBrowser[] {
   return v.map((b, i) => {
     const o = b as Partial<GridBrowser>;
     if (typeof o.browserName !== 'string' || typeof o.binary !== 'string' || typeof o.driver !== 'string') throw new Error(`GRID_BROWSERS[${i}] needs browserName, binary and driver`);
-    return { browserName: o.browserName, binary: o.binary, driver: o.driver, ...(typeof o.version === 'string' ? { version: o.version } : {}), ...(typeof o.channel === 'string' ? { channel: o.channel } : {}), ...(Array.isArray(o.driverArgs) ? { driverArgs: o.driverArgs.map(String) } : {}), ...(typeof o.label === 'string' ? { label: o.label } : {}) };
+    return { browserName: o.browserName, binary: o.binary, driver: o.driver, ...(typeof o.version === 'string' ? { version: o.version } : {}), ...(typeof o.channel === 'string' ? { channel: o.channel } : {}), ...(Array.isArray(o.driverArgs) ? { driverArgs: o.driverArgs.map(String) } : {}), ...(typeof o.label === 'string' ? { label: o.label } : {}), ...(typeof o.headlessBinary === 'string' ? { headlessBinary: o.headlessBinary } : {}) };
   });
 }
 
@@ -109,7 +129,10 @@ export function detectCatalog(env: NodeJS.ProcessEnv = process.env, exists: (p: 
     let pw: string | undefined;
     try { pw = chromium.executablePath(); } catch { pw = undefined; }
     // A driver a few versions off its browser usually works: let it start, the dashboard shows both versions.
-    if (pw && exists(pw)) out.push({ browserName: 'chromium', label: "Chromium (Playwright's build)", binary: pw, driver: cd, driverArgs: ['--disable-build-check'] });
+    if (pw && exists(pw)) {
+      const shell = env.GRID_HEADLESS_SHELL === 'false' ? undefined : headlessShellFor(pw, exists);
+      out.push({ browserName: 'chromium', label: "Chromium (Playwright's build)", binary: pw, driver: cd, driverArgs: ['--disable-build-check'], ...(shell ? { headlessBinary: shell } : {}) });
+    }
     for (const c of CHANNEL_BINARIES.filter((x) => x.browserName === 'chrome')) {
       const bin = (c.paths[process.platform] ?? []).find((p) => exists(p));
       if (bin) out.push({ browserName: 'chrome', channel: c.channel, label: c.label, binary: bin, driver: cd, driverArgs: ['--disable-build-check'] });

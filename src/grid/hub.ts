@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { assertRequestAllowed, type BrowserNetworkPolicy } from '../net/browserGuard.js';
@@ -62,7 +63,8 @@ const SHOT_GAP_MS = 400;
 const num = (v: string | undefined) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
 
 export function gridOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): GridOptions {
-  const max = num(env.GRID_MAX_SESSIONS) ?? 4;
+  // Two sessions per CPU core (at least 4): measured reliable in docs/PARALLEL.md.
+  const max = num(env.GRID_MAX_SESSIONS) ?? Math.max(4, 2 * os.cpus().length);
   const shots = env.GRID_SCREENSHOTS?.toLowerCase();
   return {
     maxSessions: max,
@@ -516,5 +518,6 @@ export class GridHub {
     clearInterval(this.sweeper);
     for (const w of [...this.queue]) w.fail(new NodeError(500, 'session not created', 'The server is shutting down'));
     await Promise.all([...this.live.keys()].map((id) => this.end(id, 'stopped', 'The server shut down')));
+    await this.deps.store.drain?.();
   }
 }
