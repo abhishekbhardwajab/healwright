@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { HEALWRIGHT_CAP } from './types.js';
+import { stripUnsafeAppiumCaps } from '../mobile/settings.js';
 import type { GridBrowser } from './catalog.js';
 
 /**
@@ -116,20 +117,65 @@ export function stripHubCaps(caps: Record<string, unknown>): Record<string, unkn
 }
 
 const OPTIONS_KEY: Record<string, string> = { chrome: 'goog:chromeOptions', chromium: 'goog:chromeOptions', MicrosoftEdge: 'ms:edgeOptions' };
-/** Browser flags clients may not set on a shared server: they would reach outside the session's sandbox or profile. */
-const FORBIDDEN_ARGS = /^--(user-data-dir|remote-debugging-(port|address|pipe)|load-extension|disable-extensions-except|proxy-server|proxy-pac-url|host-resolver-rules|host-rules|enable-logging|log-file|utility-cmd-prefix|renderer-cmd-prefix|gpu-launcher|browser-subprocess-path|no-sandbox)(=|$)/i;
-
 /**
- * The capabilities the local driver gets: the client's own browser options,
- * with the binary, headless mode and the server's flags filled in, and the
- * flags a shared server cannot allow removed.
+ * Browser flags clients may not set on a shared server: they would reach outside the session's
+ * sandbox or profile, run other programs, or read or write files on the server.
+ *
+ * Chrome takes a switch with "--", "-" or no dashes at all (chromedriver adds "--"), so the check
+ * is on the bare switch name, and by family: anything that names a program to launch, a file or
+ * folder to use, a proxy, the network resolver, a debugging channel, extensions or plugins, or
+ * that turns off web security. Positional arguments (start-up URLs, file paths) are dropped too.
  */
+const FORBIDDEN_SWITCH = /(prefix|launcher|wrapper|gdb|^(?:user-data|crash|disk-cache|homedir)|-dir$|-path$|-file$|^log-file|net-log|-log$|dump|print-to-pdf|screenshot|trace|remote-debugging|remote-allow|debug|devtools|proxy|resolver|host-rules|extension|plugin|pepper|ppapi|nacl|sandbox|zygote|web-security|allow-file|file-access|js-flags|v8|policy|^profile|pack-|install|app-?id|^app$|^kiosk|unsafely|allow-running-insecure|enable-logging|load-|register|utility|renderer-process-limit|single-process|in-process|browser-subprocess|gpu-launcher|test-type|enable-automation|headless)/i;
+
+/** Common switches whose names look like the families above but only turn things off. */
+const HARMLESS_SWITCHES = new Set(['disable-extensions', 'disable-plugins', 'disable-plugins-discovery', 'disable-component-extensions-with-background-pages', 'disable-default-apps', 'no-proxy-server']);
+
+/** The switch name of a Chrome argument ("--Foo=bar", "-foo", "foo=bar" -> "foo"), or undefined when it is not a switch. */
+export function switchName(arg: string): string | undefined {
+  const m = /^\s*(?:--?)?([A-Za-z0-9][A-Za-z0-9_.-]*)(?:=|$)/.exec(arg);
+  return m ? m[1].toLowerCase() : undefined;
+}
+
+/** Is this argument one a grid client may pass to a browser on this server? */
+export function allowedBrowserArg(arg: string): boolean {
+  const name = switchName(arg);
+  if (!name) return false; // not a switch: a start-up URL or file to open
+  if (!/^\s*--?/.test(arg) && !arg.includes('=') && /[/\\:]/.test(arg)) return false;
+  if (FORBIDDEN_SWITCH.test(name) && !HARMLESS_SWITCHES.has(name)) return false;
+  const value = arg.includes('=') ? arg.slice(arg.indexOf('=') + 1) : '';
+  // Values that point at the file system or other programs: absolute or home paths, file: URLs.
+  if (/^\s*["']?(\/|~|\\|[A-Za-z]:[\\/])/.test(value) || /file:/i.test(value)) return false;
+  return true;
+}
+
+/** chromeOptions keys a client may set. Others (binary, debuggerAddress, extensions, localState, minidumpPath, detach, android*) are the server's. */
+const ALLOWED_OPTION_KEYS = new Set(['args', 'prefs', 'excludeSwitches', 'mobileEmulation', 'perfLoggingPrefs', 'windowTypes', 'w3c']);
+/** Preferences that write files or reach the file system (download and save folders, plugins). */
+const FORBIDDEN_PREF = /(dir|path|folder|file|download|savefile|plugins|extensions|profile\.content_settings\.exceptions\.automatic_downloads)/i;
+/** chromedriver's own default switches a client may not remove (each session's own profile, and the automation marker). */
+const KEEP_SWITCHES = new Set(['user-data-dir', 'remote-debugging-port', 'remote-debugging-pipe', 'test-type', 'password-store', 'use-mock-keychain', 'no-service-autorun']);
+
+function cleanPrefs(v: unknown, depth = 0): unknown {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || depth > 6) return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+    if (FORBIDDEN_PREF.test(k)) continue;
+    out[k] = cleanPrefs(x, depth + 1);
+  }
+  return out;
+}
+
 export function localCapabilities(b: GridBrowser, requested: Record<string, unknown>, opts: StartOptions, sandbox = process.env.GRID_CHROMIUM_SANDBOX === 'true' && process.getuid?.() !== 0): Record<string, unknown> {
   const caps = stripHubCaps(requested);
   const key = OPTIONS_KEY[b.browserName] ?? 'goog:chromeOptions';
   for (const k of Object.values(OPTIONS_KEY)) if (k !== key) delete caps[k];
-  const given = (caps[key] && typeof caps[key] === 'object' ? caps[key] : {}) as Record<string, unknown>;
-  const clientArgs = (Array.isArray(given.args) ? given.args : []).map(String).filter((a) => !FORBIDDEN_ARGS.test(a) && !/^--headless/.test(a));
+  const raw = (caps[key] && typeof caps[key] === 'object' && !Array.isArray(caps[key]) ? caps[key] : {}) as Record<string, unknown>;
+  const given: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) if (ALLOWED_OPTION_KEYS.has(k)) given[k] = v;
+  if (given.prefs !== undefined) given.prefs = cleanPrefs(given.prefs);
+  if (given.excludeSwitches !== undefined) given.excludeSwitches = (Array.isArray(given.excludeSwitches) ? given.excludeSwitches : []).map(String).filter((x) => !KEEP_SWITCHES.has(switchName(x) ?? ''));
+  const clientArgs = (Array.isArray(given.args) ? given.args : []).map(String).filter(allowedBrowserArg);
   const args = [...clientArgs];
   if (opts.headless) args.push('--headless=new');
   // Like Playwright, browsers run without Chromium's own sandbox by default: it needs user
@@ -139,10 +185,10 @@ export function localCapabilities(b: GridBrowser, requested: Record<string, unkn
   args.push('--disable-dev-shm-usage', ...(opts.browserArgs ?? []));
   if (!args.some((a) => a.startsWith('--window-size'))) args.push('--window-size=1366,768');
   const options: Record<string, unknown> = { ...given, binary: b.binary, args };
-  // A debugger port the server picks: the video recorder attaches to it. Never one the client chose.
-  delete options.debuggerAddress;
-  delete options.extensions; // packed extensions run code with the browser's rights on a shared server
   caps[key] = options;
+  // A proxy auto-config script read from the server's disk: refused (http(s) PAC URLs are fine).
+  const proxy = caps.proxy as { proxyAutoconfigUrl?: unknown } | undefined;
+  if (proxy && typeof proxy === 'object' && proxy.proxyAutoconfigUrl !== undefined && !/^https?:\/\//i.test(String(proxy.proxyAutoconfigUrl))) delete caps.proxy;
   caps.browserName = b.browserName === 'chromium' ? 'chrome' : b.browserName;
   delete caps.browserVersion; // the driver checks it against the binary; the hub already picked the binary
   return caps;
@@ -211,7 +257,7 @@ export class RelayNode {
   }
 
   async start(requested: Record<string, unknown>, opts: StartOptions): Promise<NodeSession> {
-    const { remoteId, capabilities } = await createSession(this.base, this.authHeader, stripHubCaps(requested), opts.timeoutMs ?? 300_000);
+    const { remoteId, capabilities } = await createSession(this.base, this.authHeader, stripUnsafeAppiumCaps(stripHubCaps(requested)), opts.timeoutMs ?? 300_000);
     const sessionUrl = `${this.base}/session/${remoteId}`;
     const authHeader = this.authHeader;
     return { remoteId, sessionUrl, authHeader, capabilities, async stop() { await deleteSession(sessionUrl, authHeader); } };
