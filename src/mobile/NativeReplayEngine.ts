@@ -13,6 +13,7 @@ import { swipeEnd } from './touch.js';
 import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
 import { handleAppFailure } from '../exceptions/app.js';
 import type { ExceptionPolicy } from '../exceptions/types.js';
+import { safeRegExp } from '../net/safeRegex.js';
 
 export interface NativeReplayDeps {
   artifactsDir: string;
@@ -313,7 +314,7 @@ export class NativeReplayEngine extends EventEmitter {
     }
     const e = await this.resolve(t, step, timeout, a);
     const expected = this.value(as.expected ?? '');
-    const matches = (actual: string, exact: boolean) => (as.regex ? new RegExp(as.expected ?? '').test(actual) : exact ? actual === expected : actual.includes(expected));
+    const matches = (actual: string, exact: boolean) => (as.regex ? safeRegExp(as.expected ?? '').test(actual) : exact ? actual === expected : actual.includes(expected));
     let last = '';
     const check = async (): Promise<boolean> => {
       switch (as.kind) {

@@ -1,5 +1,26 @@
 # Security reviews
 
+## Review 3 (2026-12-12): launch hardening (grid, exporters, mobile, network rules)
+
+Grey-box review of `main` after the grid, exporters, planner, mobile, Windows, environments, test data and network mock work (PRs #13 to #35). Every finding below was confirmed with a working attack before the fix. Regression tests: `tests/security-launch.spec.ts`.
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| L1 | **Critical** | **Run any program on the studio server through the grid.** Browser flags are filtered by a `^--name` deny-list, but Chrome also takes flags written without dashes (chromedriver adds them). A grid client (any editor with an API token, or anyone on the machine in single-user mode) sent `utility-cmd-prefix=/path/script` in `goog:chromeOptions.args`, and Chrome ran it as the server's user. Confirmed: `id` ran as root in the test container. | Flags are checked by bare switch name, whatever the dashes, against families that launch programs, name files or folders, proxies, the resolver, debugging, extensions, plugins or turn off web security; positional arguments (start-up URLs, paths) and values that are paths or `file:` URLs are dropped. |
+| L2 | **High** | **Read and write server files through the grid.** `POST /url` checked only cloud metadata, so `file:///etc/...` opened and `GET /source` returned the file. Chrome DevTools pass-through (`/goog/cdp/execute`, `/chromium/send_command…`) also opened `file:` pages and set the download folder anywhere on disk (`Browser.setDownloadBehavior`). | Grid navigation allows only http(s), `about:blank` and `data:`. DevTools pass-through is refused on local sessions unless `GRID_ALLOW_CDP=true` (single-user grids you trust); relays are not affected. |
+| L3 | **High** | **Write files anywhere through browser options.** `goog:chromeOptions.prefs` (`download.default_directory`, `savefile.default_directory`), `minidumpPath`, `localState`, `detach` and `--log-net-log=/path` were passed through: a page download landed in any folder the server can write. | Only `args`, `prefs`, `excludeSwitches`, `mobileEmulation`, `perfLoggingPrefs`, `windowTypes` and `w3c` reach the driver; preferences that name folders, files, downloads, plugins or extensions are dropped; `excludeSwitches` cannot remove the session's own profile or debugging port; PAC files must be http(s). |
+| L4 | **High** | **Code injection in exported Java tests.** Java turns `\u000a` into a line break before it reads comments. A step named `x \u000a Runtime.getRuntime().exec(...); //` became a line of code in the exported Selenium Java / Playwright Java test, and ran on the machine or CI runner of whoever ran it. Confirmed with `javac`. | Comments break up every `\u` (all languages). |
+| L5 | Medium | **One regular expression froze the whole server (ReDoS).** Network rules (`/(a+)+$/`), API checks, URL waits and native/desktop text checks run test authors' patterns in Node; a nested repetition took minutes on a short URL and stopped every request for everyone. | `src/net/safeRegex.ts` refuses nested repetition, back-references and patterns over 500 characters, with a message that explains why; network rules are refused when saved. |
+| L6 | Medium | **Appium capabilities picked programs on the Appium machine.** `appium:chromedriverExecutable` and friends (in a native test's capabilities, or from a grid client through a relay) made Appium run any file. | Refused in test settings and stripped before a session starts (studio, CI and grid relays). |
+
+Also fixed in the crash hunt (see `tests/fuzz-api.spec.ts`): a WebSocket frame of `null` stopped the whole server (any signed-in viewer could do it), and malformed test steps saved through the API broke every page and run that read the workspace.
+
+### Residual risks (Review 3)
+
+- Grid browsers still run without Chromium's own sandbox by default (`GRID_CHROMIUM_SANDBOX=true` turns it on where the host allows it). A browser exploit in a page under test runs as the server's user: run the grid as an unprivileged user, in its own container.
+- Environment secrets: an editor can write a test that types a secret into a page they control. Protect production environments (`protected`) and keep editor rights to people you would give the secret to.
+- Network rules, waits and checks still run regular expressions in the server process; the safety check refuses the known catastrophic shapes, not every slow pattern.
+
 ## Review 2 (2026-12-05): team, SSO, extension, CI upload, alerts, code export
 
 Grey-box review of `main` after PRs #5 to #12, plus a load test (docs/LOAD_TEST.md). Regression tests: `tests/security-sweep.spec.ts`.
@@ -23,6 +44,7 @@ Checked and held up: OIDC (PKCE, state cookie, nonce, issuer/audience/expiry, no
 - Single-user mode (`AUTH_MODE=none`) serves screenshots without auth on loopback; anyone on the same machine can read them.
 - `X-Forwarded-Proto` is trusted for the cookie `Secure` flag; run behind a proxy that sets it.
 - No TLS in the studio itself; terminate TLS at a proxy.
+- WebDriver runs (`engine: "webdriver"`) only go to servers listed in `WEBDRIVER_URL` / `WEBDRIVER_ALLOWED_URLS`, and the studio refuses browser-binary capabilities (`goog:chromeOptions`, `moz:firefoxOptions`…). The browser on that server is outside `BROWSER_NETWORK`: a grid's browsers reach whatever the grid's network reaches. Upload steps send paths on the studio's machine, which only a local driver can read.
 - **WebDriver grid** (`/wd/hub`, docs/GRID.md): grid browsers are driven by the client, so page sub-requests are not filtered and only navigations (`POST /url`) are checked against `BROWSER_NETWORK`; metadata host names never resolve, but metadata IP literals reached from a page script or link are not blocked. Clients cannot set flags that leave the session's sandbox (profile dir, debugging port, proxy, resolver rules, extensions). Run grid browsers in a network that only reaches what you test, or set `GRID=off`.
 
 ### Hardening checklist for a shared studio

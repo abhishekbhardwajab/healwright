@@ -81,7 +81,7 @@ Retries are counted per rule and per step. A run handles at most `maxHandledPerR
 
 A built-in that retries never retries fewer times than your step retries setting would (with `stepRetries: 3`, a stale element is retried 3 times), and "Slow page", which stands in for the default retry, is off when step retries are 0. Waiting for network idle stops after 5 s, for pages that poll or keep a socket open.
 
-Android, iOS and Windows desktop runs use the same chain; of the recovery steps only `wait` (and `pressKey` on Windows) apply there, and web-only built-ins are left out.
+Android, iOS, Windows desktop and WebDriver-engine (Selenium grid) runs use the same chain (on the WebDriver engine a whole group is not re-run); of the recovery steps only `wait` (and `pressKey` on Windows) apply there, and web-only built-ins are left out.
 
 ## In the studio
 

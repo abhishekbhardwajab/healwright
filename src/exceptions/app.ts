@@ -1,4 +1,4 @@
-import type { Action, StepResult } from '../model/actions.js';
+import type { Action, StepResult, UseFlowAction } from '../model/actions.js';
 import { classifyError } from './classify.js';
 import { describeRecovery, targetText, type Counters, type ExceptionHandler } from './handler.js';
 import type { HandledException } from './types.js';
@@ -19,11 +19,13 @@ export async function handleAppFailure(o: {
   log: (level: 'info' | 'warn' | 'error', msg: string) => void;
   sleep: (ms: number) => Promise<unknown>;
   pressKey?: (key: string) => Promise<unknown>;
+  /** Shared-steps groups around the step, innermost first. */
+  groups?: UseFlowAction[];
 }): Promise<'retry' | 'continue' | 'fail'> {
   const { a, step } = o;
   const message = step.error ?? '';
   const kinds = classifyError(message, a.type);
-  const d = o.guard.decide({ message, kinds, stepType: a.type, url: a.metadata.url, targetText: targetText(a.target) }, a, [], 'step', o.counters);
+  const d = o.guard.decide({ message, kinds, stepType: a.type, url: a.metadata.url, targetText: targetText(a.target) }, a, o.groups ?? [], 'step', o.counters);
   if (d.level === 'default' && d.action === 'fail' && !d.passedUp.length) return 'fail';
   const h: HandledException = {
     attempt: o.attempt, kinds, error: message.split('\n')[0].slice(0, 300), level: d.level, source: d.source,

@@ -16,6 +16,7 @@
     "demo:screenshots": "tsx scripts/demo-screenshots.ts",
     "load-test": "tsx scripts/load-test.ts",
     "fuzz": "tsx scripts/fuzz-api.ts",
+    "parallel-load": "tsx scripts/parallel-load.ts",
     "demo:pages": "tsx scripts/page-screenshots.ts"
   },
   "author": "",

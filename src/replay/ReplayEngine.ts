@@ -32,6 +32,7 @@ import { changedRegions, comparePng } from '../visual/compare.js';
 import { ExceptionHandler, describeRecovery, targetText, type Counters, type Decision } from '../exceptions/handler.js';
 import { classifyError, type StepFailure } from '../exceptions/classify.js';
 import type { ExceptionPolicy, HandledException, RecoveryStep } from '../exceptions/types.js';
+import { safeRegExp } from '../net/safeRegex.js';
 
 /** Baselines for visual snapshot steps. */
 export interface SnapshotDeps {
@@ -78,7 +79,7 @@ export interface ReplayDeps {
   exceptions?: ExceptionPolicy;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'environment' | 'confirmProtected' | 'network' | 'exceptions' | 'builtinHandlers'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'environment' | 'confirmProtected' | 'network' | 'engine' | 'webdriver' | 'exceptions' | 'builtinHandlers'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -884,7 +885,7 @@ export class ReplayEngine extends EventEmitter {
       case 'wait':
         if (a.wait === 'timeout') await page.waitForTimeout(a.ms ?? 1000);
         else if (a.wait === 'loadState') await page.waitForLoadState(a.loadState ?? 'load', { timeout });
-        else if (a.wait === 'url') await page.waitForURL(new RegExp(a.urlPattern ?? '.*'), { timeout });
+        else if (a.wait === 'url') await page.waitForURL(safeRegExp(a.urlPattern ?? '.*'), { timeout });
         else if (a.target) await (await L(a.target)).waitFor({ state: a.wait === 'elementHidden' ? 'hidden' : 'visible', timeout });
         break;
       case 'assert': await this.assert(a, page, step, timeout); break;

@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { normalizeRows } from '../data/csv.js';
 import express from 'express';
@@ -19,6 +20,7 @@ import { NativeRecorderSession } from '../mobile/NativeRecorderSession.js';
 import { createEngine, type Engine } from '../replay/engines.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import { appiumServersForDisplay, isNativeMobile } from '../mobile/appium.js';
+import { allowedWebDriverUrls, checkStudioWebDriverTarget, resolveWebDriverUrl, webDriverServersForDisplay } from '../replay/webdriverTarget.js';
 import { sanitizeTargetFields } from '../mobile/settings.js';
 import { JsonFileStore } from '../store/Store.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
@@ -123,6 +125,9 @@ export interface ServerConfig {
   extensionOrigins?: string[];
   maxSessions?: number;
   maxExecutions?: number;
+  /** Runs that may wait for a free slot (default 200) and per workspace (default 50); past that, 429. */
+  maxQueuedExecutions?: number;
+  maxQueuedPerWorkspace?: number;
   executionTimeoutMs?: number;
   /**
    * Encrypt db.json at rest (AES-256-GCM). Default true. The key comes from
@@ -217,6 +222,13 @@ function answerOverHttp1(server: import('node:http').Server, req: IncomingMessag
   else socket.on('data', onData);
 }
 
+/** Studio runs at once by default: MAX_EXECUTIONS, else two per CPU core (at least 4). Measured in docs/PARALLEL.md. */
+export function defaultMaxExecutions(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.MAX_EXECUTIONS);
+  if (Number.isInteger(n) && n > 0) return n;
+  return Math.max(4, 2 * os.cpus().length);
+}
+
 export async function startServer(cfg: ServerConfig) {
   const artifactsDir = path.join(cfg.dataDir, 'artifacts');
   const snapshots: SnapshotStore = cfg.snapshots ?? new FileSnapshotStore(path.join(cfg.dataDir, 'snapshots'));
@@ -242,6 +254,18 @@ export async function startServer(cfg: ServerConfig) {
   /** Which workspace each recording session belongs to, and who started it. */
   const sessionMeta = new Map<string, { workspaceId: string; userId: string; target: Pick<TestCase, 'platform' | 'app' | 'device'> }>();
   const runs = new Map<string, Engine>();
+  /**
+   * Studio runs: maxRunning at once (default two per CPU core, at least 4; MAX_EXECUTIONS or
+   * cfg.maxExecutions), the rest wait first come, first served, up to maxQueued
+   * (MAX_QUEUED_EXECUTIONS, default 200; 50 per workspace so one team cannot fill it).
+   * Before, the third run at once was refused. See docs/PARALLEL.md.
+   */
+  const maxRunning = cfg.maxExecutions ?? defaultMaxExecutions();
+  const maxQueued = cfg.maxQueuedExecutions ?? (Number(process.env.MAX_QUEUED_EXECUTIONS) > 0 ? Number(process.env.MAX_QUEUED_EXECUTIONS) : 200);
+  const maxQueuedPerWorkspace = Math.min(maxQueued, cfg.maxQueuedPerWorkspace ?? 50);
+  const runQueue: Array<{ id: string; workspaceId: string; begin: () => void }> = [];
+  let activeRuns = 0;
+  const pumpRuns = () => { while (activeRuns < maxRunning && runQueue.length) runQueue.shift()!.begin(); };
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
   const windowsApps = cfg.windows?.allowedApps ?? allowedAppsFromEnv();
@@ -298,7 +322,7 @@ export async function startServer(cfg: ServerConfig) {
     if (!req.path.startsWith('/fixtures')) {
       res.setHeader('X-Frame-Options', 'DENY');
       res.setHeader('Content-Security-Policy',
-        "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'");
+        "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'");
     }
     if (!hostOk(req)) return res.status(403).json({ error: 'forbidden host' });
     if (stateChanging(req.method) && !originOk(req)) return res.status(403).json({ error: 'cross-origin request blocked' });
@@ -772,11 +796,13 @@ export async function startServer(cfg: ServerConfig) {
     return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright', editorLanguage: 'typescript', warnings: skipped };
   }));
   // Mobile: device profiles for web emulation, and the app driver servers native tests may use.
-  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() } })));
+  app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() }, webdriver: { servers: webDriverServersForDisplay() } })));
 
   // --- executions ---------------------------------------------------------------------
   app.post('/api/tests/:id/run', wrap(async (req) => {
-    if (runs.size >= (cfg.maxExecutions ?? 2)) throw new Error('Execution capacity reached; try again shortly');
+    // More runs than slots wait in the queue (they show as "queued"); only a full queue refuses.
+    if (runQueue.length >= maxQueued) throw new HttpError(429, `The run queue is full (${maxQueued} waiting, ${maxRunning} running); try again shortly`);
+    if (runQueue.filter((q) => q.workspaceId === (req.params.id && store.getTest(req.params.id)?.projectId)).length >= maxQueuedPerWorkspace) throw new HttpError(429, `This workspace already has ${maxQueuedPerWorkspace} runs waiting; try again shortly`);
     if ((req.body as { options?: ExecutionOptions }).options?.headless === false && !liveBrowserAvailable()) {
       throw new Error('Live browser needs a display. Run the studio on your desktop, or start it with "xvfb-run npm start" on a server.');
     }
@@ -788,6 +814,13 @@ export async function startServer(cfg: ServerConfig) {
     if (options.network !== undefined) options.network = rulesOr400(options.network);
     if (options.exceptions !== undefined) options.exceptions = resolveRecoveryFlows(exceptionRulesOr400(options.exceptions, 'Run exception rules'), workspaceFlows(store, t.projectId));
     if (options.builtinHandlers !== undefined) options.builtinHandlers = options.builtinHandlers !== false;
+    if (options.engine !== undefined && options.engine !== 'playwright' && options.engine !== 'webdriver') throw new Error('engine must be playwright or webdriver');
+    if (options.engine === 'webdriver') {
+      if (t.platform && t.platform !== 'web') throw new Error('The WebDriver engine replays web tests; app tests already run over WebDriver');
+      if (liveSessionId) throw new Error('Replaying inside the recording session uses its own browser; turn off "run in the recording session" to run on a WebDriver server.');
+      options.webdriver = checkStudioWebDriverTarget(options.webdriver);
+      resolveWebDriverUrl(options.webdriver.url, allowedWebDriverUrls()); // not allowed: 400 before anything starts
+    } else delete options.webdriver;
     if (options.browser !== undefined) {
       if (!isBrowserName(options.browser)) throw new Error('browser must be chromium, firefox or webkit');
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
@@ -822,6 +855,8 @@ export async function startServer(cfg: ServerConfig) {
     access.log(p, { workspaceId: t.projectId, action: 'run.started', targetType: 'execution', targetId: engine.execution.id, testId: t.id, details: { name: t.name } });
     const prevMode = live?.mode;
     if (live) await live.setMode('off'); // never record our own replay
+    const begin = () => {
+    activeRuns++;
     const timeout = setTimeout(() => engine.stop(), cfg.executionTimeoutMs ?? 5 * 60_000);
     void engine.run().then((e) => {
       clearTimeout(timeout);
@@ -868,8 +903,15 @@ export async function startServer(cfg: ServerConfig) {
       try { store.saveExecution(e); } catch { /* store unavailable */ }
       broadcastTo(t.projectId, { t: 'execution', execution: e });
       if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode).catch(() => {});
-    });
-    return { executionId: engine.execution.id };
+    }).finally(() => { activeRuns--; pumpRuns(); });
+    };
+    if (activeRuns < maxRunning && !runQueue.length) begin();
+    else {
+      runQueue.push({ id: engine.execution.id, workspaceId: t.projectId, begin });
+      engine.execution.logs.push({ ts: Date.now(), level: 'info', message: `Waiting for a free slot (${runQueue.length} in the queue, ${maxRunning} run at once)` });
+      broadcastTo(t.projectId, { t: 'execution', execution: engine.execution });
+    }
+    return { executionId: engine.execution.id, ...(engine.execution.status === 'queued' && runQueue.some((q) => q.id === engine.execution.id) ? { queued: runQueue.length } : {}) };
   }));
   // --- visual snapshots: baselines --------------------------------------------------
   const BROWSERS = ['chromium', 'firefox', 'webkit'];
@@ -1020,6 +1062,9 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/executions/:id/stop', wrap((req) => {
     const e = execution(req, req.params.id, 'editor');
     runs.get(e.id)?.stop();
+    // A queued run that is stopped starts at once and ends straight away, instead of waiting its turn.
+    const qi = runQueue.findIndex((q) => q.id === e.id);
+    if (qi >= 0) { const [q] = runQueue.splice(qi, 1); q.begin(); }
   }));
   app.get('/api/executions/:id', wrap((req) => execution(req, req.params.id, 'viewer')));
   app.get('/api/tests/:id/executions', wrap((req) => store.listExecutions(test(req, req.params.id, 'viewer').id)));
@@ -1060,6 +1105,7 @@ export async function startServer(cfg: ServerConfig) {
       for (const s of sessions.values()) await s.stop();
       // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);
+      runQueue.length = 0; // queued runs never start
       for (const r of runs.values()) r.stop();
       store.flushNow();
       for (const c of clients.keys()) c.terminate();

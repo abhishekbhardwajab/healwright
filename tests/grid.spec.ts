@@ -6,6 +6,7 @@
  * browser/version selection, the session log, screenshots, video and the
  * dashboard API.
  */
+import os from 'node:os';
 import { test, expect } from '@playwright/test';
 import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
@@ -152,7 +153,7 @@ test.describe('browser sessions', () => {
   test('a raw W3C client: session log, screenshots, video, executor, dashboard API', async () => {
     const { server, base } = await boot('raw');
     const wd = new Wd(`${base}/wd/hub`);
-    expect((await wd.call('GET', '/status')).value).toMatchObject({ ready: true, maxSessions: 4 });
+    expect((await wd.call('GET', '/status')).value).toMatchObject({ ready: true, maxSessions: Math.max(4, 2 * os.cpus().length) });
     const r = await wd.start({ browserName: 'chrome', 'healwright:options': { name: 'Checkout smoke', build: 'build-7', project: 'shop' }, 'goog:chromeOptions': { args: ['--lang=en-US'] } });
     expect(r.status).toBe(200);
     expect(r.value.capabilities.browserName).toMatch(/chrome/i);
@@ -390,7 +391,7 @@ test.describe('relays, quotas and sign-in', () => {
     expect(JSON.parse(res.slice(res.indexOf('\r\n\r\n') + 4)).value.sessionId).toMatch(/^[a-f0-9]{32}$/);
     // The studio API answers the same way.
     const api = await raw('GET /api/grid/status HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAEAAEAAAAIAAAAB\r\n\r\n');
-    expect(api).toMatch(/^HTTP\/1\.1 200[\s\S]*"maxSessions":4/);
+    expect(api).toMatch(new RegExp(`^HTTP/1\\.1 200[\\s\\S]*"maxSessions":${Math.max(4, 2 * os.cpus().length)}`));
     // Other upgrades than WebSocket on /ws are refused.
     expect(await raw('GET /wd/hub/status HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: x\r\n\r\n')).toBe('');
     await server.grid!.close();
