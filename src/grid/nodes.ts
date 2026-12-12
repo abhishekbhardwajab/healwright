@@ -173,7 +173,9 @@ export class LocalNode {
       await new Promise((r) => setTimeout(r, 100));
     }
     try {
-      const { remoteId, capabilities } = await createSession(base, undefined, localCapabilities(b, requested, opts), opts.timeoutMs ?? 60_000);
+      // Headless sessions run in the lighter headless shell of the same build when there is one.
+      const useShell = opts.headless && !!b.headlessBinary && process.env.GRID_HEADLESS_SHELL !== 'false';
+      const { remoteId, capabilities } = await createSession(base, undefined, localCapabilities(useShell ? { ...b, binary: b.headlessBinary! } : b, requested, opts), opts.timeoutMs ?? 60_000);
       const key = OPTIONS_KEY[b.browserName] ?? 'goog:chromeOptions';
       const debuggerAddress = (capabilities[key] as { debuggerAddress?: string } | undefined)?.debuggerAddress;
       const sessionUrl = `${base}/session/${remoteId}`;

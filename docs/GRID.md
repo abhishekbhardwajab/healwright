@@ -149,7 +149,7 @@ A `find element` that misses is logged but not counted as an error, because wait
 
 | Env var | Default | |
 |---|---|---|
-| `GRID_MAX_SESSIONS` | 4 | Sessions at once on this server (all users) |
+| `GRID_MAX_SESSIONS` | 2 per CPU core (at least 4) | Sessions at once on this server (all users); more wait in the queue |
 | `GRID_MAX_SESSIONS_PER_USER` | = max | Sessions at once per person |
 | `GRID_QUEUE_TIMEOUT` | 60 s | How long a new session waits for a free slot |
 | `GRID_IDLE_TIMEOUT` | 300 s | A session with no command for this long is ended (`timeout`) |

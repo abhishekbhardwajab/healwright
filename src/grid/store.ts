@@ -1,4 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFile } from 'node:fs/promises';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { GridCommand, GridSession, GridSessionStatus } from './types.js';
 
@@ -20,6 +21,8 @@ export interface GridSessionStore {
   /** Folder for files written by other processes (the video encoder). */
   sessionDir(tenant: string, id: string): string;
   delete(tenant: string, id: string): void;
+  /** Waits for buffered writes (shutdown). */
+  drain?(): Promise<void>;
 }
 
 export interface GridSessionQuery {
@@ -44,12 +47,37 @@ export class FileGridStore implements GridSessionStore {
     return path.join(this.root, tenant);
   }
 
+  private made = new Set<string>();
   sessionDir(tenant: string, id: string) {
     if (!SAFE_ID.test(id)) throw new Error('bad session id');
     const d = path.join(this.tenantDir(tenant), id);
-    mkdirSync(d, { recursive: true });
+    if (!this.made.has(d)) { mkdirSync(d, { recursive: true }); this.made.add(d); }
     return d;
   }
+
+  /**
+   * Command log lines waiting to be written, per file. Every WebDriver command adds a line;
+   * with many sessions at once, a synchronous write per command held up the hub (and every
+   * other request) behind the disk. Lines are written together, off the event loop, once per tick.
+   */
+  private pending = new Map<string, string[]>();
+  private flushingLines = new Map<string, string[]>();
+  private flushing?: Promise<void>;
+  private scheduleFlush() {
+    if (this.flushing) return;
+    this.flushing = new Promise<void>((resolve) => setImmediate(async () => {
+      const batch = this.pending;
+      this.pending = new Map();
+      this.flushingLines = batch;
+      await Promise.all([...batch].map(([f, lines]) => appendFile(f, lines.join('')).catch(() => { /* disk full or deleted: the session goes on */ })));
+      this.flushingLines = new Map();
+      this.flushing = undefined;
+      if (this.pending.size) this.scheduleFlush();
+      resolve();
+    }));
+  }
+  /** Waits until every logged command is on disk (tests, shutdown). */
+  async drain() { while (this.flushing) await this.flushing; }
 
   private load(tenant: string): Map<string, GridSession> {
     let m = this.index.get(tenant);
@@ -96,14 +124,19 @@ export class FileGridStore implements GridSessionStore {
   }
 
   appendCommand(tenant: string, id: string, c: GridCommand) {
-    appendFileSync(path.join(this.sessionDir(tenant, id), 'commands.jsonl'), JSON.stringify(c) + '\n');
+    const f = path.join(this.sessionDir(tenant, id), 'commands.jsonl');
+    const list = this.pending.get(f);
+    if (list) list.push(JSON.stringify(c) + '\n'); else this.pending.set(f, [JSON.stringify(c) + '\n']);
+    this.scheduleFlush();
   }
 
   commands(tenant: string, id: string): GridCommand[] {
     if (!SAFE_ID.test(id)) return [];
     const f = path.join(this.tenantDir(tenant), id, 'commands.jsonl');
-    if (!existsSync(f)) return [];
-    return readFileSync(f, 'utf8').split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l) as GridCommand]; } catch { return []; } });
+    // Lines still waiting for the disk are part of the log too (written lines first, in order).
+    const waiting = [...(this.flushingLines.get(f) ?? []), ...(this.pending.get(f) ?? [])].join('');
+    const onDisk = existsSync(f) ? readFileSync(f, 'utf8') : '';
+    return (onDisk + waiting).split('\n').filter(Boolean).flatMap((l) => { try { return [JSON.parse(l) as GridCommand]; } catch { return []; } });
   }
 
   saveFile(tenant: string, id: string, name: string, data: Buffer) {
@@ -120,6 +153,9 @@ export class FileGridStore implements GridSessionStore {
   delete(tenant: string, id: string) {
     if (!SAFE_ID.test(id)) return;
     this.load(tenant).delete(id);
+    const d = path.join(this.tenantDir(tenant), id);
+    this.made.delete(d);
+    this.pending.delete(path.join(d, 'commands.jsonl'));
     rmSync(path.join(this.tenantDir(tenant), id), { recursive: true, force: true });
   }
 
