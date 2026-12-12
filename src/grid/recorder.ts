@@ -97,7 +97,7 @@ export class VideoRecorder {
     ws.on('message', (raw) => {
       let m: { method?: string; params?: { data: string; sessionId: number } };
       try { m = JSON.parse(String(raw)); } catch { return; }
-      if (m.method !== 'Page.screencastFrame' || !m.params) return;
+      if (!m || typeof m !== 'object' || m.method !== 'Page.screencastFrame' || !m.params) return;
       this.last = Buffer.from(m.params.data, 'base64');
       this.send(ws, 'Page.screencastFrameAck', { sessionId: m.params.sessionId });
     });

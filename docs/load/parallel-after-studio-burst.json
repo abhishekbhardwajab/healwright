@@ -1,0 +1,30 @@
+{
+  "at": "2026-12-12T14:57:19.828Z",
+  "label": "",
+  "mode": "studio",
+  "cpus": 4,
+  "memGb": 16,
+  "results": [
+    {
+      "mode": "studio",
+      "level": 64,
+      "runs": 64,
+      "passed": 58,
+      "failed": 0,
+      "refused": 6,
+      "timedOut": 0,
+      "wallMs": 8718,
+      "runsPerMin": 399,
+      "p50Ms": 4816,
+      "p95Ms": 8186,
+      "maxMs": 8710,
+      "eventLoopP99Ms": 15,
+      "memPeakMb": 1200,
+      "memBaseMb": 801,
+      "reliable": false,
+      "errors": [
+        "refused: This workspace already has 50 runs waiting; try again shortly"
+      ]
+    }
+  ]
+}

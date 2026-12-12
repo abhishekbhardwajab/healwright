@@ -67,11 +67,43 @@ export const teamApi = {
   share: (testId: string, workspaceId: string, mode: 'copy' | 'move') => call<TestCase>('POST', `/api/tests/${testId}/share`, { workspaceId, mode }),
 };
 
+// --- grid ---------------------------------------------------------------------------
+export type GridStatusName = 'queued' | 'running' | 'passed' | 'failed' | 'done' | 'error' | 'timeout' | 'stopped';
+export interface GridCommand { n: number; at: number; method: string; path: string; name: string; detail?: string; status: number; durationMs: number; error?: string; screenshot?: string }
+export interface GridSession {
+  id: string; workspaceId: string; userId: string; name?: string; build?: string; project?: string; status: GridStatusName; reason?: string;
+  node: string; browserName?: string; browserVersion?: string; platformName?: string; requested: Record<string, unknown>;
+  createdAt: number; startedAt?: number; endedAt?: number; lastCommandAt?: number; commands: number; errors: number; screenshots: number;
+  video?: string; annotations?: Array<{ at: number; text: string; level?: 'info' | 'warn' | 'error' }>; live?: boolean;
+}
+export interface GridStatus {
+  ready: boolean; running: number; starting: number; queued: number; maxSessions: number; maxSessionsPerUser: number;
+  queueTimeoutMs: number; idleTimeoutMs: number; maxDurationMs: number; video: boolean; screenshots: string;
+  browsers: Array<{ browserName: string; version?: string; channel?: string; label?: string }>;
+  relays: Array<{ name: string; url: string; match?: Record<string, string[]>; maxSessions?: number; running: number }>;
+}
+export const gridApi = {
+  status: () => call<GridStatus>('GET', '/api/grid/status'),
+  sessions: (q: { workspace?: string; status?: string; build?: string; limit?: number }) => {
+    const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
+    return call<GridSession[]>('GET', `/api/grid/sessions?${p}`);
+  },
+  session: (id: string) => call<{ session: GridSession; commands: GridCommand[] }>('GET', `/api/grid/sessions/${encodeURIComponent(id)}`),
+  stop: (id: string) => call<GridSession>('POST', `/api/grid/sessions/${encodeURIComponent(id)}/stop`),
+  remove: (id: string) => call('DELETE', `/api/grid/sessions/${encodeURIComponent(id)}`),
+  /** A session file as an object URL (sent with the studio token, which an <img src> cannot carry). */
+  async fileUrl(id: string, file: 'video' | `screenshots/${string}`): Promise<string> {
+    const res = await fetch(`/api/grid/sessions/${encodeURIComponent(id)}/${file}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new Error(res.status === 404 ? 'Not found' : res.statusText);
+    return URL.createObjectURL(await res.blob());
+  },
+};
+
 export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),

@@ -24,7 +24,8 @@ import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 import { resolveFlows } from '../flows/resolve.js';
-import type { BrowserName, NetworkRule, TestCase } from '../model/actions.js';
+import type { BrowserName, NetworkRule, TestCase, WebDriverTarget } from '../model/actions.js';
+import { browserFamily, webDriverOrigin } from '../replay/webdriverTarget.js';
 import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
@@ -93,6 +94,13 @@ Running:
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
   --windows-driver <url>   WinAppDriver / Appium URL for Windows desktop tests
                            (default: the test's own, then WINDOWS_DRIVER_URL, APPIUM_URL, http://127.0.0.1:4723)
+  --webdriver <url>        Replay web tests over W3C WebDriver on this server instead of in Playwright:
+                           healwright's grid (http://host:3000/wd/hub), a Selenium Grid, a device cloud or a
+                           driver such as chromedriver. Credentials go in the URL. (default: HEALWRIGHT_WEBDRIVER_URL)
+  --webdriver-browser <b>  Browser to ask the server for, optionally with a version: chrome (default),
+                           MicrosoftEdge, firefox, safari, chrome@147 (default: HEALWRIGHT_WEBDRIVER_BROWSER)
+  --webdriver-platform <p> platformName capability, e.g. linux, windows, "Windows 11", mac
+  --webdriver-caps <json>  Extra capabilities as JSON, or @file.json (vendor options such as goog:chromeOptions)
   --device <name>          Mobile web: run web tests on a phone/tablet profile, e.g. "Pixel 7",
                            "iPhone 15 landscape"; "desktop" turns a test's own emulation off.
                            "--device list" prints the profiles. (default: HEALWRIGHT_DEVICE)
@@ -262,6 +270,10 @@ async function run(args: string[], io: Io): Promise<number> {
       upload: { type: 'string' },
       workspace: { type: 'string' },
       'windows-driver': { type: 'string' },
+      webdriver: { type: 'string' },
+      'webdriver-browser': { type: 'string' },
+      'webdriver-platform': { type: 'string' },
+      'webdriver-caps': { type: 'string' },
       device: { type: 'string' },
     },
   });
@@ -302,6 +314,11 @@ async function run(args: string[], io: Io): Promise<number> {
   try { checkNetworkRules(network); } catch (e) { throw new ConfigError(`--block: ${(e as Error).message}`); }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
+  const webdriver = webDriverOption(values, env, io.cwd);
+  if (webdriver) {
+    if (values.browser) io.err('healwright: --browser is for Playwright runs; with --webdriver, pick the browser with --webdriver-browser');
+    browsers = [browserFamily(webdriver.browserName)];
+  }
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries, 'retries', 0, 0);
   const testTimeoutMs = int(values['test-timeout'], 'test-timeout', 1, 300) * 1000;
@@ -361,7 +378,7 @@ async function run(args: string[], io: Io): Promise<number> {
     return values['allow-no-tests'] ? EXIT.OK : EXIT.CONFIG_ERROR;
   }
   // Browsers are only needed for web tests (Windows desktop tests run through the Windows driver).
-  if (tests.some((t) => (t.test.platform ?? 'web') === 'web')) {
+  if (!webdriver && tests.some((t) => (t.test.platform ?? 'web') === 'web')) {
     const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
     if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
   }
@@ -389,12 +406,12 @@ async function run(args: string[], io: Io): Promise<number> {
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
   const runCount = expandDataRows(tests, dataRows).length;
-  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${webdriver ? `${webdriver.browserName}${webdriver.browserVersion ? ` ${webdriver.browserVersion}` : ''} over WebDriver at ${webDriverOrigin(webdriver.url)}` : browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}, data seed ${seed})`);
 
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows, network,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
@@ -583,4 +600,23 @@ async function uploadCmd(args: string[], io: Io): Promise<number> {
   catch (e) { throw new ConfigError(`Cannot read ${positionals[0]}: ${(e as Error).message}`); }
   const ok = await sendReport(report, server, values.workspace ?? io.env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? io.env.STUDIO_TOKEN, io);
   return ok ? EXIT.OK : EXIT.TESTS_FAILED;
+}
+
+/** --webdriver and friends -> the runner's WebDriver target (undefined = Playwright). */
+function webDriverOption(values: { webdriver?: string; 'webdriver-browser'?: string; 'webdriver-platform'?: string; 'webdriver-caps'?: string }, env: NodeJS.ProcessEnv, cwd: string): (WebDriverTarget & { url: string }) | undefined {
+  const url = values.webdriver ?? env.HEALWRIGHT_WEBDRIVER_URL;
+  if (!url) {
+    if (values['webdriver-browser'] || values['webdriver-caps'] || values['webdriver-platform']) throw new ConfigError('--webdriver-browser, --webdriver-platform and --webdriver-caps need --webdriver <url>');
+    return undefined;
+  }
+  try { webDriverOrigin(url); } catch (e) { throw new ConfigError(`--webdriver: ${(e as Error).message}`); }
+  const [browserName, browserVersion] = (values['webdriver-browser'] ?? env.HEALWRIGHT_WEBDRIVER_BROWSER ?? 'chrome').split('@');
+  let capabilities: Record<string, unknown> | undefined;
+  const raw = values['webdriver-caps'];
+  if (raw) {
+    const text = raw.startsWith('@') ? readFileSync(path.resolve(cwd, raw.slice(1)), 'utf8') : raw;
+    try { capabilities = JSON.parse(text); } catch (e) { throw new ConfigError(`--webdriver-caps is not valid JSON: ${(e as Error).message}`); }
+    if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities)) throw new ConfigError('--webdriver-caps must be a JSON object');
+  }
+  return { url, browserName: browserName || 'chrome', ...(browserVersion ? { browserVersion } : {}), ...(values['webdriver-platform'] ? { platformName: values['webdriver-platform'] } : {}), ...(capabilities ? { capabilities } : {}) };
 }

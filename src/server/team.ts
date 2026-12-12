@@ -246,7 +246,8 @@ export function mountTeamRoutes(app: express.Express, d: TeamRouteDeps) {
   app.patch('/api/workspaces/:id', wrap((req) => {
     const p = who(req);
     access.require(p, req.params.id, 'owner');
-    const w = store.getWorkspace(req.params.id)!;
+    const w = store.getWorkspace(req.params.id);
+    if (!w) throw notFound('workspace');
     const name = text((req.body as { name?: string }).name, 'Workspace name', 80);
     store.saveWorkspace({ ...w, name });
     access.log(p, { workspaceId: w.id, action: 'workspace.renamed', targetType: 'workspace', targetId: w.id, details: { from: w.name, to: name } });
