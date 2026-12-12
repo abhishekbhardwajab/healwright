@@ -25,6 +25,7 @@ import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
 import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
 import type { IncomingMessage } from 'node:http';
+import { normalizeAction, normalizeActions, normalizeName, normalizeVariables } from '../model/validate.js';
 import { newId, type Action, type ExecutionOptions, type TestCase } from '../model/actions.js';
 import { browserInfo, browserInstalled, browserLabel, closeBrowser, isBrowserName, liveBrowserAvailable } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
@@ -401,7 +402,8 @@ export async function startServer(cfg: ServerConfig) {
       if (limiter && !limiter.take('wsMessages', key).ok) return; // excess input events are dropped
       let msg: { t: string; sessionId: string; ev: InputEvent };
       try { msg = JSON.parse(String(raw)); } catch { return; }
-      if (msg.t !== 'input') return;
+      // A throw here would escape the socket and stop the whole server: check the shape first ("null", [], 1…).
+      if (!msg || typeof msg !== 'object' || msg.t !== 'input' || typeof msg.sessionId !== 'string' || !msg.ev || typeof msg.ev !== 'object') return;
       // Driving a recording is editing the test: editors and owners only.
       const meta = sessionMeta.get(msg.sessionId);
       if (!meta || !access.can(principal, meta.workspaceId, 'editor')) return;
@@ -513,15 +515,23 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/sessions/:id/history', wrap((req) => session(req, req.params.id).history(req.body.kind)));
   app.post('/api/sessions/:id/mode', wrap((req) => session(req, req.params.id).setMode(req.body.mode as RecorderMode)));
   app.post('/api/sessions/:id/tab', wrap((req) => session(req, req.params.id).switchTab(String(req.body.alias))));
-  app.put('/api/sessions/:id/actions', wrap((req) => { const s = session(req, req.params.id); s.actions = req.body.actions as Action[]; s.emit('actions', s.actions); }));
-  app.post('/api/sessions/:id/actions', wrap((req) => { const s = session(req, req.params.id); const a = req.body.action as Action; a.id ||= newId('step'); s.addAction(a, req.body.index); return a; }));
+  app.put('/api/sessions/:id/actions', wrap((req) => { const s = session(req, req.params.id); s.actions = normalizeActions(req.body?.actions); s.emit('actions', s.actions); }));
+  app.post('/api/sessions/:id/actions', wrap((req) => {
+    const s = session(req, req.params.id);
+    const a = normalizeAction(req.body?.action, 'The step');
+    const index = req.body?.index;
+    s.addAction(a, Number.isInteger(index) ? index : undefined);
+    return a;
+  }));
   app.post('/api/sessions/:id/select', wrap((req) => session(req, req.params.id).chooseOption(req.body.target, req.body.values, req.body.pageAlias)));
   app.post('/api/sessions/:id/filechooser', wrap(async (req) => {
     const s = session(req, req.params.id);
     const dir = path.join(uploadsDir, s.id);
     mkdirSync(dir, { recursive: true });
-    const files = (req.body.files as { name: string; dataBase64: string }[]).map((f) => {
-      const name = path.basename(f.name).replace(/[^\w.\- ]/g, '_').slice(0, 100) || 'upload.bin';
+    const list = req.body?.files;
+    if (!Array.isArray(list) || list.some((f) => !f || typeof f !== 'object' || typeof f.dataBase64 !== 'string')) throw new HttpError(400, 'files must be a list of { name, dataBase64 }');
+    const files = (list as { name: unknown; dataBase64: string }[]).map((f) => {
+      const name = path.basename(String(f.name ?? '')).replace(/[^\w.\- ]/g, '_').slice(0, 100) || 'upload.bin';
       const p = path.join(dir, name);
       writeFileSync(p, Buffer.from(f.dataBase64, 'base64'));
       return { name, path: p };
@@ -531,8 +541,9 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/sessions/:id/save', wrap((req) => {
     const p = who(req);
     const s = session(req, req.params.id);
-    const { name, testId } = req.body as { name?: string; testId?: string };
-    const existing = testId ? test(req, testId, 'editor') : undefined;
+    const { name: rawName, testId } = (req.body ?? {}) as { name?: unknown; testId?: unknown };
+    const existing = typeof testId === 'string' && testId ? test(req, testId, 'editor') : undefined;
+    const name = rawName === undefined || rawName === null || rawName === '' ? undefined : normalizeName(rawName, 'Recorded flow');
     const now = Date.now();
     // The test now runs where it was recorded (device, native app).
     const where = sessionMeta.get(s.id)!.target;
@@ -565,8 +576,11 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/tests', wrap((req) => {
     // create or import (accepts an exported JSON test)
     const p = who(req);
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw new HttpError(400, 'Send the test as a JSON object');
     const body = req.body as Partial<TestCase> & { workspaceId?: string };
-    if (!Array.isArray(body.actions ?? [])) throw new Error('actions must be an array');
+    const actions = normalizeActions(body.actions);
+    if (body.workspaceId !== undefined && typeof body.workspaceId !== 'string') throw new HttpError(400, 'workspaceId must be text');
+    if (body.projectId !== undefined && typeof body.projectId !== 'string') delete body.projectId;
     // An explicit workspaceId must be writable. An imported file's projectId is honoured only when it
     // names a workspace here that the caller can write to; otherwise the test lands in their default.
     const wsId = body.workspaceId ? (access.require(p, body.workspaceId, 'editor'), body.workspaceId)
@@ -574,12 +588,12 @@ export async function startServer(cfg: ServerConfig) {
       : access.defaultWorkspaceFor(p);
     const now = Date.now();
     const t = store.saveTest({
-      id: newId('test'), name: body.name ?? 'Imported test', projectId: wsId, createdAt: now, updatedAt: now,
-      viewport: clampViewport(body.viewport), variables: body.variables ?? {}, actions: body.actions ?? [], startUrl: body.startUrl,
+      id: newId('test'), name: normalizeName(body.name, 'Imported test'), projectId: wsId, createdAt: now, updatedAt: now,
+      viewport: clampViewport(body.viewport), variables: normalizeVariables(body.variables), actions, startUrl: typeof body.startUrl === 'string' ? body.startUrl : undefined,
       ...definedOnly(sanitizeTargetFields(body as Record<string, unknown>)),
-      ...(body.dataRows?.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
+      ...(Array.isArray(body.dataRows) && body.dataRows.length ? { dataRows: normalizeRows(body.dataRows) } : {}),
       ...(body.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!body.reuseSession } : {}),
-      ...(body.network?.length ? { network: rulesOr400(body.network) } : {}),
+      ...(body.network !== undefined && body.network !== null && rulesOr400(body.network).length ? { network: rulesOr400(body.network) } : {}),
       createdBy: p.user.id, updatedBy: p.user.id,
     });
     access.log(p, { workspaceId: wsId, action: 'test.created', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
@@ -588,7 +602,14 @@ export async function startServer(cfg: ServerConfig) {
   app.put('/api/tests/:id', wrap((req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
+    if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw new HttpError(400, 'Send the changes as a JSON object');
     const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
+    if (body.actions === null) throw new HttpError(400, 'actions must be a list of steps');
+    if (body.actions !== undefined) body.actions = normalizeActions(body.actions);
+    if (body.name !== undefined) body.name = normalizeName(body.name, t.name);
+    if (body.variables !== undefined) body.variables = normalizeVariables(body.variables);
+    if (body.startUrl !== undefined && body.startUrl !== null && typeof body.startUrl !== 'string') throw new HttpError(400, 'startUrl must be text');
+    if (body.dataRows !== undefined && body.dataRows !== null && !Array.isArray(body.dataRows)) throw new HttpError(400, 'dataRows must be a list');
     // Optional optimistic locking: a client that sends the version it edited gets 409 instead of overwriting a teammate's change.
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
     if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
@@ -723,7 +744,13 @@ export async function startServer(cfg: ServerConfig) {
   }));
   app.post('/api/codegen', wrap((req) => {
     const p = who(req);
-    const body = req.body.test as TestCase;
+    const raw = req.body?.test;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new HttpError(400, 'Send the test to generate code for as "test"');
+    // A draft from the editor may hold half-made steps: leave those out of the code instead of failing.
+    const draftSteps = Array.isArray((raw as TestCase).actions) ? (raw as TestCase).actions : [];
+    const skipped: string[] = [];
+    const steps = draftSteps.flatMap((a, i) => { try { return [normalizeAction(a, `Step ${i + 1}`)]; } catch (e) { skipped.push((e as Error).message); return []; } });
+    const body = { ...(raw as TestCase), name: typeof (raw as TestCase).name === 'string' ? (raw as TestCase).name : 'Recorded flow', variables: normalizeVariables((raw as TestCase).variables && typeof (raw as TestCase).variables === 'object' ? (raw as TestCase).variables : {}), actions: steps };
     // Fill in shared steps from the caller's workspace, so the Code tab shows what will run.
     const ws = typeof body?.projectId === 'string' && access.can(p, body.projectId, 'viewer') ? body.projectId : undefined;
     let full = body;
@@ -735,9 +762,9 @@ export async function startServer(cfg: ServerConfig) {
     const format = typeof req.body.format === 'string' ? req.body.format : 'playwright-ts';
     if (format !== 'playwright-ts') {
       const out = exportTest(full, format, req.body.options);
-      return { code: out.code, language: out.target.id, editorLanguage: out.target.editorLanguage, fileName: out.fileName, warnings: out.warnings };
+      return { code: out.code, language: out.target.id, editorLanguage: out.target.editorLanguage, fileName: out.fileName, warnings: [...skipped, ...out.warnings] };
     }
-    return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright', editorLanguage: 'typescript', warnings: [] };
+    return { code: generatePlaywrightTest(full, req.body.options), language: 'playwright', editorLanguage: 'typescript', warnings: skipped };
   }));
   // Mobile: device profiles for web emulation, and the app driver servers native tests may use.
   app.get('/api/devices', wrap(() => ({ devices: listDevices(), appium: { servers: appiumServersForDisplay() } })));
@@ -819,6 +846,20 @@ export async function startServer(cfg: ServerConfig) {
       broadcastTo(wsNow, { t: 'execution', execution: e });
       access.log(p, { workspaceId: wsNow, action: 'run.finished', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, status: e.status } });
       if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode);
+    }).catch((err: unknown) => {
+      // The engine or the bookkeeping above failed: free the slot and say so, instead of an
+      // unhandled rejection that would leave the run "running" forever (or stop the server).
+      clearTimeout(timeout);
+      runs.delete(engine.execution.id);
+      const e = engine.execution;
+      if (e.status === 'running' || e.status === 'queued') {
+        e.status = 'failed';
+        e.finishedAt = Date.now();
+        e.logs.push({ ts: Date.now(), level: 'error', message: `Run stopped by an internal error: ${(err as Error)?.message ?? String(err)}` });
+      }
+      try { store.saveExecution(e); } catch { /* store unavailable */ }
+      broadcastTo(t.projectId, { t: 'execution', execution: e });
+      if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode).catch(() => {});
     });
     return { executionId: engine.execution.id };
   }));
@@ -1075,6 +1116,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     confluence: process.env.CONFLUENCE_IMPORT !== 'off',
   };
+  // A promise nobody awaited that fails (a browser closed mid-step, a socket gone) must not take the
+  // whole studio down with every running test: log it and keep serving.
+  process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, grid: process.env.GRID === 'off' ? false : undefined }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';

@@ -15,6 +15,7 @@
     "build:extension": "tsx scripts/build-extension.ts",
     "demo:screenshots": "tsx scripts/demo-screenshots.ts",
     "load-test": "tsx scripts/load-test.ts",
+    "fuzz": "tsx scripts/fuzz-api.ts",
     "demo:pages": "tsx scripts/page-screenshots.ts"
   },
   "author": "",

@@ -1,3 +1,4 @@
+import { repairStoredTest } from '../model/validate.js';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { newId, type Execution, type TestCase } from '../model/actions.js';
@@ -208,6 +209,11 @@ export class JsonFileStore implements Store {
         this.db = { ...emptyDb(), ...raw };
         if (this.keys) this.writeNow(); // migrate an existing plaintext store on first start
       }
+      // Tests saved before steps were checked on input may hold steps that crash readers: repair them once.
+      let repaired = 0;
+      for (const t of Object.values(this.db.tests ?? {})) if (t && typeof t === 'object') repaired += repairStoredTest(t as unknown as Record<string, unknown>);
+      for (const [id, t] of Object.entries(this.db.tests ?? {})) if (!t || typeof t !== 'object') { delete this.db.tests[id]; repaired++; }
+      if (repaired) this.flush();
     }
   }
 
