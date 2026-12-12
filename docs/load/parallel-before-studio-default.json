@@ -1,0 +1,110 @@
+{
+  "at": "2026-12-12T14:38:57.602Z",
+  "label": "",
+  "mode": "studio",
+  "cpus": 4,
+  "memGb": 16,
+  "results": [
+    {
+      "mode": "studio",
+      "level": 1,
+      "runs": 2,
+      "passed": 2,
+      "failed": 0,
+      "refused": 0,
+      "timedOut": 0,
+      "wallMs": 1377,
+      "runsPerMin": 87,
+      "p50Ms": 617,
+      "p95Ms": 760,
+      "maxMs": 760,
+      "eventLoopP99Ms": 12,
+      "memPeakMb": 750,
+      "memBaseMb": 633,
+      "reliable": true,
+      "errors": []
+    },
+    {
+      "mode": "studio",
+      "level": 2,
+      "runs": 4,
+      "passed": 4,
+      "failed": 0,
+      "refused": 0,
+      "timedOut": 0,
+      "wallMs": 1453,
+      "runsPerMin": 165,
+      "p50Ms": 724,
+      "p95Ms": 730,
+      "maxMs": 730,
+      "eventLoopP99Ms": 12,
+      "memPeakMb": 815,
+      "memBaseMb": 750,
+      "reliable": true,
+      "errors": []
+    },
+    {
+      "mode": "studio",
+      "level": 3,
+      "runs": 6,
+      "passed": 4,
+      "failed": 0,
+      "refused": 2,
+      "timedOut": 0,
+      "wallMs": 1452,
+      "runsPerMin": 165,
+      "p50Ms": 724,
+      "p95Ms": 730,
+      "maxMs": 730,
+      "eventLoopP99Ms": 12,
+      "memPeakMb": 852,
+      "memBaseMb": 815,
+      "reliable": false,
+      "errors": [
+        "refused: Execution capacity reached; try again shortly"
+      ]
+    },
+    {
+      "mode": "studio",
+      "level": 4,
+      "runs": 8,
+      "passed": 4,
+      "failed": 0,
+      "refused": 4,
+      "timedOut": 0,
+      "wallMs": 1442,
+      "runsPerMin": 166,
+      "p50Ms": 720,
+      "p95Ms": 722,
+      "maxMs": 722,
+      "eventLoopP99Ms": 13,
+      "memPeakMb": 860,
+      "memBaseMb": 845,
+      "reliable": false,
+      "errors": [
+        "refused: Execution capacity reached; try again shortly"
+      ]
+    },
+    {
+      "mode": "studio",
+      "level": 8,
+      "runs": 16,
+      "passed": 4,
+      "failed": 0,
+      "refused": 12,
+      "timedOut": 0,
+      "wallMs": 1452,
+      "runsPerMin": 165,
+      "p50Ms": 723,
+      "p95Ms": 728,
+      "maxMs": 728,
+      "eventLoopP99Ms": 12,
+      "memPeakMb": 849,
+      "memBaseMb": 836,
+      "reliable": false,
+      "errors": [
+        "refused: Execution capacity reached; try again shortly"
+      ]
+    }
+  ]
+}
