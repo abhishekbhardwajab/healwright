@@ -3,6 +3,7 @@ import type { Store } from '../store/Store.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
 import type { Principal } from '../team/auth.js';
+import { normalizeActions } from '../model/validate.js';
 import { newId, type Action, type ActionType, type TestCase } from '../model/actions.js';
 
 type Handler = (req: express.Request, res: express.Response) => unknown;
@@ -87,7 +88,7 @@ export function mountRecordingRoutes(app: express.Express, d: RecordingRouteDeps
     access.require(p, wsId, 'editor');
     if (!store.getWorkspace(wsId)) throw notFound('workspace');
     const body = (req.body ?? {}) as { name?: unknown; startUrl?: unknown; viewport?: { width?: unknown; height?: unknown }; actions?: unknown; recorder?: { name?: unknown; version?: unknown } };
-    const actions = sanitizeRecordedActions(body.actions);
+    const actions = normalizeActions(sanitizeRecordedActions(body.actions));
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 200) : 'Recorded in Chrome';
     const dim = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(Math.round(v), 200), 4000) : fallback);
     const viewport = { width: dim(body.viewport?.width, 1280), height: dim(body.viewport?.height, 800) };

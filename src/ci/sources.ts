@@ -4,6 +4,7 @@ import { NetworkRuleError, checkNetworkRules } from '../network/rules.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import type { TestCase } from '../model/actions.js';
+import { normalizeActions, normalizeVariables } from '../model/validate.js';
 import { JsonFileStore, type Store } from '../store/Store.js';
 import { LocalKeyProvider, isSealed } from '../store/crypto.js';
 import type { LoadedTest } from './types.js';
@@ -36,18 +37,22 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
   for (const a of t.actions) {
     if (!a || typeof a !== 'object' || typeof (a as { type?: unknown }).type !== 'string') throw new ConfigError('an action has no "type"');
   }
+  let actions: TestCase['actions'];
+  try { actions = normalizeActions(t.actions); } catch (e) { throw new ConfigError((e as Error).message); }
+  let variables: Record<string, string>;
+  try { variables = normalizeVariables(t.variables); } catch (e) { throw new ConfigError((e as Error).message); }
   const now = Date.now();
   return {
     id: typeof t.id === 'string' && t.id ? t.id : fallbackId,
     name: typeof t.name === 'string' && t.name ? t.name : fallbackId,
     projectId: typeof t.projectId === 'string' && t.projectId ? t.projectId : 'default',
     suiteId: t.suiteId,
-    createdAt: t.createdAt ?? now,
-    updatedAt: t.updatedAt ?? now,
-    startUrl: t.startUrl,
-    viewport: t.viewport ?? { width: 1280, height: 800 },
-    variables: t.variables ?? {},
-    actions: t.actions,
+    createdAt: typeof t.createdAt === 'number' ? t.createdAt : now,
+    updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : now,
+    startUrl: typeof t.startUrl === 'string' ? t.startUrl : undefined,
+    viewport: t.viewport && typeof t.viewport === 'object' && Number.isFinite(t.viewport.width) && Number.isFinite(t.viewport.height) ? t.viewport : { width: 1280, height: 800 },
+    variables,
+    actions,
     // Where the test runs: a phone profile (mobile web), a native app or a Windows desktop app.
     ...sanitizeTargetFieldsOrConfigError(t as unknown as Record<string, unknown>),
     ...(t.dataRows !== undefined ? { dataRows: rows(t.dataRows) } : {}),
