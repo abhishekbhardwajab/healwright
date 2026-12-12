@@ -12,6 +12,14 @@ There are two levels of retry:
 | Step | Tries one failing step again inside the same run (locator fallbacks and self-healing run inside each try) | Run settings → *Retries per step* (default 1) | `--step-retries <n>` (default 1), Action input `step-retries` |
 | Whole test | Runs the whole test again from a fresh browser, with fresh generated data | Run settings → *Re-run failed test* (default 0) | `--retries <n>` (default 0, max 5), Action input `retries` |
 
+## How this fits with exception handling
+
+[Exception handling](EXCEPTIONS.md) works on single steps, inside one attempt: step, group, test, run and workspace rules, then the built-in handlers, then the default level, which is the step retry above (`--step-retries`). A whole-test re-run is the level above all of that. It only starts when an attempt still failed after the exception chain had its turn, and it respects what the chain found:
+
+- a **setup problem** (`config`: missing secret, upload file or setting) is never re-run;
+- a failure that one of **your rules** decided with `"action": "fail"` is never re-run (built-in "fail at once" handlers, such as a crashed browser, do not block a re-run in a fresh browser);
+- a step a rule **continued** past does not count as the failure.
+
 ## Which failures get a re-run
 
 Each failed attempt is triaged first (see [TRIAGE.md](TRIAGE.md)). With the

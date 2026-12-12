@@ -14,6 +14,8 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
 | 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
+| 🔌 | [Replay over WebDriver](#replay-over-webdriver) | Run recorded tests on any Selenium-compatible grid, device cloud or driver, in the browsers and versions it offers | [WEBDRIVER.md](docs/WEBDRIVER.md) |
+| 🔀 | [Export to other frameworks](#export-to-other-frameworks) | The same test as Selenium (Java, Python, JS, C#), WebdriverIO, Cypress or Playwright (TS, Python, Java, C#) code, with the framework version pinned | [FRAMEWORKS.md](docs/FRAMEWORKS.md) |
 | 📸 | [Visual snapshots](#visual-snapshots) | Screenshot checks against approved baselines, side-by-side diff review, AI tells real changes from noise | [VISUAL.md](docs/VISUAL.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
 | 🩺 | [Failure triage](#failure-triage) | Every failure labelled product bug, environment, test data, behaviour change, broken locator, slowness or flaky, with the evidence and grouped by root cause | [TRIAGE.md](docs/TRIAGE.md) |
@@ -24,6 +26,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
 | 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
 | 🛰 | [Network rules](#network-rules-block-fake-or-slow-down-requests) | Block flaky third parties, fake API answers and errors, slow an API down, fail when a call never happens | [NETWORK.md](docs/NETWORK.md) |
+| ⚡ | [Exception handling](#exception-handling) | Per step, group, test and workspace rules for failed steps: retry after closing a popup or signing in again, continue, or fail fast; built-in handlers | [EXCEPTIONS.md](docs/EXCEPTIONS.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
@@ -32,6 +35,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
 | 🪟 | [Windows desktop apps](#windows-desktop-apps) | Record and replay Win32/WPF/UWP apps through WinAppDriver or Appium, with the same self-healing; healwright also runs on Windows | [WINDOWS.md](docs/WINDOWS.md) |
 | 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
+| 🕸 | [healwright grid](#healwright-grid-run-selenium-webdriverio-and-appium-tests) | Point Selenium (Java, Python, JS, C#), WebdriverIO or Appium tests at `/wd/hub`: pick browser and version, get logs, screenshots and video per session, with sign-in and session limits | [GRID.md](docs/GRID.md) |
 
 ### Finding your way around
 
@@ -80,6 +84,14 @@ Mix API calls into a recorded test with **+ API request**: method, URL, headers 
 
 ### Cross-browser replay
 Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
+
+### Export to other frameworks
+
+Your team runs Selenium, WebdriverIO or Cypress? The **Code** tab's **Export as** picker shows the same test as **Selenium** (Java, Python, JavaScript, C#), **WebdriverIO**, **Cypress** or **Playwright** for TypeScript, Python, Java and .NET. `healwright export --format selenium-java --framework-version 4.21.0` writes a whole folder plus the `pom.xml` (or `requirements.txt`, `package.json`, `.csproj`) pinned to that version. Exports wait for elements like Playwright does, read secrets from the environment, follow tabs, frames and dialogs, and say at the top of the file what could not be exported. CI runs the exported recordings in every one of those frameworks. See **[docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)**.
+
+### Replay over WebDriver
+
+The same recordings also replay over **W3C WebDriver**: `healwright run tests/ --webdriver https://grid.example.com/wd/hub --webdriver-browser MicrosoftEdge@146` runs them on a Selenium Grid, healwright's own grid, a device cloud or a bare chromedriver, in whatever browsers and versions that server offers. Locators translate to CSS/XPath and still heal onto recorded fallbacks; tabs, frames, shadow DOM, dialogs, shared steps, data rows and secrets all work, and the reports look the same as Playwright runs. In the studio an admin lists the allowed servers (`WEBDRIVER_ALLOWED_URLS`). See **[docs/WEBDRIVER.md](docs/WEBDRIVER.md)**.
 
 ### AI self-healing and prompt editing
 
@@ -137,6 +149,10 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 ### Network rules: block, fake or slow down requests
 
 **🛰 Network** gives each test control over what its browser talks to. Block analytics, ads and chat widgets (one click for the common ones) so they stop slowing tests down and failing at random; give an API a **fake answer** or an **error** to test empty and error screens without touching the backend; **slow down** an API to check loading states; or **watch** a call and fail the run if it never happens ("checkout must call /api/orders"). After a run, each rule shows how many requests it matched. Rules travel with the test into CI and into the exported Playwright code; `healwright run --block trackers` blocks the common third parties for a whole run. See **[docs/NETWORK.md](docs/NETWORK.md)**.
+
+### Exception handling
+
+**⚡ Exceptions** decides what happens when a step fails, instead of "retry once, then fail". Each error is classified (element not found, blocked by a popup, stale element, network error, server error, failed check, unexpected dialog, crash…) and handed up a chain of levels: the **step**'s own rules, its **shared-steps group**, the **test**, the **run**, the **workspace**, healwright's **built-in** handlers, then the default retry. The first matching rule decides: **retry** after recovery steps (close popups, click a button, reload, wait, or run shared steps such as Log in), **continue** with a warning, **fail** at once, or **pass it up**. Built-ins close cookie banners and modals that cover a button, answer unexpected alerts, retry stale elements and network blips, and never retry a crash or a missing secret. Write rules on the Exceptions page (with templates and a "try an error" box that shows which rule would handle a pasted error), in the test JSON, or in a `healwright.exceptions.json` for `healwright run --exceptions`. See **[docs/EXCEPTIONS.md](docs/EXCEPTIONS.md)**.
 
 ![Network rules for a test](docs/screenshots/network.png)
 
@@ -215,6 +231,12 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 |---|---|
 | ![Recording on an emulated iPhone](docs/screenshots/mobile-web-recording.png) | ![Recording an Android app](docs/screenshots/mobile-native-recording.png) |
 
+### healwright grid: run Selenium, WebdriverIO and Appium tests
+
+The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<user>:<API token>@<studio>/wd/hub`, and Selenium in Java, Python, JavaScript or C#, WebdriverIO or any Appium client runs there unchanged. Pick the browser and version with the usual capabilities (`browserName: "chrome"`, `browserVersion: "stable"`, `"beta"` or `"158"`). Android and iOS sessions go to your Appium server. Every session gets a command log, screenshots and a video, and you can set the session's name, build and pass/fail status from the test. Session limits and a queue are applied per server and per person, and sessions stay in their workspace. The **Grid** page shows the connect snippets for each language and every session's video, command log and screenshots. See **[docs/GRID.md](docs/GRID.md)**.
+
+![Grid page: a failed Selenium session with its video and command log](docs/screenshots/grid.png)
+
 ## Documentation
 
 | Document | What it covers |
@@ -227,12 +249,14 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 | [docs/API_STEPS.md](docs/API_STEPS.md) | API request steps: checks, cookies, secrets, saved values, generated code |
 | [docs/VISUAL.md](docs/VISUAL.md) | Visual snapshot steps, baselines, AI noise check, CI and alerts |
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
+| [docs/WEBDRIVER.md](docs/WEBDRIVER.md) | Replaying recorded tests over WebDriver: CLI flags, allowed servers, step support |
 | [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
 | [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) | Environment profiles: base URL, variables, secrets, protected environments, `--env` in CI |
 | [docs/SHARED_STEPS.md](docs/SHARED_STEPS.md) | Shared steps, reuse sign-in, always-run clean-up steps |
 | [docs/NETWORK.md](docs/NETWORK.md) | Network rules: block, fake answers, errors, delays, must-call checks, `--block` in CI |
+| [docs/EXCEPTIONS.md](docs/EXCEPTIONS.md) | Exception handling: error kinds, levels, rules, recovery steps, built-ins, `--exceptions` in CI |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
@@ -241,6 +265,7 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
+| [docs/GRID.md](docs/GRID.md) | The WebDriver grid: clients in any language, browser/version capabilities, sign-in, limits, logs, video, relays |
 | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
 | [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | Load test: how to run it, measured throughput and latency, bottlenecks |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security reviews: findings, fixes, residual risks, hardening checklist |
@@ -413,6 +438,9 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `WINDOWS_DRIVER_URL` | `http://127.0.0.1:4723` | WinAppDriver / Appium URL for Windows desktop tests |
 | `APPIUM_URL` | `http://127.0.0.1:4723` | Appium server for native app tests (docs/MOBILE.md) |
 | `APPIUM_ALLOWED_URLS` | unset | Other Appium servers or device-cloud hubs tests may use, comma-separated; cloud credentials go here, never in tests |
+| `GRID` | on | `off` turns the WebDriver grid (`/wd/hub`) off |
+| `GRID_MAX_SESSIONS`, `GRID_MAX_SESSIONS_PER_USER`, `GRID_QUEUE_TIMEOUT`, `GRID_IDLE_TIMEOUT`, `GRID_MAX_DURATION` | 4, =max, 60 s, 300 s, 1800 s | Grid session limits and timeouts (docs/GRID.md) |
+| `GRID_BROWSERS`, `GRID_RELAYS`, `GRID_SCREENSHOTS`, `GRID_VIDEO`, `GRID_HEADLESS` | detected | Grid browsers and versions, relays to Appium or other grids, screenshots, video, headless (docs/GRID.md) |
 | `PLANNER` | on | `off` turns the QA test planner off |
 | `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
 | `CONFLUENCE_ALLOWED_HOSTS` | `INTEGRATION_ALLOWED_HOSTS` | Private hosts the planner may read Confluence pages from (a self-hosted Confluence). See docs/PLANNER.md. |
@@ -459,7 +487,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 309 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 323 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),

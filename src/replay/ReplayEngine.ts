@@ -29,6 +29,10 @@ import { deviceContextOptions, deviceLabel, effectiveDevice } from '../mobile/de
 import { swipe } from '../mobile/touch.js';
 import type { SnapshotStore } from '../visual/store.js';
 import { changedRegions, comparePng } from '../visual/compare.js';
+import { ExceptionHandler, describeRecovery, targetText, type Counters, type Decision } from '../exceptions/handler.js';
+import { classifyError, type StepFailure } from '../exceptions/classify.js';
+import type { ExceptionPolicy, HandledException, RecoveryStep } from '../exceptions/types.js';
+import { safeRegExp } from '../net/safeRegex.js';
 
 /** Baselines for visual snapshot steps. */
 export interface SnapshotDeps {
@@ -71,9 +75,11 @@ export interface ReplayDeps {
   sessions?: SessionCache;
   /** Baseline store for visual snapshot steps. Without it, snapshot steps fail with an explanation. */
   snapshots?: SnapshotDeps;
+  /** The workspace's exception rules and built-in handler choices (level "workspace"). */
+  exceptions?: ExceptionPolicy;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'environment' | 'confirmProtected' | 'network' | 'testRetries' | 'retryOn' | 'retryDelayMs'>> = {
+const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'environment' | 'confirmProtected' | 'network' | 'engine' | 'webdriver' | 'exceptions' | 'builtinHandlers' | 'testRetries' | 'retryOn' | 'retryDelayMs'>> = {
   stepTimeoutMs: 10_000,
   stepRetries: 1,
   continueOnFailure: false,
@@ -112,6 +118,18 @@ export class ReplayEngine extends EventEmitter {
   /** Variables set by API steps during this run (extract rules), usable as ${name} in later steps. */
   private runVars: Record<string, string> = {};
 
+  /** The exception chain (step, group, test, run, workspace, built-in, default). */
+  private guard: ExceptionHandler;
+  /** Shared-steps groups around the running step (innermost last). */
+  private groupStack: UseFlowAction[] = [];
+  /** Recovery steps run without exception handling of their own (no loops). */
+  private inRecovery = 0;
+  /** Steps started so far, and the step during which the last unexpected dialog opened. */
+  private stepSeq = 0;
+  private dialogSeq = 0;
+  /** A dialog the current step recorded (accept / dismiss as recorded). */
+  private expectedDialog?: NonNullable<Action['signals']>['dialog'];
+
   constructor(private test: TestCase, private options: ExecutionOptions, private deps: ReplayDeps) {
     super();
     this.data = createDataContext(options.seed || undefined);
@@ -134,6 +152,10 @@ export class ReplayEngine extends EventEmitter {
       },
       browser: deps.livePages ? 'chromium' : options.browser ?? 'chromium',
     };
+    this.guard = new ExceptionHandler({
+      test, run: options.exceptions, workspace: deps.exceptions, builtinsOff: options.builtinHandlers === false,
+      platform: 'web', defaultRetries: Math.max(0, options.stepRetries ?? DEFAULTS.stepRetries),
+    });
   }
 
   private get o() { return { ...DEFAULTS, ...this.options }; }
@@ -244,6 +266,7 @@ export class ReplayEngine extends EventEmitter {
       if (failed && this.reuse) { this.deps.sessions?.drop(this.reuse.key); this.log('info', 'Dropped the saved sign-in because this run failed'); }
       this.emitUpdate();
       ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';
+      if (this.guard.handledCount) ex.exceptionsHandled = this.guard.handledCount;
       if (this.a11y) {
         const rep = this.a11y.report();
         ex.accessibility = rep;
@@ -295,6 +318,19 @@ export class ReplayEngine extends EventEmitter {
 
   private attach(alias: string, page: Page) {
     this.pages.set(alias, page);
+    page.on('dialog', (dlg) => {
+      const want = this.expectedDialog;
+      if (want) {
+        this.expectedDialog = undefined;
+        void (want.response === 'accept' ? dlg.accept(want.promptText) : dlg.dismiss()).catch(() => {});
+        return;
+      }
+      // Not recorded: answer it (so the page does not hang), log it, and let the exception chain know.
+      this.dialogSeq = this.stepSeq;
+      const how = this.guard.unexpectedDialogs;
+      this.log('warn', `[${alias}] unexpected ${dlg.type()} "${dlg.message().slice(0, 200)}" ${how === 'accept' ? 'accepted' : 'dismissed'}`);
+      void (how === 'accept' ? dlg.accept() : dlg.dismiss()).catch(() => {});
+    });
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') this.log('warn', `[${alias} console.${m.type()}] ${m.text()}`); });
     page.on('pageerror', (e) => this.log('error', `[${alias} page error] ${e.message}`));
     page.on('requestfailed', (r) => {
@@ -384,26 +420,45 @@ export class ReplayEngine extends EventEmitter {
         this.reuse = undefined;
       }
     }
-    this.flowStack.push(a.flowId);
+    const seq = ++this.stepSeq;
+    const counters: Counters = new Map();
     let failed = false;
-    try {
-      for (let k = 0; k < children.length; k++) {
-        const c = children[k];
-        const cs = step.children[k];
-        if (c.disabled || this.stopped) { cs.status = 'skipped'; continue; }
-        if (failed && !c.always) { cs.status = 'skipped'; continue; }
-        const ok = await this.runAny(c, cs, dir, `${label}.${k + 1}`);
-        if (!ok && !c.optional) failed = true;
-      }
-    } finally { this.flowStack.pop(); }
-    const bad = step.children.find((c) => c.status === 'failed' && !children[c.index]?.optional);
+    let bad: StepResult | undefined;
+    for (let round = 1; ; round++) {
+      if (round > 1) step.children = children.map((c, k) => ({ actionId: c.id, index: k, status: 'pending' }));
+      step.attempts = round;
+      failed = false;
+      this.flowStack.push(a.flowId);
+      this.groupStack.push(a);
+      try {
+        for (let k = 0; k < children.length; k++) {
+          const c = children[k];
+          const cs = step.children![k];
+          if (c.disabled || this.stopped) { cs.status = 'skipped'; continue; }
+          if (failed && !c.always) { cs.status = 'skipped'; continue; }
+          const ok = await this.runAny(c, cs, dir, `${label}.${k + 1}`);
+          if (!ok && !c.optional) failed = true;
+        }
+      } finally { this.flowStack.pop(); this.groupStack.pop(); }
+      bad = step.children!.find((c) => c.status === 'failed' && !c.continued && !children[c.index]?.optional);
+      if (!failed || this.stopped || this.inRecovery) break;
+      // The whole group failed: rules for "the whole shared steps" (appliesTo flow) may run it again.
+      const next = await this.handleFailure(a, step, {
+        attempt: round, counters, dir, label, seq, scope: 'flow',
+        inner: { error: bad?.error ?? 'a step failed', type: children[bad?.index ?? 0]?.type ?? 'useFlow' },
+      });
+      if (next === 'retry') continue;
+      if (next === 'continue') step.continued = true;
+      break;
+    }
     step.status = failed ? 'failed' : 'passed';
     if (bad) { step.error = `Shared step ${label}.${bad.index + 1} failed: ${(bad.error ?? '').split('\n')[0]}`; step.screenshot = bad.screenshot; }
-    step.healed = step.children.some((c) => c.healed) || undefined;
-    step.durationMs = Date.now() - step.startedAt;
+    else step.error = undefined;
+    step.healed = step.children!.some((c) => c.healed) || undefined;
+    step.durationMs = Date.now() - step.startedAt!;
     if (!failed && a.reuseSession && this.deps.sessions && this.context && !this.deps.livePages) await this.saveSession(a);
-    this.log(failed ? 'error' : 'info', `Step ${label} ${step.status} (${step.durationMs}ms): ${describeAction(a)}`);
-    return !failed;
+    this.log(failed ? (step.continued ? 'warn' : 'error') : 'info', `Step ${label} ${step.status}${step.continued ? ' (continuing: exception rule)' : ''} (${step.durationMs}ms): ${describeAction(a)}`);
+    return !failed || !!step.continued;
   }
 
   private async saveSession(a: UseFlowAction) {
@@ -424,14 +479,17 @@ export class ReplayEngine extends EventEmitter {
   }
 
   private async runStep(a: Action, step: StepResult, dir: string, label = String(step.index + 1)): Promise<boolean> {
-    const attempts = 1 + Math.max(0, this.o.stepRetries);
     step.status = 'running';
     step.startedAt = Date.now();
     step.logs = [];
+    const seq = ++this.stepSeq;
+    const counters: Counters = new Map();
     this.emitUpdate();
-    for (let attempt = 1; attempt <= attempts; attempt++) {
+    for (let attempt = 1; ; attempt++) {
       step.attempts = attempt;
-      this.finalAttempt = attempt === attempts;
+      // Expensive AI visual reviews wait for the attempt after which nothing retries.
+      this.finalAttempt = a.type !== 'snapshot' || this.inRecovery > 0
+        || !this.guard.mayRetry({ message: 'Visual change', kinds: ['visual'], stepType: a.type }, a, this.groups(), counters);
       try {
         await this.perform(a, step);
         step.status = 'passed';
@@ -440,12 +498,14 @@ export class ReplayEngine extends EventEmitter {
       } catch (e) {
         step.error = this.deps.vault ? this.deps.vault.mask(cleanError(e)) : cleanError(e);
         step.logs.push(`attempt ${attempt} failed: ${step.error.split('\n')[0]}`);
-        if (this.stopped) break;
-        if (attempt < attempts) this.log('warn', `Step ${label} attempt ${attempt} failed, retrying`);
-        else step.status = 'failed';
+        if (this.stopped || this.inRecovery) { step.status = 'failed'; break; }
+        const next = await this.handleFailure(a, step, { attempt, counters, dir, label, seq, scope: 'step' });
+        if (next === 'retry') continue;
+        step.status = 'failed';
+        if (next === 'continue') step.continued = true;
+        break;
       }
     }
-    if (step.status === 'running') step.status = 'failed';
     step.durationMs = Date.now() - step.startedAt!;
     // Let responses to the step's last request arrive, so a failing step carries its server errors.
     if (step.status === 'failed') await new Promise((r) => setTimeout(r, 100));
@@ -458,8 +518,115 @@ export class ReplayEngine extends EventEmitter {
         .then(() => { step.screenshot = `${this.execution.id}/${file}`; })
         .catch(() => {});
     }
-    this.log(step.status === 'passed' ? 'info' : 'error', `Step ${label} ${step.status} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
-    return step.status === 'passed';
+    this.log(step.status === 'passed' ? 'info' : step.continued ? 'warn' : 'error', `Step ${label} ${step.status}${step.continued ? ' (continuing: exception rule)' : ''} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
+    return step.status === 'passed' || !!step.continued;
+  }
+
+  /** Groups around the running step, innermost first. */
+  private groups(): UseFlowAction[] { return [...this.groupStack].reverse(); }
+
+  /**
+   * One failed attempt through the exception chain: classify it, find the
+   * deciding rule, run its recovery, take its screenshot, wait its delay.
+   * Returns what the step does next.
+   */
+  private async handleFailure(a: Action, step: StepResult, c: {
+    attempt: number; counters: Counters; dir: string; label: string; seq: number; scope: 'step' | 'flow';
+    /** For a group: the failing inner step (its error and type decide the kinds). */
+    inner?: { error: string; type: Action['type'] };
+  }): Promise<'retry' | 'continue' | 'fail'> {
+    const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
+    const message = c.inner?.error ?? step.error ?? '';
+    const f: StepFailure = {
+      message,
+      kinds: classifyError(message, c.inner?.type ?? a.type, { evidence: this.evidence, unexpectedDialog: this.dialogSeq > 0 && this.dialogSeq >= c.seq - 1, apiStatus: step.api?.status }),
+      stepType: a.type,
+      url: page && !page.isClosed() ? page.url() : a.metadata.url,
+      targetText: targetText(a.target),
+    };
+    if (f.kinds.includes('dialog')) this.dialogSeq = 0; // one dialog explains one failure
+    const d = this.guard.decide(f, a, this.groups(), c.scope, c.counters);
+    const outcome = d.action === 'retry' ? 'retried' : d.action === 'continue' ? 'continued' : 'failed';
+    // The default level failing (no retries left, no rule) is just a failure, not a handled exception.
+    if (d.level === 'default' && d.action === 'fail' && !d.passedUp.length) return 'fail';
+    const h: HandledException = {
+      attempt: c.attempt, kinds: f.kinds, error: message.split('\n')[0].slice(0, 300), level: d.level, source: d.source,
+      ruleId: d.rule.id, ruleName: d.rule.name, action: d.rule.action, outcome,
+    };
+    for (const p of d.passedUp) step.logs?.push(`${p.source} rule "${p.rule.name}" passed the error up`);
+    if (d.recovery.length) h.recovery = await this.recover(d.recovery, a, c.dir, c.label);
+    if (d.screenshot && page && !page.isClosed()) {
+      const file = `${c.label}.exception-${c.attempt}.png`;
+      await page.screenshot({ path: path.join(c.dir, file), timeout: 5000 }).then(() => { h.screenshot = `${this.execution.id}/${file}`; }).catch(() => {});
+    }
+    (step.exceptions ??= []).push(h);
+    const why = `${d.source} rule "${d.rule.name}"${d.exhausted ? ' (retries used up)' : ''}`;
+    if (d.action === 'retry') {
+      if (d.delayMs) await this.pause(d.delayMs);
+      this.log('warn', `Step ${c.label} attempt ${c.attempt} failed (${f.kinds.join(', ')}); ${c.scope === 'flow' ? 'running the shared steps again' : 'retrying'}: ${why}`);
+    } else if (d.action === 'continue') {
+      this.log('warn', `Step ${c.label} failed (${f.kinds.join(', ')}); continuing: ${why}`);
+    } else {
+      this.log('error', `Step ${c.label} failed (${f.kinds.join(', ')}); not retried: ${why}`);
+    }
+    this.emitUpdate();
+    return d.action;
+  }
+
+  /** Runs recovery steps; a failing one is noted and the rest still run. */
+  private async recover(list: Decision['recovery'], a: Action, dir: string, label: string): Promise<string[]> {
+    const out: string[] = [];
+    this.inRecovery++;
+    try {
+      for (const [k, { step: r }] of list.entries()) {
+        if (this.stopped) break;
+        try {
+          const note = await this.recoverOne(r, a, dir, `${label}.r${k + 1}`);
+          out.push(`${describeRecovery(r)}: ${note}`);
+        } catch (e) {
+          out.push(`${describeRecovery(r)}: failed (${cleanError(e).split('\n')[0].slice(0, 200)})`);
+        }
+      }
+    } finally { this.inRecovery--; }
+    return out.map((x) => (this.deps.vault ? this.deps.vault.mask(x) : x));
+  }
+
+  private async recoverOne(r: RecoveryStep, a: Action, dir: string, label: string): Promise<string> {
+    const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
+    if (!page || page.isClosed()) throw new Error('no open tab');
+    const timeout = Math.min(a.timeoutMs ?? this.o.stepTimeoutMs, 15_000);
+    switch (r.do) {
+      case 'dismissOverlays': return dismissOverlays(page);
+      case 'click': {
+        const loc = page.locator(r.selector).first();
+        if (!(await loc.count().catch(() => 0)) || !(await loc.isVisible().catch(() => false))) return 'not present';
+        await loc.click({ timeout: 2000 });
+        return 'clicked';
+      }
+      case 'pressKey': await page.keyboard.press(r.key); return 'done';
+      case 'reload': await page.reload({ timeout, waitUntil: 'domcontentloaded' }); return 'done';
+      case 'goBack': await page.goBack({ timeout, waitUntil: 'domcontentloaded' }); return 'done';
+      case 'navigate': { const url = this.value(r.url); assertNavigable(url, { network: this.network }); await page.goto(url, { timeout, waitUntil: 'domcontentloaded' }); return 'done'; }
+      case 'waitForLoad': {
+        // Pages that poll or keep a socket open never go idle: wait a few seconds at most.
+        const ok = await page.waitForLoadState(r.state ?? 'load', { timeout: Math.min(timeout, r.state === 'networkidle' ? 5_000 : 10_000) }).then(() => true, () => false);
+        return ok ? 'done' : 'still loading, went on';
+      }
+      case 'wait': await this.pause(r.ms); return 'done';
+      case 'runFlow': {
+        if (!r.steps) throw new Error(`shared steps "${r.flowName ?? r.flowId}" were not loaded for this run (removed, or they would run themselves)`);
+        const results: StepResult[] = r.steps.map((x, i) => ({ actionId: x.id, index: i, status: 'pending' }));
+        let bad: StepResult | undefined;
+        for (const [i, x] of r.steps.entries()) {
+          if (x.disabled || this.stopped) { results[i].status = 'skipped'; continue; }
+          if (bad && !x.always) { results[i].status = 'skipped'; continue; }
+          const ok = await this.runAny(x, results[i], dir, `${label}.${i + 1}`);
+          if (!ok && !x.optional && !bad) bad = results[i];
+        }
+        if (bad) throw new Error(`step ${bad.index + 1} failed: ${(bad.error ?? '').split('\n')[0]}`);
+        return `${results.filter((x) => x.status === 'passed').length} step(s) passed`;
+      }
+    }
   }
 
   /** Resolve a target to a unique locator, trying fallbacks in score order. */
@@ -654,7 +821,9 @@ export class ReplayEngine extends EventEmitter {
     // Arm listeners for side-effects observed during recording.
     if (a.signals?.dialog) {
       const d = a.signals.dialog;
-      page.once('dialog', (dlg) => void (d.response === 'accept' ? dlg.accept(d.promptText) : dlg.dismiss()).catch(() => {}));
+      // Pages this engine opened answer through attach(); a live recording session's pages do not have that listener.
+      if (this.deps.livePages) page.once('dialog', (dlg) => void (d.response === 'accept' ? dlg.accept(d.promptText) : dlg.dismiss()).catch(() => {}));
+      else this.expectedDialog = d;
     }
     const popup = a.signals?.popup && this.context ? this.context.waitForEvent('page', { timeout }) : null;
     const download = a.signals?.download ? page.waitForEvent('download', { timeout }) : null;
@@ -716,7 +885,7 @@ export class ReplayEngine extends EventEmitter {
       case 'wait':
         if (a.wait === 'timeout') await page.waitForTimeout(a.ms ?? 1000);
         else if (a.wait === 'loadState') await page.waitForLoadState(a.loadState ?? 'load', { timeout });
-        else if (a.wait === 'url') await page.waitForURL(new RegExp(a.urlPattern ?? '.*'), { timeout });
+        else if (a.wait === 'url') await page.waitForURL(safeRegExp(a.urlPattern ?? '.*'), { timeout });
         else if (a.target) await (await L(a.target)).waitFor({ state: a.wait === 'elementHidden' ? 'hidden' : 'visible', timeout });
         break;
       case 'assert': await this.assert(a, page, step, timeout); break;
@@ -895,4 +1064,60 @@ function describeTarget(t: ElementTarget) {
 function cleanError(e: unknown): string {
   // eslint-disable-next-line no-control-regex
   return String((e as Error)?.message ?? e).replace(/\u001b\[[0-9;]*m/g, '').slice(0, 2000);
+}
+
+/**
+ * Closes what usually covers a page: presses Escape, then clicks up to three
+ * close / "no thanks" / reject buttons that sit inside a dialog, a fixed or
+ * sticky layer, or a container named like a modal, popup or banner ("Accept"
+ * and "OK" only inside a cookie or consent banner). Buttons in the page's
+ * normal flow are never clicked.
+ */
+async function dismissOverlays(page: Page): Promise<string> {
+  await page.keyboard.press('Escape').catch(() => {});
+  const marked: string[] = await page.evaluate(() => {
+    // Buttons that only close something. "Accept"/"OK"-style buttons are clicked only inside a
+    // cookie or consent banner: in an app's own modal they could confirm a real action.
+    const closeRe = /^(close|close dialog|close popup|dismiss|no,? thanks|not now|maybe later|skip|got it|reject( all)?|decline|×|✕|✖|x)$/i;
+    const consentRe = /^(ok|okay|accept( all)?( cookies)?|allow( all)?( cookies)?|i agree|agree)$/i;
+    const layer = (el: Element) => {
+      let isLayer = false;
+      let consent = false;
+      for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+        const cs = getComputedStyle(e);
+        const name = String(e.getAttribute('class') ?? '') + ' ' + (e.id ?? '') + ' ' + (e.getAttribute('aria-label') ?? '');
+        if (/cookie|consent|gdpr|privacy/i.test(name)) consent = true;
+        if (cs.position === 'fixed' || cs.position === 'sticky' || e.tagName === 'DIALOG') isLayer = true;
+        const role = e.getAttribute('role');
+        if (role === 'dialog' || role === 'alertdialog' || e.getAttribute('aria-modal') === 'true') isLayer = true;
+        if (/modal|popup|pop-up|overlay|cookie|consent|banner|newsletter|lightbox|interstitial/i.test(name)) isLayer = true;
+      }
+      return { isLayer, consent };
+    };
+    const out: string[] = [];
+    document.querySelectorAll('[data-hw-dismiss]').forEach((e) => e.removeAttribute('data-hw-dismiss'));
+    for (const el of Array.from(document.querySelectorAll('button, [role=button], a, input[type=button], input[type=submit], [aria-label], .close, [data-dismiss], [data-bs-dismiss]'))) {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      if (!r.width || !r.height || cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const label = (el.getAttribute('aria-label') || (el as HTMLInputElement).value || el.textContent || '').trim().replace(/\s+/g, ' ');
+      const where = layer(el);
+      if (!where.isLayer) continue;
+      const closeish = closeRe.test(label) || /^(close|dismiss)\b/i.test(el.getAttribute('aria-label') ?? '') || el.matches('[data-dismiss], [data-bs-dismiss], .close, .modal-close');
+      if (!closeish && !(where.consent && consentRe.test(label))) continue;
+      el.setAttribute('data-hw-dismiss', String(out.length));
+      out.push(label.slice(0, 40) || el.tagName.toLowerCase());
+      if (out.length >= 3) break;
+    }
+    return out;
+  }).catch(() => [] as string[]);
+  const clicked: string[] = [];
+  for (let i = 0; i < marked.length; i++) {
+    const loc = page.locator(`[data-hw-dismiss="${i}"]`);
+    if (await loc.isVisible().catch(() => false)) {
+      await loc.click({ timeout: 1500 }).then(() => clicked.push(marked[i]), () => {});
+    }
+  }
+  await page.evaluate(() => document.querySelectorAll('[data-hw-dismiss]').forEach((e) => e.removeAttribute('data-hw-dismiss'))).catch(() => {});
+  return clicked.length ? `pressed Escape, clicked ${clicked.map((c) => `"${c}"`).join(', ')}` : 'pressed Escape (no close button found)';
 }

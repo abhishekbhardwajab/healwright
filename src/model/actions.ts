@@ -10,6 +10,7 @@ import type { A11yOptions, A11yReport } from '../a11y/types.js';
  */
 
 import type { StepEvidence, Triage } from '../triage/types.js';
+import type { ExceptionRule, HandledException } from '../exceptions/types.js';
 
 export type SelectorStrategy =
   | 'testid'
@@ -165,6 +166,12 @@ export interface ActionBase {
    * leave data behind that breaks the next run.
    */
   always?: boolean;
+  /**
+   * Step-level exception rules: what to do when this step fails (retry with
+   * recovery, continue, fail fast…). On a shared-steps (useFlow) step they also
+   * apply to every step inside the group. See src/exceptions/types.ts.
+   */
+  onError?: ExceptionRule[];
   metadata: {
     url: string;
     title?: string;
@@ -270,6 +277,8 @@ export interface UseFlowAction extends ActionBase {
   /** Copied from the flow when resolved. */
   reuseSession?: boolean;
   sessionTtlMinutes?: number;
+  /** The flow's own exception rules (TestCase.exceptions of the flow), copied when resolved for a run. */
+  flowExceptions?: ExceptionRule[];
 }
 
 /**
@@ -448,6 +457,12 @@ export interface TestCase {
   sessionTtlMinutes?: number;
   /** Network rules (block, mock, fail, delay, watch) applied while the test runs. */
   network?: NetworkRule[];
+  /**
+   * Test-level exception rules, tried after the step's own and before the
+   * workspace's. On a flow (shared steps) they apply to the flow's steps
+   * wherever it is used.
+   */
+  exceptions?: ExceptionRule[];
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;
@@ -498,6 +513,10 @@ export interface StepResult {
   api?: ApiResult;
   /** Outcome of a visual snapshot step. */
   visual?: VisualResult;
+  /** Errors the exception chain handled for this step, in order (which rule, at which level, what it did). */
+  exceptions?: HandledException[];
+  /** The step failed, but an exception rule said to continue: it does not fail the test. */
+  continued?: boolean;
 }
 
 /**
@@ -622,6 +641,29 @@ export interface ExecutionOptions {
   confirmProtected?: boolean;
   /** Extra network rules for this run only (e.g. `healwright run --block`), after the test's own. */
   network?: NetworkRule[];
+  /** Exception rules for this run only (level "run": after the test's, before the workspace's). */
+  exceptions?: ExceptionRule[];
+  /** Turn healwright's built-in exception handlers off for this run. */
+  builtinHandlers?: boolean;
+  /**
+   * Driver for web tests: 'playwright' (default) or 'webdriver', which replays
+   * the test over W3C WebDriver on a Selenium-compatible server (a grid,
+   * chromedriver, a device cloud) set in `webdriver`.
+   */
+  engine?: 'playwright' | 'webdriver';
+  webdriver?: WebDriverTarget;
+}
+
+/** Where and on what a WebDriver replay runs. */
+export interface WebDriverTarget {
+  /** Server URL without credentials; must be an allowed one. Absent = the first allowed server. */
+  url?: string;
+  /** W3C browserName, e.g. chrome, MicrosoftEdge, firefox, safari. Default chrome. */
+  browserName?: string;
+  browserVersion?: string;
+  platformName?: string;
+  /** Extra capabilities, merged over the defaults (vendor options such as goog:chromeOptions too). */
+  capabilities?: Record<string, unknown>;
 }
 
 export interface Execution {
@@ -636,8 +678,10 @@ export interface Execution {
   healProposals?: HealProposal[];
   /** Engine the run used (absent on runs made before cross-browser replay: Chromium). */
   browser?: BrowserName;
-  /** Browser version string reported by Playwright, e.g. "155.0". */
+  /** Browser version string reported by Playwright (or the WebDriver server), e.g. "155.0". */
   browserVersion?: string;
+  /** Driver the run used, when not Playwright. */
+  engine?: 'webdriver';
   /** Workspace the test belonged to when it ran, and who started it (team mode). */
   workspaceId?: string;
   startedBy?: string;
@@ -660,6 +704,8 @@ export interface Execution {
   retry?: { retried: boolean; reason: string };
   /** The test was quarantined when this ran: a failure is reported but does not alert or fail a build. */
   quarantined?: boolean;
+  /** How many errors exception rules handled (retried or continued) in this run. */
+  exceptionsHandled?: number;
 }
 
 let counter = 0;

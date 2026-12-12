@@ -1,3 +1,5 @@
+import type { ExceptionPolicy } from '../exceptions/types.js';
+import { repairStoredTest } from '../model/validate.js';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { newId, type Execution, type TestCase } from '../model/actions.js';
@@ -13,7 +15,13 @@ import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore {}
+
+/** Exception handling settings per workspace (rules, built-in choices). A database adapter keys them by (tenant, workspace). */
+export interface ExceptionStore {
+  getExceptionPolicy(workspaceId: string): ExceptionPolicy | undefined;
+  saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy): ExceptionPolicy;
+}
 
 /** Environment profiles (dev, staging, production) per workspace. */
 export interface EnvironmentStore {
@@ -164,9 +172,11 @@ interface Db {
   planDocs: Record<string, SourceDoc>;
   domainPacks: Record<string, DomainPack>;
   plans: Record<string, TestPlan>;
+  /** key: workspaceId */
+  exceptionPolicies: Record<string, ExceptionPolicy>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -208,6 +218,11 @@ export class JsonFileStore implements Store {
         this.db = { ...emptyDb(), ...raw };
         if (this.keys) this.writeNow(); // migrate an existing plaintext store on first start
       }
+      // Tests saved before steps were checked on input may hold steps that crash readers: repair them once.
+      let repaired = 0;
+      for (const t of Object.values(this.db.tests ?? {})) if (t && typeof t === 'object') repaired += repairStoredTest(t as unknown as Record<string, unknown>);
+      for (const [id, t] of Object.entries(this.db.tests ?? {})) if (!t || typeof t !== 'object') { delete this.db.tests[id]; repaired++; }
+      if (repaired) this.flush();
     }
   }
 
@@ -301,6 +316,7 @@ export class JsonFileStore implements Store {
     for (const d of this.listDocs(id)) delete this.db.planDocs[d.id];
     for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
+    delete this.db.exceptionPolicies[id];
     this.flush();
     return had;
   }
@@ -436,6 +452,10 @@ export class JsonFileStore implements Store {
   saveEnvironment(e: Environment) { this.db.environments[e.id] = e; this.flush(); return e; }
   deleteEnvironment(id: string) { const had = !!this.db.environments[id]; delete this.db.environments[id]; this.flush(); return had; }
   // --- QA planner ----------------------------------------------------------------------
+  // --- exception handling ------------------------------------------------------------
+  getExceptionPolicy(workspaceId: string) { return this.db.exceptionPolicies[workspaceId]; }
+  saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy) { this.db.exceptionPolicies[workspaceId] = p; this.flush(); return p; }
+
   listDocs(workspaceId: string) { return Object.values(this.db.planDocs).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
   getDoc(id: string) { return this.db.planDocs[id]; }
   saveDoc(d: SourceDoc) { d.updatedAt = Date.now(); this.db.planDocs[d.id] = d; this.flush(); return d; }

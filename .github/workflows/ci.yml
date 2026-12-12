@@ -63,6 +63,51 @@ jobs:
         env:
           CI: 'true'
 
+  exported-code:
+    name: Exported code runs in Selenium, WebdriverIO, Cypress and Playwright (Python, Java, .NET)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: pip install selenium==4.54.0 pytest pytest-playwright==0.10.0 playwright==1.65.2
+      # Records real tests, exports them in all ten formats and runs each with its own framework.
+      # The runner's Chrome and its matching chromedriver drive the Selenium and WebdriverIO runs.
+      - run: npx playwright test tests/export-frameworks.spec.ts --trace off
+        env:
+          CI: 'true'
+          HEALWRIGHT_EXPORT_E2E: '1'
+          CYPRESS_E2E: '1'
+          CHROME_BIN: /usr/bin/google-chrome
+      - name: Upload exported projects
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exported-code
+          path: |
+            test-results/
+            .tmp/export-e2e/
+            !.tmp/export-e2e/**/node_modules/
+            !.tmp/export-e2e/**/bin/
+            !.tmp/export-e2e/**/obj/
+            !.tmp/export-e2e/**/target/
+          if-no-files-found: ignore
+
   action:
     name: GitHub Action end to end
     runs-on: ubuntu-latest

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
-import { api, connectWs, teamApi, type ActivityEvent, type BrowserInfo, type Comment, type EditProposal, type Me } from './api';
+import { api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
 import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
@@ -12,6 +12,7 @@ import { IntegrationsModal } from './integrations';
 import { EnvRunPicker, EnvironmentsPage } from './environments';
 import { FlowsPage } from './flows';
 import { NetworkPage } from './network';
+import { ExceptionsPage } from './exceptions';
 import { BugsPage } from './bugs';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
@@ -20,9 +21,10 @@ import { TestsPage } from './pages/tests';
 import { RunsPage } from './pages/runs';
 import { GetStartedPage, setupSteps, useSetupProgress } from './pages/start';
 import { CiPage } from './pages/ci';
+import { GridPage } from './pages/grid';
 import { PlannerPage } from './pages/planner';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'updatedAt'>> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -92,10 +94,15 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [activeTab, setActiveTab] = useState('page');
   const [doctorBusy, setDoctorBusy] = useState(false);
   const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity' | 'doctor'>('steps');
+  const [gridOn, setGridOn] = useState(true);
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState<CodegenResult>({ code: '', language: 'playwright' });
+  // Export format for the Code tab (web tests): kept per browser.
+  const [codeFormat, setCodeFormat] = useState(() => localStorage.getItem('hw.codeFormat') ?? 'playwright-ts');
+  const [formats, setFormats] = useState<ExportFormat[]>([]);
+  useEffect(() => { api.exportFormats().then(setFormats).catch(() => {}); }, []);
   const [executions, setExecutions] = useState<Record<string, Execution>>({});
   const [currentExec, setCurrentExec] = useState<string | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
@@ -164,7 +171,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setAiStatus(s.ai); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.status().then((s) => { setAiStatus(s.ai); setGridOn(s.grid?.enabled !== false); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
     api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
@@ -178,9 +185,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   // live code generation from the action model
   useEffect(() => {
-    const h = setTimeout(() => api.codegen(draft).then((r) => setCode(r.code)).catch(() => {}), 150);
+    const h = setTimeout(() => api.codegen(draft, codeFormat).then(setCode).catch(() => {}), 150);
     return () => clearTimeout(h);
-  }, [draft]);
+  }, [draft, codeFormat]);
 
   const guard = (fn: () => Promise<unknown>) => () => { setError(null); fn().catch((e) => setError(e.message)); };
 
@@ -352,6 +359,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
           runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, flows: { hidden: !current }, network: { hidden: !current },
+          grid: { hidden: !current || !gridOn },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -381,6 +389,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'bugs' && current && <BugsPage workspace={current} refreshKey={runsVersion} initialRun={bugRun} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have run in CI from a file)'); }} />}
         {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
+        {page === 'grid' && current && <GridPage me={me} workspace={current} canEdit={canEdit} onTokens={() => setDialog('tokens')} />}
         {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
         {page === 'flows' && current && (
           <FlowsPage workspace={current} tests={tests} draft={draft} refreshKey={tests.length} onChanged={() => void refreshTests().then(() => { if (draft.id && !sessionId) void api.test(draft.id).then(setDraft).catch(() => {}); })}
@@ -390,6 +399,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'network' && current && (
           <NetworkPage workspace={current} tests={tests} currentTestId={draft.id}
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
+            onOpenTest={openTest} />
+        )}
+        {page === 'exceptions' && current && (
+          <ExceptionsPage workspace={current} tests={tests} currentTestId={draft.id}
+            onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, exceptions: t.exceptions, actions: t.actions, updatedAt: t.updatedAt }); }}
             onOpenTest={openTest} />
         )}
         {page === 'dashboard' && current && (
@@ -526,7 +540,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   else if (r.variables?.length) setError(`Removed tokens from URLs. Provide ${r.variables.map((v) => '${' + v + '}').join(', ')} as test variables per environment.`);
                 } finally { setDoctorBusy(false); }
               })()} />}
-            {panel === 'code' && <CodePanel code={code} fileName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`} />}
+            {panel === 'code' && <CodePanel result={code} fallbackName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`}
+              formats={!draft.platform || draft.platform === 'web' ? formats : []} format={codeFormat}
+              onFormat={(f) => { setCodeFormat(f); localStorage.setItem('hw.codeFormat', f); }} />}
             {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} aiEnabled={aiStatus.enabled} onExplainA11y={canEdit ? explainA11y : undefined}
               onRerunSameData={canEdit && exec?.data ? () => run({ seed: exec.data!.seed, dataRow: exec.data!.row }) : undefined}
               onBugReport={exec?.status === 'failed' ? () => { setBugRun(exec.id); go('bugs'); } : undefined}
@@ -578,7 +594,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 const TAB_HINT: Record<string, string> = {
   steps: 'The recorded steps: edit, reorder, replay one step or add checks',
   results: 'The last run: each step with its screenshot, and fixes to review',
-  code: 'The same test as Playwright code, to copy or download',
+  code: 'The same test as code (Playwright, Selenium, WebdriverIO, Cypress…), to copy or download',
   ai: 'Change the test by describing what you want',
   doctor: 'Test health: flaky habits and risky steps, with one-click fixes',
   comments: 'Comments on this test and its steps',

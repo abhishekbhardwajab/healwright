@@ -1,5 +1,6 @@
 import type { Execution } from '../model/actions.js';
 import { triageExecution } from './classify.js';
+import { classifyError } from '../exceptions/classify.js';
 import type { Triage, TriageCategory } from './types.js';
 
 /**
@@ -10,6 +11,11 @@ import type { Triage, TriageCategory } from './types.js';
  * element showed up late. It cannot fix a server error, a wrong value, a
  * visual change or a data clash, so with the default "transient" policy those
  * fail at once instead of costing another full run and hiding as "flaky".
+ *
+ * This is the level above exception handling (src/exceptions): step rules,
+ * built-in handlers and step retries all run inside each attempt first, and a
+ * whole-test re-run only follows when the attempt still failed. A setup
+ * problem, or a user rule that says "fail", is never re-run.
  *
  * Pure and storage-free, so the CLI runner and the studio (and a hosted,
  * multi-tenant service) apply exactly the same rule.
@@ -47,9 +53,18 @@ export function decideRetry(ex: Execution, attempt: number, policy: RetryPolicy,
   if (ex.status === 'passed') return { retry: false, reason: 'Passed' };
   if (attempt > Math.min(MAX_RETRIES, Math.max(0, policy.retries))) return { retry: false, reason: policy.retries > 0 ? `No retries left (${policy.retries})` : 'Retries are off' };
   // Failed only on the accessibility gate: a re-run finds the same markup.
-  if (ex.accessibility?.failed && ex.steps.every((s) => s.status !== 'failed')) return { retry: false, reason: 'Not retried: only the accessibility check failed, and a re-run finds the same markup' };
+  if (ex.accessibility?.failed && ex.steps.every((s) => s.status !== 'failed' || s.continued)) return { retry: false, reason: 'Not retried: only the accessibility check failed, and a re-run finds the same markup' };
   const triage = triageExecution({ execution: ex, outcome: 'failed', stepNames });
   if ((policy.retryOn ?? DEFAULT_RETRY_ON) === 'any') return { retry: true, reason: `Retrying (attempt ${attempt + 1})`, triage };
+  // The step-level exception chain (docs/EXCEPTIONS.md) already looked at this failure: respect what it found.
+  const failed = ex.steps.find((s) => s.status === 'failed' && !s.continued);
+  if (failed) {
+    const handled = failed.exceptions ?? [];
+    const kinds = new Set(handled.length ? handled.flatMap((h) => h.kinds) : classifyError(failed.error ?? '', 'click', { evidence: failed.evidence }));
+    if (kinds.has('config')) return { retry: false, reason: 'Not retried: setup problem (missing secret, file or setting). A re-run would not change it.', triage };
+    const rule = handled.find((h) => h.action === 'fail' && h.outcome === 'failed' && h.level !== 'builtin' && h.level !== 'default');
+    if (rule) return { retry: false, reason: `Not retried: exception rule "${rule.ruleName}" (${rule.level} level) says this failure fails at once.`, triage };
+  }
   if (!triage || TRANSIENT_CATEGORIES.includes(triage.category)) return { retry: true, reason: `Retrying (attempt ${attempt + 1}): ${triage ? LABEL[triage.category] : 'unknown failure'} can pass on a re-run`, triage };
   return { retry: false, reason: `Not retried: ${LABEL[triage.category]} (${triage.headline}). A re-run would not change it; use --retry-on any to retry anyway.`, triage };
 }

@@ -88,6 +88,16 @@ test.describe('retry policy', () => {
     // an accessibility-only failure never retries
     const a11y = exec([{ status: 'passed' }], { accessibility: { failed: true } as Execution['accessibility'] });
     expect(decideRetry(a11y, 1, { retries: 3, retryOn: 'any' }).reason).toMatch(/accessibility/);
+    // the exception chain's verdict is respected: setup problems and user "fail" rules are not re-run
+    const config = exec([{ status: 'failed', error: 'Secret TEST_PASSWORD is not available' }]);
+    expect(decideRetry(config, 1, p)).toMatchObject({ retry: false, reason: expect.stringMatching(/setup problem/) });
+    const ruled = exec([{ status: 'failed', error: 'Element not found: button "Pay". Tried css=#pay', exceptions: [{ attempt: 1, kinds: ['element-not-found'], error: 'Element not found', level: 'test', source: 'test', ruleId: 'r1', ruleName: 'Payment must not retry', action: 'fail', outcome: 'failed' }] }]);
+    expect(decideRetry(ruled, 1, p).reason).toContain('exception rule "Payment must not retry" (test level)');
+    // a built-in "fail at once" (e.g. a crash) does not block a fresh-browser re-run
+    const crash = exec([{ status: 'failed', error: 'Target page, context or browser has been closed', exceptions: [{ attempt: 1, kinds: ['crash'], error: 'closed', level: 'builtin', source: 'builtin', ruleId: 'b', ruleName: 'Crashed', action: 'fail', outcome: 'failed' }] }]);
+    expect(decideRetry(crash, 1, p).retry).toBe(true);
+    // a step an exception rule continued past does not count as the failure
+    expect(decideRetry(exec([{ status: 'failed', continued: true, error: 'x' }], { accessibility: { failed: true } as Execution['accessibility'] }), 1, p).reason).toMatch(/accessibility/);
     // passing never retries
     expect(decideRetry(exec([{}], { status: 'passed' }), 1, p).retry).toBe(false);
   });

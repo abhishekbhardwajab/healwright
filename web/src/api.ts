@@ -1,5 +1,6 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
 import type { A11yViolation } from '@a11y/types';
+import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
 
 export interface BrowserInfo { name: 'chromium' | 'firefox' | 'webkit'; label: string; installed: boolean }
 export interface EditOp { op: string; index: number; to: number; json: string; explanation: string; error?: string }
@@ -31,6 +32,8 @@ export interface Workspace { id: string; name: string; createdAt: number; create
 export interface SsoProvider { id: string; label: string; kind: string }
 export interface Me { mode: 'none' | 'local' | 'sso' | 'proxy'; user: PublicUser | null; needsSetup: boolean; passwords?: boolean; sso?: SsoProvider[]; workspaces: Workspace[] }
 export interface Member { workspaceId: string; userId: string; role: Role; addedAt: number; user: PublicUser }
+export interface CodegenResult { code: string; language: string; editorLanguage?: string; fileName?: string; warnings?: string[] }
+export interface ExportFormat { id: string; label: string; framework: string; language: string; editorLanguage: string; version: string }
 export interface Comment { id: string; workspaceId: string; testId: string; stepId?: string; authorId: string; body: string; createdAt: number; editedAt?: number; resolved?: boolean; resolvedBy?: string; author: PublicUser }
 export interface ActivityEvent { id: string; workspaceId: string | null; actorId: string; action: string; targetType?: string; targetId?: string; testId?: string; at: number; details?: Record<string, string | number | boolean | null>; actor: { id: string; name: string } }
 export interface ApiToken { id: string; name?: string; createdAt: number; lastUsedAt?: number }
@@ -65,11 +68,43 @@ export const teamApi = {
   share: (testId: string, workspaceId: string, mode: 'copy' | 'move') => call<TestCase>('POST', `/api/tests/${testId}/share`, { workspaceId, mode }),
 };
 
+// --- grid ---------------------------------------------------------------------------
+export type GridStatusName = 'queued' | 'running' | 'passed' | 'failed' | 'done' | 'error' | 'timeout' | 'stopped';
+export interface GridCommand { n: number; at: number; method: string; path: string; name: string; detail?: string; status: number; durationMs: number; error?: string; screenshot?: string }
+export interface GridSession {
+  id: string; workspaceId: string; userId: string; name?: string; build?: string; project?: string; status: GridStatusName; reason?: string;
+  node: string; browserName?: string; browserVersion?: string; platformName?: string; requested: Record<string, unknown>;
+  createdAt: number; startedAt?: number; endedAt?: number; lastCommandAt?: number; commands: number; errors: number; screenshots: number;
+  video?: string; annotations?: Array<{ at: number; text: string; level?: 'info' | 'warn' | 'error' }>; live?: boolean;
+}
+export interface GridStatus {
+  ready: boolean; running: number; starting: number; queued: number; maxSessions: number; maxSessionsPerUser: number;
+  queueTimeoutMs: number; idleTimeoutMs: number; maxDurationMs: number; video: boolean; screenshots: string;
+  browsers: Array<{ browserName: string; version?: string; channel?: string; label?: string }>;
+  relays: Array<{ name: string; url: string; match?: Record<string, string[]>; maxSessions?: number; running: number }>;
+}
+export const gridApi = {
+  status: () => call<GridStatus>('GET', '/api/grid/status'),
+  sessions: (q: { workspace?: string; status?: string; build?: string; limit?: number }) => {
+    const p = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
+    return call<GridSession[]>('GET', `/api/grid/sessions?${p}`);
+  },
+  session: (id: string) => call<{ session: GridSession; commands: GridCommand[] }>('GET', `/api/grid/sessions/${encodeURIComponent(id)}`),
+  stop: (id: string) => call<GridSession>('POST', `/api/grid/sessions/${encodeURIComponent(id)}/stop`),
+  remove: (id: string) => call('DELETE', `/api/grid/sessions/${encodeURIComponent(id)}`),
+  /** A session file as an object URL (sent with the studio token, which an <img src> cannot carry). */
+  async fileUrl(id: string, file: 'video' | `screenshots/${string}`): Promise<string> {
+    const res = await fetch(`/api/grid/sessions/${encodeURIComponent(id)}/${file}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new Error(res.status === 404 ? 'Not found' : res.statusText);
+    return URL.createObjectURL(await res.blob());
+  },
+};
+
 export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -87,7 +122,8 @@ export const api = {
   lintFix: (id: string, ids?: string[]) => call<{ applied: string[]; secrets?: string[]; variables?: string[]; test: TestCase }>('POST', `/api/tests/${id}/lint/fix`, { ids }),
   deleteTest: (id: string) => call('DELETE', `/api/tests/${id}`),
   cloneTest: (id: string) => call<TestCase>('POST', `/api/tests/${id}/clone`),
-  codegen: (test: Partial<TestCase>) => call<{ code: string }>('POST', '/api/codegen', { test }),
+  codegen: (test: Partial<TestCase>, format?: string) => call<CodegenResult>('POST', '/api/codegen', { test, format }),
+  exportFormats: () => call<ExportFormat[]>('GET', '/api/export-formats'),
   approveSnapshot: (executionId: string, stepIndex: number) => call<{ ok: true }>('POST', `/api/executions/${executionId}/steps/${stepIndex}/approve-snapshot`),
   run: (id: string, options: ExecutionOptions, liveSessionId?: string) => call<{ executionId: string }>('POST', `/api/tests/${id}/run`, { options, liveSessionId }),
   stopRun: (id: string) => call('POST', `/api/executions/${id}/stop`),
@@ -215,6 +251,27 @@ export const flowsApi = {
 
 // --- network rules (block / mock / fail / delay / watch) -----------------------------
 export type NetworkPresets = Record<string, { label: string; description: string; rules: Array<Omit<import('@model/actions').NetworkRule, 'id'>> }>;
+// --- exception handling ---------------------------------------------------------------
+export interface ExceptionCatalog {
+  kinds: Array<{ kind: ErrorKind; label: string; hint: string }>;
+  levels: string[];
+  recoveries: RecoveryStep['do'][];
+  builtins: Array<ExceptionRule & { defaultOn: boolean; description: string; platforms: string[] }>;
+  limits: Record<string, number>;
+}
+export interface ExplainResult {
+  kinds: ErrorKind[]; stepType: string;
+  levels: Array<{ level: string; source: string; rules: Array<{ id: string; name: string; action: string; matches: boolean }> }>;
+  decision: { level: string; source: string; ruleId: string; ruleName: string; action: 'retry' | 'continue' | 'fail'; delayMs: number; recovery: RecoveryStep[]; passedUp: string[] };
+}
+const excPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/exceptions`;
+export const exceptionsApi = {
+  catalog: () => call<ExceptionCatalog>('GET', '/api/exceptions/catalog'),
+  get: (ws: string) => call<ExceptionPolicy>('GET', excPath(ws)),
+  save: (ws: string, p: ExceptionPolicy) => call<ExceptionPolicy>('PUT', excPath(ws), p),
+  explain: (ws: string, body: { error: string; stepType?: string; target?: string; url?: string; testId?: string; stepIndex?: number; policy?: ExceptionPolicy }) => call<ExplainResult>('POST', `${excPath(ws)}/explain`, body),
+};
+
 export const networkApi = {
   presets: () => call<NetworkPresets>('GET', '/api/network/presets'),
 };

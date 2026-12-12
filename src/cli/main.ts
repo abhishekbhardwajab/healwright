@@ -1,7 +1,8 @@
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { cpSync, existsSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { EXPORT_FORMATS, EXPORT_TARGETS, checkVersion, exportTarget, exportTest, testPathInProject, type ExportTarget } from '../codegen/export/index.js';
 import { fileURLToPath } from 'node:url';
 import { aiFromEnv } from '../ai/claude.js';
 import { autoHealPolicyFromEnv } from '../ai/guard.js';
@@ -24,8 +25,14 @@ import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 import { resolveFlows } from '../flows/resolve.js';
-import type { BrowserName, NetworkRule } from '../model/actions.js';
+import type { BrowserName, NetworkRule, TestCase, WebDriverTarget } from '../model/actions.js';
+import { browserFamily, webDriverOrigin } from '../replay/webdriverTarget.js';
 import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
+import { checkPolicy } from '../exceptions/validate.js';
+import { ExceptionRuleError, type ExceptionPolicy } from '../exceptions/types.js';
+
+/** Exception rules for CI runs (export it from the studio's Exceptions page). */
+const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
 import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -36,7 +43,11 @@ const HELP = `healwright: run recorded tests headlessly (CI) and export them
 
 Usage:
   healwright run [test files or folders...] [options]
-  healwright export --out <folder> (--data-dir <dir> | --server <url>) [options]
+  healwright export --out <folder> (--data-dir <dir> | --server <url>) [--format <id>] [--framework-version <v>]
+                           Test files for "healwright run" (default), or code for another framework:
+                           --format selenium-java|selenium-python|selenium-js|selenium-csharp|webdriverio|cypress|
+                           playwright-ts|playwright-python|playwright-java|playwright-csharp (see --list-formats).
+                           Writes the project file too (pom.xml, requirements.txt…) pinned to --framework-version.
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
   healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
@@ -87,6 +98,9 @@ Running:
   --screenshots <mode>     on-failure (default) | every-step | off
   --block <url glob>       Block requests matching this pattern in every test (e.g. "**/*hotjar.com/**"),
                            may repeat. "--block trackers" blocks common analytics, ads and chat widgets.
+  --exceptions <file>      Exception rules for every test (default: ./healwright.exceptions.json if present,
+                           or HEALWRIGHT_EXCEPTIONS). Export it from the studio's Exceptions page.
+  --no-builtin-handlers    Turn off the built-in exception handlers (popups, stale elements, network blips…)
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
   --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
                            variables); replaces the tests' own data rows
@@ -99,6 +113,13 @@ Running:
   --fail-on-flaky          Exit 1 when a test only passed on a re-run
   --windows-driver <url>   WinAppDriver / Appium URL for Windows desktop tests
                            (default: the test's own, then WINDOWS_DRIVER_URL, APPIUM_URL, http://127.0.0.1:4723)
+  --webdriver <url>        Replay web tests over W3C WebDriver on this server instead of in Playwright:
+                           healwright's grid (http://host:3000/wd/hub), a Selenium Grid, a device cloud or a
+                           driver such as chromedriver. Credentials go in the URL. (default: HEALWRIGHT_WEBDRIVER_URL)
+  --webdriver-browser <b>  Browser to ask the server for, optionally with a version: chrome (default),
+                           MicrosoftEdge, firefox, safari, chrome@147 (default: HEALWRIGHT_WEBDRIVER_BROWSER)
+  --webdriver-platform <p> platformName capability, e.g. linux, windows, "Windows 11", mac
+  --webdriver-caps <json>  Extra capabilities as JSON, or @file.json (vendor options such as goog:chromeOptions)
   --device <name>          Mobile web: run web tests on a phone/tablet profile, e.g. "Pixel 7",
                            "iPhone 15 landscape"; "desktop" turns a test's own emulation off.
                            "--device list" prints the profiles. (default: HEALWRIGHT_DEVICE)
@@ -253,6 +274,8 @@ async function run(args: string[], io: Io): Promise<number> {
       'data-rows': { type: 'string' },
       seed: { type: 'string' },
       block: { type: 'string', multiple: true },
+      exceptions: { type: 'string' },
+      'no-builtin-handlers': { type: 'boolean' },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -273,6 +296,10 @@ async function run(args: string[], io: Io): Promise<number> {
       upload: { type: 'string' },
       workspace: { type: 'string' },
       'windows-driver': { type: 'string' },
+      webdriver: { type: 'string' },
+      'webdriver-browser': { type: 'string' },
+      'webdriver-platform': { type: 'string' },
+      'webdriver-caps': { type: 'string' },
       device: { type: 'string' },
     },
   });
@@ -311,8 +338,25 @@ async function run(args: string[], io: Io): Promise<number> {
     else network.push({ id: `cli-block-${network.length + 1}`, url: b, action: 'block' });
   }
   try { checkNetworkRules(network); } catch (e) { throw new ConfigError(`--block: ${(e as Error).message}`); }
+  let exceptions: ExceptionPolicy | undefined;
+  {
+    const named = values.exceptions ?? env.HEALWRIGHT_EXCEPTIONS ?? undefined;
+    const file = path.resolve(io.cwd, named ?? DEFAULT_EXCEPTIONS_FILE);
+    if (named || existsSync(file)) {
+      if (!existsSync(file)) throw new ConfigError(`--exceptions: ${path.relative(io.cwd, file) || file} not found (export it from the studio's Exceptions page)`);
+      let raw: unknown;
+      try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new ConfigError(`--exceptions: cannot read ${path.relative(io.cwd, file) || file}: ${(e as Error).message}`); }
+      try { exceptions = checkPolicy(raw); } catch (e) { if (e instanceof ExceptionRuleError) throw new ConfigError(`--exceptions: ${e.message}`); throw e; }
+      io.out(`healwright: ${exceptions.rules.length} exception rule(s) from ${path.relative(io.cwd, file) || file}`);
+    }
+  }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
+  const webdriver = webDriverOption(values, env, io.cwd);
+  if (webdriver) {
+    if (values.browser) io.err('healwright: --browser is for Playwright runs; with --webdriver, pick the browser with --webdriver-browser');
+    browsers = [browserFamily(webdriver.browserName)];
+  }
   const workers = int(values.workers, 'workers', 1, 1);
   const retries = int(values.retries ?? env.HEALWRIGHT_RETRIES, 'retries', 0, 0);
   if (retries > MAX_RETRIES) throw new ConfigError(`--retries must be at most ${MAX_RETRIES}`);
@@ -380,7 +424,7 @@ async function run(args: string[], io: Io): Promise<number> {
     return values['allow-no-tests'] ? EXIT.OK : EXIT.CONFIG_ERROR;
   }
   // Browsers are only needed for web tests (Windows desktop tests run through the Windows driver).
-  if (tests.some((t) => (t.test.platform ?? 'web') === 'web')) {
+  if (!webdriver && tests.some((t) => (t.test.platform ?? 'web') === 'web')) {
     const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
     if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
   }
@@ -408,14 +452,15 @@ async function run(args: string[], io: Io): Promise<number> {
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
   const runCount = expandDataRows(tests, dataRows).length;
-  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}${retries ? ` on ${retryOn} failures${retryDelayMs ? `, ${retryDelayMs / 1000}s apart` : ''}` : ''}, data seed ${seed})`);
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${webdriver ? `${webdriver.browserName}${webdriver.browserVersion ? ` ${webdriver.browserVersion}` : ''} over WebDriver at ${webDriverOrigin(webdriver.url)}` : browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}${retries ? ` on ${retryOn} failures${retryDelayMs ? `, ${retryDelayMs / 1000}s apart` : ''}` : ''}, data seed ${seed})`);
   const quarantinedCount = tests.filter((t) => t.test.quarantine).length;
   if (quarantinedCount && quarantine !== 'off') io.out(`healwright: ${quarantinedCount} quarantined test(s) ${quarantine === 'skip' ? 'will be skipped' : 'run, but cannot fail the build'} (--quarantine ${quarantine === 'skip' ? 'run' : 'off'} to change)`);
 
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], flows, network,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
+    exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });
@@ -446,12 +491,24 @@ function snapshotStoreFor(src: TestSource, dir: string | undefined, positionals:
 }
 
 async function exportCmd(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' }, format: { type: 'string' }, 'framework-version': { type: 'string' }, 'list-formats': { type: 'boolean' } } });
+  if (values['list-formats']) {
+    for (const t of EXPORT_TARGETS) io.out(`${t.id.padEnd(18)} ${t.label} (default version ${t.defaultVersion})`);
+    io.out(`${'json'.padEnd(18)} healwright test files, for "healwright run" (the default)`);
+    return EXIT.OK;
+  }
   if (!values.out) throw new ConfigError('export needs --out <folder>');
+  const format = values.format ?? 'json';
+  const target = format === 'json' ? undefined : exportTarget(format);
+  if (format !== 'json' && !target) throw new ConfigError(`Unknown --format "${format}". Use json or one of: ${EXPORT_FORMATS.join(', ')} (healwright export --list-formats)`);
+  if (values['framework-version'] && !target) throw new ConfigError('--framework-version needs a code --format');
+  let version = target?.defaultVersion;
+  if (values['framework-version']) { try { version = checkVersion(values['framework-version']); } catch (e) { throw new ConfigError((e as Error).message); } }
   const tenant = values.tenant ?? io.env.HEALWRIGHT_TENANT ?? 'default';
   const src = source(values, positionals, io, tenant);
   const tests = filterTests(await src.load(), { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
   if (!tests.length) { io.err(`healwright: no tests found in ${src.describe()}`); return EXIT.CONFIG_ERROR; }
+  if (target) return exportCode(tests.map((t) => t.test), target, version!, path.resolve(io.cwd, values.out), io);
   const files = exportTests(tests, path.resolve(io.cwd, values.out));
   for (const f of files) io.out(path.relative(io.cwd, f) || f);
   const own = src.baselines?.(tenant);
@@ -462,6 +519,40 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   const uploads = tests.filter((t) => t.test.actions.some((a) => a.type === 'setInputFiles'));
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
+  return EXIT.OK;
+}
+
+/** Tests as code for another framework, plus the project files that pin its version. */
+function exportCode(tests: TestCase[], target: ExportTarget, version: string, outDir: string, io: Io): number {
+  mkdirSync(outDir, { recursive: true });
+  const written: string[] = [];
+  const used = new Set<string>();
+  let warned = 0;
+  let testCount = 0;
+  for (const t of tests) {
+    if (t.platform && t.platform !== 'web') { io.err(`healwright: skipped "${t.name}": ${t.platform} app tests export only as Appium/WebdriverIO code (studio Code tab)`); continue; }
+    const out = exportTest(t, target.id);
+    let rel = testPathInProject(target, out.fileName);
+    for (let n = 2; used.has(rel); n++) rel = testPathInProject(target, out.fileName.replace(/(\.[^.]+(\.[^.]+)?)$/, `${n}$1`));
+    used.add(rel);
+    const file = path.join(outDir, rel);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, out.code);
+    written.push(file);
+    testCount++;
+    if (out.warnings.length) { warned++; for (const w of out.warnings) io.err(`healwright: ${t.name}: ${w}`); }
+  }
+  const kept: string[] = [];
+  for (const [name, content] of Object.entries(target.projectFiles(version))) {
+    const file = path.join(outDir, name);
+    // A project file the team already has (and may have edited) is never overwritten.
+    if (existsSync(file)) { kept.push(name); continue; }
+    writeFileSync(file, content);
+    written.push(file);
+  }
+  for (const f of written) io.out(path.relative(io.cwd, f) || f);
+  if (kept.length) io.out(`Kept the existing ${kept.join(', ')} (delete it to get one pinned to ${target.framework} ${version}).`);
+  io.out(`Exported ${testCount} test(s) as ${target.label}, ${target.framework} ${version}.${warned ? ` ${warned} test(s) have steps that could not be exported exactly (see the comments at the top of each file).` : ''}`);
   return EXIT.OK;
 }
 
@@ -592,4 +683,23 @@ async function quarantineCmd(args: string[], io: Io): Promise<number> {
   }
   io.out(`${changed} test(s) ${action === 'add' ? 'quarantined' : 'taken out of quarantine'}`);
   return EXIT.OK;
+}
+
+/** --webdriver and friends -> the runner's WebDriver target (undefined = Playwright). */
+function webDriverOption(values: { webdriver?: string; 'webdriver-browser'?: string; 'webdriver-platform'?: string; 'webdriver-caps'?: string }, env: NodeJS.ProcessEnv, cwd: string): (WebDriverTarget & { url: string }) | undefined {
+  const url = values.webdriver ?? env.HEALWRIGHT_WEBDRIVER_URL;
+  if (!url) {
+    if (values['webdriver-browser'] || values['webdriver-caps'] || values['webdriver-platform']) throw new ConfigError('--webdriver-browser, --webdriver-platform and --webdriver-caps need --webdriver <url>');
+    return undefined;
+  }
+  try { webDriverOrigin(url); } catch (e) { throw new ConfigError(`--webdriver: ${(e as Error).message}`); }
+  const [browserName, browserVersion] = (values['webdriver-browser'] ?? env.HEALWRIGHT_WEBDRIVER_BROWSER ?? 'chrome').split('@');
+  let capabilities: Record<string, unknown> | undefined;
+  const raw = values['webdriver-caps'];
+  if (raw) {
+    const text = raw.startsWith('@') ? readFileSync(path.resolve(cwd, raw.slice(1)), 'utf8') : raw;
+    try { capabilities = JSON.parse(text); } catch (e) { throw new ConfigError(`--webdriver-caps is not valid JSON: ${(e as Error).message}`); }
+    if (!capabilities || typeof capabilities !== 'object' || Array.isArray(capabilities)) throw new ConfigError('--webdriver-caps must be a JSON object');
+  }
+  return { url, browserName: browserName || 'chrome', ...(browserVersion ? { browserVersion } : {}), ...(values['webdriver-platform'] ? { platformName: values['webdriver-platform'] } : {}), ...(capabilities ? { capabilities } : {}) };
 }

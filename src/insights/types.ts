@@ -29,6 +29,10 @@ export interface RunStepRecord {
   httpStatus?: number;
   /** Visual snapshot steps: how the screenshot compared with the baseline. */
   visual?: StepVisualRecord;
+  /** Failed, but an exception rule said to continue (does not fail the run). */
+  continued?: boolean;
+  /** Errors exception rules handled on this step (retries, continues). */
+  exceptions?: number;
 }
 
 export interface StepVisualRecord {

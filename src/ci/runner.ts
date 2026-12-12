@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, BROWSER_NAMES } from '../model/actions.js';
+import { describeAction, type Action, type BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, type WebDriverTarget, BROWSER_NAMES } from '../model/actions.js';
 import { createEngine } from '../replay/engines.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -18,7 +18,8 @@ import { newSeed } from '../data/generators.js';
 import { rowLabel, type DataRow } from '../data/rows.js';
 import type { ResolvedEnvironment } from '../envs/types.js';
 import { applyEnvironment } from '../envs/apply.js';
-import { FlowError, resolveFlows, type FlowLookup } from '../flows/resolve.js';
+import { FlowError, resolveFlows, resolveRecoveryFlows, type FlowLookup } from '../flows/resolve.js';
+import type { ExceptionPolicy } from '../exceptions/types.js';
 import { SessionCache } from '../flows/sessions.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
@@ -77,6 +78,11 @@ export interface RunOptions {
   env?: NodeJS.ProcessEnv;
   /** Windows driver URL for desktop tests (default: the test's own, then WINDOWS_DRIVER_URL / APPIUM_URL). */
   windowsDriverUrl?: string;
+  /**
+   * Replay web tests over W3C WebDriver on this server (a grid, a driver, a
+   * device cloud) instead of in Playwright. `url` may carry credentials.
+   */
+  webdriver?: WebDriverTarget & { url: string };
   /** Mobile web: run every web test on this device profile ("Pixel 7", "iPhone 15 landscape", "desktop"). */
   device?: string;
   /**
@@ -86,6 +92,10 @@ export interface RunOptions {
   flows?: FlowLookup;
   /** Network rules for every test of the run (e.g. --block), after each test's own. */
   network?: NetworkRule[];
+  /** Exception rules and built-in choices for the whole run (healwright.exceptions.json, level "workspace"). */
+  exceptions?: ExceptionPolicy;
+  /** false = no built-in exception handlers (--no-builtin-handlers). */
+  builtinHandlers?: boolean;
 }
 
 export type QuarantineMode = 'run' | 'skip' | 'off';
@@ -116,7 +126,7 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
 }
 
 function firstFailure(e: Execution): { error?: string; failedStep?: number } {
-  const s = e.steps.find((x) => x.status === 'failed');
+  const s = e.steps.find((x) => x.status === 'failed' && !x.continued);
   if (s) return { error: `Step ${s.index + 1}: ${(s.error ?? 'failed').split('\n')[0]}`, failedStep: s.index };
   const a = e.accessibility;
   if (a?.failed) {
@@ -172,6 +182,8 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
       dataRow: item.dataRow,
       ...(o.network?.length ? { network: o.network } : {}),
+      ...(o.builtinHandlers === false ? { builtinHandlers: false } : {}),
+      ...(o.webdriver ? { engine: 'webdriver' as const, webdriver: { ...o.webdriver, url: undefined } } : {}),
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
@@ -180,8 +192,10 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
       snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
       desktop: { driverUrl: o.windowsDriverUrl },
+      ...(o.webdriver ? { webdriverUrls: [o.webdriver.url] } : {}),
       env: o.env,
       sessions,
+      exceptions: o.exceptions ? { ...o.exceptions, rules: resolveRecoveryFlows(o.exceptions.rules, o.flows ?? (() => undefined)) } : undefined,
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
