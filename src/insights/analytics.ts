@@ -1,4 +1,4 @@
-import type { BrowserName } from '../model/actions.js';
+import type { BrowserName, TestQuarantine } from '../model/actions.js';
 import type { HealRecord, RunBatch, RunRecord, RunSource } from './types.js';
 import { a11yInsights, type A11yInsights } from './a11y.js';
 
@@ -40,7 +40,12 @@ export interface FlakyTest {
   passRate: number;
   lastOutcome: RunRecord['outcome'];
   lastRunAt: number;
+  /** Set by the server when the test is quarantined now. */
+  quarantined?: TestQuarantine;
 }
+
+/** A quarantined test (current state, added by the server). */
+export interface QuarantinedTest extends TestQuarantine { testId: string; testName: string }
 
 export interface StepStat {
   testId: string;
@@ -71,6 +76,8 @@ export interface HealEvent extends HealRecord {
 export interface BrowserStat { browser: BrowserName; runs: number; passed: number; failed: number; flaky: number; passRate: number | null; testsRun: number }
 
 export interface Insights {
+  /** Tests quarantined right now (added by the server; absent from computeInsights itself). */
+  quarantined?: QuarantinedTest[];
   window: { days: number; from: number; to: number; source?: RunSource; browser?: BrowserName };
   /** One row per browser seen in the window (Chromium first). */
   browsers: BrowserStat[];

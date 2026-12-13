@@ -20,6 +20,8 @@ Tried in this order, most specific first:
 | **Built-in** | healwright's own handlers (below), switched on or off per workspace | Everything |
 | **Default** | `stepRetries` (1 by default) | Anything no rule handled: the old behaviour |
 
+Above all of these, a test that still failed can be run again as a whole (`--retries`, or *Re-run failed test* in the studio): see [RETRIES.md](RETRIES.md).
+
 If no rule at a level matches, the error goes up to the next level. A rule with action **pass-up** runs its recovery steps and screenshot and then lets the next level decide on purpose ("note it, take a screenshot, let the workspace decide").
 
 ## Error kinds

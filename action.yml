@@ -26,6 +26,22 @@ inputs:
     description: Re-runs of a failed test. A test that passes on a re-run is reported as flaky.
     required: false
     default: '0'
+  retry-on:
+    description: Which failures get a re-run. transient (environment problems, timeouts, elements that never appeared) or any (every failure).
+    required: false
+    default: transient
+  retry-delay:
+    description: Seconds to wait before a re-run; doubles on each further attempt (max 60).
+    required: false
+    default: '0'
+  step-retries:
+    description: Re-tries of a failing step inside one run before it fails. Empty = the default (1).
+    required: false
+    default: ''
+  quarantine:
+    description: Quarantined tests. run (still run and reported, but never fail the job), skip, or off (count them like any test).
+    required: false
+    default: run
   fail-on-flaky:
     description: Fail the job when a test only passed on a re-run.
     required: false
@@ -116,6 +132,9 @@ outputs:
   flaky:
     description: Tests that passed only on a re-run.
     value: ${{ steps.run.outputs.flaky }}
+  quarantined:
+    description: Quarantined tests in the run (their failures do not fail the job).
+    value: ${{ steps.run.outputs.quarantined }}
   healed-steps:
     description: Steps that passed thanks to a fallback or AI locator.
     value: ${{ steps.run.outputs.healed-steps }}
@@ -167,6 +186,10 @@ runs:
         HW_WORKERS: ${{ inputs.workers }}
         HW_BROWSERS: ${{ inputs.browsers }}
         HW_RETRIES: ${{ inputs.retries }}
+        HW_RETRY_ON: ${{ inputs.retry-on }}
+        HW_RETRY_DELAY: ${{ inputs.retry-delay }}
+        HW_STEP_RETRIES: ${{ inputs.step-retries }}
+        HW_QUARANTINE: ${{ inputs.quarantine }}
         HW_FAIL_ON_FLAKY: ${{ inputs.fail-on-flaky }}
         HW_AI_HEALING: ${{ inputs.ai-healing }}
         HW_UPDATE_TESTS: ${{ inputs.update-tests }}
@@ -186,6 +209,10 @@ runs:
         HW_BIN: ${{ github.action_path }}/bin/healwright.mjs
       run: |
         args=(run --report-dir "$HW_REPORT_DIR" --workers "$HW_WORKERS" --retries "$HW_RETRIES" --ai-healing "$HW_AI_HEALING")
+        [ -n "$HW_RETRY_ON" ] && args+=(--retry-on "$HW_RETRY_ON")
+        [ -n "$HW_RETRY_DELAY" ] && args+=(--retry-delay "$HW_RETRY_DELAY")
+        [ -n "$HW_STEP_RETRIES" ] && args+=(--step-retries "$HW_STEP_RETRIES")
+        [ -n "$HW_QUARANTINE" ] && args+=(--quarantine "$HW_QUARANTINE")
         if [ -n "$HW_SERVER" ]; then
           args+=(--server "$HW_SERVER")
           [ -n "$HW_TOKEN" ] && export STUDIO_TOKEN="$HW_TOKEN"

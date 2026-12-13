@@ -81,7 +81,9 @@ export class AlertService {
     const now = Date.now();
     for (const r of runs) {
       const t = testOf(r);
-      if (r.outcome === 'flaky') c.flaky.push(t);
+      // Quarantined tests are known to be broken or flaky: keep them out of failure alerts.
+      if (r.quarantined && r.outcome !== 'passed') { /* no failure or flaky alert */ }
+      else if (r.outcome === 'flaky') c.flaky.push(t);
       else if (r.outcome === 'passed') c.passed.push(t);
       else {
         // A failure of a test that has been flip-flopping is flaky, not a real failure.
