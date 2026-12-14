@@ -34,7 +34,7 @@ import { ExceptionRuleError, type ExceptionPolicy } from '../exceptions/types.js
 
 /** Exception rules for CI runs (export it from the studio's Exceptions page). */
 const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
-import { suiteCmd } from './suites.js';
+import { runScriptsCmd, suiteCmd } from './suites.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -58,6 +58,9 @@ Usage:
                            Mark known-flaky tests: they still run, but their failures do not fail the build
   healwright suite <list|run|upload> --server <url>   Script suites: your existing tests in any language,
                            run on a studio and on a schedule (healwright suite --help)
+  healwright run-scripts [folder] [--suite <name>] [--file <path>]
+                           Run the test scripts open in your IDE on a studio, with a suite's settings,
+                           and stream the output here (healwright run-scripts --help)
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -174,11 +177,13 @@ export interface Io {
   err: (s: string) => void;
   cwd: string;
   env: NodeJS.ProcessEnv;
+  /** Raw output without an added newline (streamed logs). Default: out() per line. */
+  write?: (s: string) => void;
   /** Injected in tests; the CLI otherwise builds Claude from the environment. */
   ai?: AiModel | null;
 }
 
-const defaultIo = (): Io => ({ out: (s) => console.log(s), err: (s) => console.error(s), cwd: process.cwd(), env: process.env });
+const defaultIo = (): Io => ({ out: (s) => console.log(s), err: (s) => console.error(s), write: (s) => { process.stdout.write(s); }, cwd: process.cwd(), env: process.env });
 
 function int(v: string | undefined, name: string, min: number, fallback: number): number {
   if (v === undefined) return fallback;
@@ -213,6 +218,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'merge') return await mergeCmd(rest, io);
     if (cmd === 'quarantine') return await quarantineCmd(rest, io);
     if (cmd === 'suite' || cmd === 'suites') return await suiteCmd(rest, io);
+    if (cmd === 'run-scripts') return await runScriptsCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {

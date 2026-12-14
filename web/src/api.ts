@@ -357,7 +357,7 @@ export interface SuiteInput {
   name?: string; description?: string; framework?: string; runtime?: string; image?: string;
   source?: { kind: 'git'; url: string; ref?: string; dir?: string } | { kind: 'none' } | { kind: 'upload' };
   setup?: string; command?: string; results?: string[]; env?: Record<string, string>; secretEnv?: Record<string, string | null>;
-  useGrid?: boolean; timeoutMinutes?: number; enabled?: boolean;
+  useGrid?: boolean; timeoutMinutes?: number; enabled?: boolean; localRuns?: boolean;
   schedules?: Array<Partial<SuiteSchedule> & { cron: string }>; notify?: SuiteNotify[];
 }
 const sPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;

@@ -1,0 +1,35 @@
+{
+  // Copy to .vscode/tasks.json. Run with Terminal > Run Task (or Ctrl+Shift+B for the default).
+  // Needs: the healwright CLI on PATH, .healwright.json in the project root, and HEALWRIGHT_TOKEN
+  // set in your shell or in "options.env" below (an API token from the studio's Team page).
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "healwright: run all tests",
+      "type": "shell",
+      "command": "healwright",
+      "args": ["run-scripts", "${workspaceFolder}"],
+      "group": { "kind": "test", "isDefault": true },
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "healwright: run current file",
+      "type": "shell",
+      "command": "healwright",
+      "args": ["run-scripts", "${workspaceFolder}", "--file", "${file}"],
+      "group": "test",
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "healwright: run all and share results",
+      "detail": "Adds the results to the dashboard and sends them to the suite's Slack/Teams/email destinations",
+      "type": "shell",
+      "command": "healwright",
+      "args": ["run-scripts", "${workspaceFolder}", "--history", "--notify"],
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

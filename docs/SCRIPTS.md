@@ -206,6 +206,76 @@ healwright suite run "Checkout regression" --wait --env TARGET=staging
 # exit code: 0 passed, 1 failed, 2 could not run
 ```
 
+## From your IDE: run the scripts you have open
+
+Developers can run the tests in the project they have open, as they are on
+their disk (uncommitted changes included), on the studio with one command. No
+upload step, no change to the suite:
+
+```bash
+healwright run-scripts                                   # the folder holding .healwright.json (or here)
+healwright run-scripts --file tests/test_login.py        # one test file
+healwright run-scripts ./e2e --suite "Checkout regression" --command "mvn -B test -Dtest=LoginIT"
+```
+
+What happens:
+
+1. The CLI packs the folder (leaving out `node_modules`, `.git`, `target`,
+   `build`, `dist`, virtualenvs, anything in `exclude`, and `.env` files) and
+   sends it to `POST …/suites/:sid/local-runs`.
+2. The studio runs it once with the suite's settings: runtime, image, setup,
+   result files, variables, time limit, grid. The run gets its own folder and
+   runs in the same executor (the Docker sandbox on a shared studio) as every
+   other run. The suite's own files are not touched.
+3. The output streams back to the terminal (the IDE's terminal panel) as it
+   runs, then the result and failed tests are printed with a link to the run.
+   Exit code 0 passed, 1 failed, 2 could not run. Ctrl+C (or the IDE's stop
+   button) cancels the run on the studio too.
+
+`.healwright.json` in the project root holds the shared settings, so the
+command needs no options. Commit it with the tests; it never holds the token
+(set `HEALWRIGHT_TOKEN`, an API token from the Team page):
+
+```json
+{
+  "server": "https://healwright.example.com",
+  "workspace": "default",
+  "suite": "Checkout regression",
+  "fileCommand": "python -m pytest {file} --junitxml=results/junit.xml",
+  "exclude": ["reports", "**/*.mp4"]
+}
+```
+
+`--file` puts the file's path inside the project (forward slashes, as the
+sandbox sees it) where `{file}` is in `fileCommand` (or `--command`), and in
+`HEALWRIGHT_FILE`. Other keys: `command`, `setup`, `label`, `env`, `history`,
+`notify`.
+
+Ready-made IDE set-ups are in [`examples/ide`](../examples/ide):
+
+| IDE | File | Gives you |
+| --- | --- | --- |
+| VS Code | `vscode/tasks.json` (copy to `.vscode/`), `vscode/keybindings.json` | Tasks "run all tests" (default test task), "run current file", "run all and share results"; Ctrl+Alt+H for the current file |
+| IntelliJ IDEA, PyCharm, WebStorm, Rider… | `jetbrains/healwright_run_all.run.xml` (copy to `.run/`) | A run configuration in the toolbar |
+| Any JetBrains IDE | `jetbrains/External Tools.xml` | Right-click a test file > External Tools > "healwright: run this file" |
+| Anything else | | Any command runner: `healwright run-scripts --file <path>` |
+
+Rules for runs from local files:
+
+- **Roles.** Editors and owners can start them; viewers cannot. An owner can
+  turn them off per suite (Edit suite > "Developers may run these settings on
+  the files open in their IDE", or `localRuns: false`).
+- **Secrets.** The suite's secret variables go only to runs an owner starts.
+  An editor's files could print them, so their runs get none and the log says
+  so. Owners can leave them out too with `--no-secrets`.
+- **Quiet by default.** A developer's run is work in progress: it stays out of
+  run history (dashboard, flaky ranking), does not change the suite's "last
+  run", is not compared for "changed" notifications, does not hold up
+  schedules, and notifies nobody. `--history` and `--notify` opt in.
+- Every run shows "from IDE" and its label (folder and git branch by default)
+  on the Scripts page, and the activity log records who started it with which
+  command.
+
 ## API
 
 | Method | Path | Role | |
@@ -217,9 +287,10 @@ healwright suite run "Checkout regression" --wait --env TARGET=staging
 | GET / PATCH / DELETE | `/api/workspaces/:id/suites/:sid` | viewer / owner / owner | Read (with file list), change, delete |
 | PUT | `/api/workspaces/:id/suites/:sid/files?name=x.zip` | owner | Upload the archive as the raw body |
 | POST | `/api/workspaces/:id/suites/:sid/runs` | editor | Run now; `{env}` adds variables |
+| POST | `/api/workspaces/:id/suites/:sid/local-runs?command=&setup=&label=&env=NAME=value&history=1&notify=1&secrets=0` | editor | Run the archive in the body (local files) once with the suite's settings |
 | GET | `/api/workspaces/:id/script-runs?suiteId=&limit=` | viewer | Runs, newest first |
 | GET | `/api/workspaces/:id/script-runs/:rid` | viewer | One run with tests and output tail |
-| GET | `/api/workspaces/:id/script-runs/:rid/log` | viewer | Full output (text) |
+| GET | `/api/workspaces/:id/script-runs/:rid/log?offset=N` | viewer | Full output (text); with `offset`, only the bytes after N, and `x-log-size` / `x-run-active` headers for following a run |
 | POST | `/api/workspaces/:id/script-runs/:rid/cancel` | editor | Stop |
 
 ## Configuration
@@ -241,6 +312,13 @@ healwright suite run "Checkout regression" --wait --env TARGET=staging
 | `SCRIPTS_DOCKER_BIN` | `docker` | Or `podman` |
 
 ## Not done yet
+
+- Runs from local files keep the sent files in the studio's own run folder
+  until the run starts; a multi-instance hosted deployment needs them in
+  object storage (like suite files) so any worker can pick the run up.
+- No VS Code or JetBrains plugin yet: the IDE set-ups are tasks, run
+  configurations and external tools calling the CLI. Results do not show in
+  the IDE's test explorer.
 
 - Artifacts from runs (screenshots, HTML reports, videos the suite writes) are
   not kept; only the output and parsed results are.

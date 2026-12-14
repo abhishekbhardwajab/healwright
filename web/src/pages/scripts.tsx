@@ -114,7 +114,7 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
                     <span className="w-24"><RunBadge status={r.status} /></span>
                     <span className="flex-1 min-w-0">
                       <span className="text-sm font-medium">{r.suiteName}</span>
-                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{r.trigger === 'schedule' ? '⏱ scheduled' : r.trigger === 'api' ? 'API' : 'by hand'}</span>
+                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{r.trigger === 'schedule' ? '⏱ scheduled' : r.trigger === 'api' ? 'API' : r.trigger === 'local' ? `💻 from IDE${r.local?.label ? `: ${r.local.label}` : ''}` : 'by hand'}</span>
                       {(r.reason || r.failures.length > 0) && <span className="block text-xs text-red-700 truncate">{r.failures.length ? `✗ ${r.failures.join(', ')}` : r.reason}</span>}
                     </span>
                     <span className="text-xs text-slate-600 w-28 text-right">{r.totals?.total ? `${r.totals.passed + r.totals.flaky}/${r.totals.total - r.totals.skipped} passed` : ''}</span>
@@ -243,6 +243,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
   const [useGrid, setUseGrid] = useState(suite?.useGrid ?? false);
   const [timeout, setTimeoutMin] = useState(String(suite?.timeoutMinutes ?? 30));
   const [enabled, setEnabled] = useState(suite?.enabled ?? true);
+  const [localRuns, setLocalRuns] = useState(suite?.localRuns ?? true);
   const [schedules, setSchedules] = useState<Array<{ id?: string; cron: string; timezone: string; enabled: boolean }>>(suite?.schedules.map((s) => ({ id: s.id, cron: s.cron, timezone: s.timezone, enabled: s.enabled })) ?? []);
   const [notify, setNotify] = useState<SuiteNotify[]>(suite?.notify ?? []);
   const [busy, setBusy] = useState(false);
@@ -263,7 +264,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
       const body: SuiteInput = {
         name, framework: framework || undefined, runtime, image: image || undefined, setup, command,
         results: results.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean), env: linesToEnv(env), useGrid,
-        timeoutMinutes: Number(timeout), enabled, schedules, notify,
+        timeoutMinutes: Number(timeout), enabled, localRuns, schedules, notify,
         ...(sourceKind === 'git' ? { source: { kind: 'git', url: gitUrl, ref: gitRef || undefined, dir: gitDir || undefined } } : sourceKind === 'none' ? { source: { kind: 'none' } } : {}),
         ...(Object.keys(secretEnv).length ? { secretEnv } : {}),
       };
@@ -356,6 +357,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
         </fieldset>
 
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />Suite is on (off keeps history but stops runs and schedules)</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="suite-local-runs" checked={localRuns} onChange={(e) => setLocalRuns(e.target.checked)} />Developers may run these settings on the files open in their IDE (<code>healwright run-scripts</code>; editors' runs get no secrets)</label>
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2" role="alert" data-testid="suite-error">⚠ {error}</div>}
         <div className="flex gap-2 justify-end">
           {suite && <Btn variant="danger" onClick={() => { if (confirm(`Delete ${suite.name} and its run history?`)) void scriptsApi.remove(workspace.id, suite.id).then(onDeleted).catch((e) => setError(e.message)); }}>Delete</Btn>}
