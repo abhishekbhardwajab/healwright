@@ -183,13 +183,13 @@ test('a test that passes on a re-run is flaky: exit 0, or 1 with --fail-on-flaky
   const port = (flaky.address() as { port: number }).port;
   try {
     const file = writeJson(path.join(DIR, 'flaky/flaky.json'), tc('flaky', [nav(`http://127.0.0.1:${port}/`), titleIs('Ready')]));
-    const a = await cli(['run', file, '--retries', '1', '--step-timeout', '1', '--report-dir', path.join(DIR, 'report-flaky')]);
+    const a = await cli(['run', file, '--retries', '1', '--retry-on', 'any', '--step-timeout', '1', '--report-dir', path.join(DIR, 'report-flaky')]);
     expect(a.code, a.out).toBe(0);
     expect(a.out).toContain('FLAKY flaky');
     const junit = readFileSync(path.join(DIR, 'report-flaky/junit.xml'), 'utf8');
     expect(junit).toContain('<property name="flaky" value="true"/>');
     expect(junit).toContain('--- attempt 1 (failed) ---');
-    const b = await cli(['run', file, '--retries', '1', '--step-timeout', '1', '--fail-on-flaky', '--report-dir', path.join(DIR, 'report-flaky2')]);
+    const b = await cli(['run', file, '--retries', '1', '--retry-on', 'any', '--step-timeout', '1', '--fail-on-flaky', '--report-dir', path.join(DIR, 'report-flaky2')]);
     expect(b.code).toBe(1);
     const c = await cli(['run', file, '--retries', '0', '--step-timeout', '1', '--report-dir', path.join(DIR, 'report-flaky3')]);
     expect(c.code).toBe(1);

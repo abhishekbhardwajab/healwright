@@ -43,7 +43,7 @@ export interface EngineDeps extends ReplayDeps {
 export function createEngine(test: TestCase, options: ExecutionOptions, deps: EngineDeps): Engine {
   if (isNativeMobile(test)) {
     if (deps.livePages) throw new Error('Steps of a native app test cannot be replayed inside a recording session; run the test instead');
-    return new NativeReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, driver: deps.appDriver, env: deps.env });
+    return new NativeReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, driver: deps.appDriver, env: deps.env, exceptions: deps.exceptions });
   }
   switch (test.platform ?? 'web') {
     case 'web':
@@ -51,13 +51,13 @@ export function createEngine(test: TestCase, options: ExecutionOptions, deps: En
         if (deps.livePages) throw new Error('A recording session replays in its own browser; run the test to use a WebDriver server');
         return new WebDriverReplayEngine(test, options, {
           artifactsDir: deps.artifactsDir, vault: deps.vault, fileRoots: deps.fileRoots, env: deps.env, driver: deps.webDriver,
-          webdriverUrls: deps.webdriverUrls ?? allowedWebDriverUrls(deps.env),
+          webdriverUrls: deps.webdriverUrls ?? allowedWebDriverUrls(deps.env), exceptions: deps.exceptions,
         });
       }
       return new ReplayEngine(test, options, deps);
     case 'windows':
       if (deps.livePages) throw new Error('A Windows desktop test cannot replay inside a browser recording session');
-      return new DesktopReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, ai: deps.ai, ...deps.desktop });
+      return new DesktopReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, ai: deps.ai, exceptions: deps.exceptions, ...deps.desktop });
     default: throw new Error(`Tests for platform "${test.platform}" are not supported by this build`);
   }
 }

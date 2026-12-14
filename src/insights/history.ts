@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
-import { BROWSER_NAMES, describeAction, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
+import { BROWSER_CHANNELS, BROWSER_NAMES, describeAction, type BrowserChannel, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
 import type { RunReport, TestRunResult } from '../ci/types.js';
 import type { HealRecord, RunBatch, RunRecord, RunStepRecord, StepVisualRecord, RunA11yRecord } from './types.js';
 import type { A11yReport } from '../a11y/types.js';
 import { IMPACT_ORDER } from '../a11y/types.js';
 import { TRIAGE_CATEGORIES, type Triage, type TriageCategory } from '../triage/types.js';
+import { triageExecution } from '../triage/classify.js';
 
 /** Bounds for an uploaded results.json, so one upload cannot bloat the store. */
 export const UPLOAD_LIMITS = { tests: 2000, stepsPerTest: 500, healsPerTest: 200, text: 300, a11yRules: 100 } as const;
@@ -81,42 +82,53 @@ function safeLabel(sel: HealProposal['selectors'][number]): string | undefined {
  * A studio execution as a history record. Partial runs (one step, or "run from
  * here") and stopped runs are not history: they would skew pass rates.
  */
-export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' | 'projectId' | 'actions'>, opts: { autoApplied?: Set<string> } = {}): RunRecord | undefined {
+export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' | 'projectId' | 'actions'>, opts: { autoApplied?: Set<string>; earlier?: Execution[] } = {}): RunRecord | undefined {
   if (e.status !== 'passed' && e.status !== 'failed') return undefined;
   if (e.options?.onlyStep !== undefined || e.options?.fromStep !== undefined) return undefined;
   const names = new Map(t.actions.map((a) => [a.id, a.name || describeAction(a)]));
   const finishedAt = e.finishedAt ?? Date.now();
-  const failed = e.steps.find((s) => s.status === 'failed');
+  const failed = e.steps.find((s) => s.status === 'failed' && !s.continued);
+  // Whole-test retries: the record covers every attempt, and a pass after a failed attempt is flaky.
+  const earlier = opts.earlier ?? [];
+  const startedAt = earlier[0]?.startedAt ?? e.startedAt;
+  const outcome: RunRecord['outcome'] = e.status === 'passed' && earlier.some((x) => x.status !== 'passed') ? 'flaky' : e.status;
+  const triage = outcome === 'flaky' ? triageExecution({ execution: e, outcome, earlier, stepNames: t.actions.map((a) => a.name || describeAction(a)) }) : e.status === 'failed' ? e.triage : undefined;
   return {
     id: e.id,
     workspaceId: t.projectId,
     testId: t.id,
     testName: t.name,
     source: 'studio',
-    outcome: e.status,
-    startedAt: e.startedAt,
+    outcome,
+    startedAt,
     finishedAt,
-    durationMs: Math.max(0, finishedAt - e.startedAt),
-    attempts: 1,
+    durationMs: Math.max(0, finishedAt - startedAt),
+    attempts: 1 + earlier.length,
     actorId: e.startedBy,
     ...(e.environment?.name ? { environment: clip(e.environment.name, 40) } : {}),
     ...(e.browser ? { browser: e.browser } : {}),
+    ...(e.channel ? { channel: e.channel } : {}),
+    ...(e.browserVersion ? { browserVersion: clip(e.browserVersion, 40) } : {}),
     error: failed ? firstLine(failed.error) ?? 'Step failed' : undefined,
     failedStep: failed?.index,
-    ...(e.status === 'failed' && e.triage ? { triage: triageRecord(e.triage) } : {}),
+    ...(triage ? { triage: triageRecord(triage) } : {}),
     steps: e.steps.map((s) => ({
       actionId: s.actionId, index: s.index, name: clip(names.get(s.actionId) ?? `Step ${s.index + 1}`)!, status: s.status,
       durationMs: s.durationMs, healed: s.healed || undefined, error: s.status === 'failed' ? firstLine(s.error) : undefined,
       ...(num(s.api?.status) !== undefined ? { httpStatus: num(s.api!.status) } : {}),
       ...(s.visual ? { visual: visualRecord(s.visual) } : {}),
+      ...(s.continued ? { continued: true } : {}),
+      ...(s.exceptions?.length ? { exceptions: s.exceptions.length } : {}),
     })),
     heals: (e.healProposals ?? []).map((h) => healRecord(h, names.get(h.actionId) ?? '', opts.autoApplied?.has(h.id) ? { auto: true, decidedAt: finishedAt, decidedBy: e.startedBy } : {})),
     ...(e.accessibility ? { a11y: a11yRecord(e.accessibility) } : {}),
     ...(e.device ? { device: clip(e.device) } : {}),
+    ...(e.quarantined ? { quarantined: true } : {}),
   };
 }
 
 const isBrowserName = (v: unknown): v is BrowserName => (BROWSER_NAMES as readonly unknown[]).includes(v);
+const isBrowserChannel = (v: unknown): v is BrowserChannel => (BROWSER_CHANNELS as readonly unknown[]).includes(v);
 
 export class UploadError extends Error {}
 
@@ -166,6 +178,8 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       error: s.status === 'failed' ? firstLine(typeof s.error === 'string' ? s.error : undefined) : undefined,
       ...(num(s.api?.status) !== undefined ? { httpStatus: num(s.api!.status) } : {}),
       ...(s.visual ? { visual: visualRecord(s.visual) } : {}),
+      ...(s.continued === true ? { continued: true } : {}),
+      ...(Array.isArray(s.exceptions) && s.exceptions.length ? { exceptions: Math.min(s.exceptions.length, 100) } : {}),
     }));
     const seen = new Set<string>();
     const heals = (Array.isArray(t.healProposals) ? t.healProposals : []).filter((h) => h && !seen.has(h.id) && seen.add(h.id)).slice(0, UPLOAD_LIMITS.healsPerTest)
@@ -182,6 +196,8 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       source: 'ci',
       outcome: t.outcome,
       ...(browser ? { browser } : {}),
+      ...(isBrowserChannel(t.channel) && (browser ?? 'chromium') === 'chromium' ? { channel: t.channel } : {}),
+      ...(typeof (attempts[attempts.length - 1] as Partial<Execution> | undefined)?.browserVersion === 'string' ? { browserVersion: clip((attempts[attempts.length - 1] as Partial<Execution>).browserVersion, 40) } : {}),
       startedAt: firstStart,
       finishedAt: firstStart + duration,
       durationMs: duration,
@@ -197,6 +213,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       heals,
       ...(t.accessibility ? (() => { const a = a11yRecord(t.accessibility); return a ? { a11y: a } : {}; })() : {}),
       ...(typeof t.device === 'string' && t.device ? { device: clip(t.device, 80) } : {}),
+      ...(t.quarantined ? { quarantined: true } : {}),
     });
   }
   const count = (k: RunRecord['outcome']) => runs.filter((x) => x.outcome === k).length;

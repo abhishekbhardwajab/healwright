@@ -35,15 +35,16 @@ export interface BugRouteDeps {
  *   viewer  list failed runs, read a report (Markdown / Jira text)
  *   editor  file it as a Jira issue through the workspace's Jira integration
  */
-export function mountBugRoutes(app: express.Express, d: BugRouteDeps) {
-  const { store, access, wrap, who } = d;
+/** Loads a run and writes its bug report, checked against the caller's role. Shared with the defect style routes. */
+export function bugReportLoader(d: Pick<BugRouteDeps, 'store' | 'access' | 'who' | 'publicUrl' | 'finishedRun'>) {
+  const { store, access, who } = d;
   const base = d.publicUrl?.replace(/\/+$/, '');
   const shotUrl = base ? (p: string) => `${base}/artifacts/${p}` : undefined;
 
   /** The run (history record and/or studio execution) and the test it ran, checked against the caller's role. */
-  const load = (req: express.Request, need: 'viewer' | 'editor') => {
+  const load = (req: express.Request, need: 'viewer' | 'editor', runId = req.params.runId) => {
     const p = who(req);
-    const id = req.params.runId;
+    const id = runId;
     const run = store.getRun(id);
     const execution = store.getExecution(id) ?? d.finishedRun?.(id);
     const ws = run?.workspaceId ?? (execution ? store.getTest(execution.testId)?.projectId ?? execution.workspaceId : undefined);
@@ -54,15 +55,22 @@ export function mountBugRoutes(app: express.Express, d: BugRouteDeps) {
     // CI runs of tests that are not in the studio: rebuild what we can from the record.
     const test: Pick<TestCase, 'id' | 'name' | 'actions' | 'viewport'> = saved && saved.projectId === ws ? saved
       : { id: testId, name: run?.testName ?? testId, actions: [], viewport: { width: 1280, height: 800 } };
-    return { p, ws, run, execution, test };
+    return { p, ws, run, execution, test, runId: id };
   };
 
-  const report = (req: express.Request, l: ReturnType<typeof load>): BugReport => buildBugReport({
+  const runLink = (ws: string, runId: string) => (base ? `${base}/?workspace=${encodeURIComponent(ws)}&page=bugs&run=${encodeURIComponent(runId)}` : undefined);
+  const report = (_req: express.Request, l: ReturnType<typeof load>): BugReport => buildBugReport({
     test: l.test, execution: l.execution, run: l.run,
     workspaceName: store.getWorkspace(l.ws)?.name,
     history: store.listRuns({ workspaceId: l.ws, testId: l.test.id, limit: 50 }).filter((r) => r.id !== (l.run?.id ?? l.execution?.id)),
-    link: base ? `${base}/?workspace=${encodeURIComponent(l.ws)}&page=bugs&run=${encodeURIComponent(req.params.runId)}` : undefined,
+    link: runLink(l.ws, l.runId),
   });
+  return { load, report, shotUrl, base, runLink };
+}
+
+export function mountBugRoutes(app: express.Express, d: BugRouteDeps) {
+  const { store, access, wrap, who } = d;
+  const { load, report, shotUrl } = bugReportLoader(d);
 
   /** Failed runs worth a bug report, newest first. */
   app.get('/api/workspaces/:id/bugs', wrap((req) => {

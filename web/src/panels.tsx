@@ -91,6 +91,8 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {a.signals?.popup && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">opens {a.signals.popup}</span>}
                 {a.signals?.dialog && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">dialog</span>}
                 {a.always && <span data-testid="step-always" className="text-[10px] px-1 rounded bg-teal-100 text-teal-800" title="Clean-up: runs even if an earlier step failed">always runs</span>}
+ {!!a.onError?.length && <span data-testid="step-onerror" className="text-[10px] px-1 rounded bg-indigo-100 text-indigo-800" title={a.onError.map((x) => `${x.name}: ${x.action}`).join('\n')}>on error: {a.onError.length} rule{a.onError.length > 1 ? 's' : ''}</span>}
+                {r && <ExceptionChip r={r} />}
                 {r?.reusedSession && <span data-testid="step-reused" className="text-[10px] px-1 rounded bg-emerald-100 text-emerald-800" title="Started from the sign-in saved by an earlier run">reused sign-in</span>}
                 {!!commentCounts?.[a.id] && <button data-testid="step-comments" className="text-[10px] px-1 rounded bg-sky-100 text-sky-800" title="Open comments on this step" onClick={() => onComment?.(a.id)}>💬 {commentCounts[a.id]}</button>}
               </div>
@@ -372,12 +374,17 @@ function FlowChildren({ results }: { results: NonNullable<Execution['steps'][num
         <li key={c.actionId + c.index} className="flex items-center gap-2 text-[11px]">
           <span className="text-slate-400 w-5 text-right">{c.index + 1}</span><StatusBadge status={c.status} />
           {c.healed && <span className="px-1 rounded bg-amber-100 text-amber-800">healed</span>}
+          <ExceptionChip r={c} />
           {c.error && <span className="text-red-700 truncate" title={c.error}>{c.error.split('\n')[0]}</span>}
         </li>
       ))}
     </ol>
   );
 }
+const CHANNEL_LABEL: Record<NonNullable<Execution['channel']>, string> = {
+  chrome: 'Chrome', 'chrome-beta': 'Chrome Beta', 'chrome-dev': 'Chrome Dev', 'chrome-canary': 'Chrome Canary',
+  msedge: 'Edge', 'msedge-beta': 'Edge Beta', 'msedge-dev': 'Edge Dev', 'msedge-canary': 'Edge Canary',
+};
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 
 export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onRerunSameData, onBugReport, aiEnabled = false, onExplainA11y, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onRerunSameData?: () => void; onBugReport?: () => void; aiEnabled?: boolean; onExplainA11y?: (ruleId: string) => Promise<void>; onApproveSnapshot?: (stepIndex: number) => void }) {
@@ -390,8 +397,10 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       <div className="flex items-center gap-2">
         <StatusBadge status={execution.status} />
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
-        {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{BROWSER_LABEL[execution.browser]}</span>}
+        {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{execution.channel ? CHANNEL_LABEL[execution.channel] : BROWSER_LABEL[execution.browser]}{execution.browserVersion ? ` ${execution.browserVersion.split('.')[0]}` : ''}</span>}
         {execution.device && <span data-testid="exec-device" className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700" title="Device this run used">📱 {execution.device}</span>}
+        {execution.attempt && execution.attempt > 1 && <span data-testid="exec-attempt" className="text-[11px] px-1.5 rounded bg-amber-100 text-amber-800" title="Whole-test re-run after a failure">Attempt {execution.attempt}</span>}
+        {execution.quarantined && <span data-testid="exec-quarantined" className="text-[11px] px-1.5 rounded bg-slate-600 text-white" title="This test is quarantined: its failures do not fail CI builds or send alerts">Quarantined</span>}
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
         {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file">🐞 Write bug report</Btn>}
       </div>
@@ -403,6 +412,8 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
           {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded max-h-64" />}
         </div>
       )}
+      {execution.retryOf && execution.status === 'passed' && <div data-testid="retry-flaky" className="text-xs border border-amber-200 bg-amber-50 text-amber-900 rounded p-2">Passed on attempt {execution.attempt}, after an earlier attempt failed: recorded as <b>flaky</b> on the dashboard.</div>}
+      {execution.retry && execution.status !== 'running' && <div data-testid="retry-note" className="text-xs text-slate-600">{execution.retry.reason}</div>}
       {execution.triage && execution.status !== 'running' && <TriageCard triage={execution.triage} />}
       {execution.data && (execution.data.rowLabel || Object.keys(execution.data.generated).length > 0) && (
         <details className="border border-slate-200 rounded p-2" data-testid="run-data" open={execution.status === 'failed'}>
@@ -427,6 +438,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
               <td>{s.visual && <VisualChip v={s.visual} />}{s.api?.status !== undefined && <span data-testid="api-status" className={`mr-1 ${s.status === 'failed' ? 'text-red-700' : 'text-emerald-700'}`}>HTTP {s.api.status}</span>}{s.reusedSession ? <span className="text-emerald-700">reused sign-in</span> : s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
                 : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}
+                <span className="ml-1"><ExceptionChip r={s} /></span>
                 {!!s.a11yFindings && <span data-testid="step-a11y" className="ml-1 text-sky-800" title={`${s.a11yFindings} new accessibility finding(s) after this step`}>♿ {s.a11yFindings}</span>}</td>
             </tr>
           ))}
@@ -632,5 +644,17 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
         </div>
       )}
     </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------
+/** Small chip on a step result: how many errors the exception chain handled, and how. */
+export function ExceptionChip({ r }: { r: Pick<StepResult, 'exceptions' | 'continued'> }) {
+  if (!r.exceptions?.length && !r.continued) return null;
+  const title = (r.exceptions ?? []).map((h) => `attempt ${h.attempt}: ${h.kinds.join(', ')} → ${h.source} "${h.ruleName}": ${h.outcome}${h.recovery?.length ? ` (${h.recovery.join('; ')})` : ''}`).join('\n');
+  return (
+    <span data-testid="step-exceptions" title={title} className={`text-[10px] px-1 rounded ${r.continued ? 'bg-orange-100 text-orange-800' : 'bg-sky-100 text-sky-800'}`}>
+      ⚡ {r.continued ? 'continued' : `handled ${r.exceptions!.length}`}
+    </span>
   );
 }

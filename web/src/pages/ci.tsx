@@ -86,7 +86,7 @@ npm run healwright -- run ./healwright-tests --base-url http://localhost:3000` }
               <pre data-testid="ci-snippet" className="bg-slate-900 text-slate-100 text-xs rounded p-3 overflow-auto">{snippets[tab].code}</pre>
               <button onClick={copy} className="absolute top-2 right-2 text-[11px] px-2 py-0.5 rounded bg-white/10 text-white hover:bg-white/20">{copied ? 'Copied' : 'Copy'}</button>
             </div>
-            <p>Exit code 0 means everything passed, 1 that a test failed. <code>--retries 1</code> re-runs a failure once and reports a pass on retry as <b>flaky</b> instead of failing the build. Add <code>--fail-on-flaky</code> to be strict.</p>
+            <p>Exit code 0 means everything passed, 1 that a test failed. <code>--retries 1</code> re-runs a failure once and reports a pass on retry as <b>flaky</b> instead of failing the build. Only failures a re-run can fix (environment problems, timeouts, elements that showed up late) are re-run; product bugs and failed checks fail at once. Use <code>--retry-on any</code> to re-run everything, <code>--retry-delay 5</code> to wait between attempts, and <code>--fail-on-flaky</code> to be strict. Quarantined tests (Dashboard or Tests page) still run but never fail the build.</p>
           </Step>
           <Step n={4} title="Watch the results here">
             <p>Each CI run appears under Runs and feeds the Dashboard: pass rate, flaky tests and self-heals. Set up Alerts to hear about failures in Slack, Teams or Jira. You can also upload a <code>results.json</code> by hand from the Dashboard.</p>

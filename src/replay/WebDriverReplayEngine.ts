@@ -15,6 +15,9 @@ import { createDataContext, interpolate, type DataContext } from '../data/genera
 import { rowLabel } from '../data/csv.js';
 import { triageExecution } from '../triage/classify.js';
 import { browserFamily, resolveWebDriverUrl, webDriverCapabilities } from './webdriverTarget.js';
+import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
+import { handleAppFailure } from '../exceptions/app.js';
+import type { ExceptionPolicy } from '../exceptions/types.js';
 
 export interface WebDriverReplayDeps {
   artifactsDir: string;
@@ -26,6 +29,8 @@ export interface WebDriverReplayDeps {
   /** Upload steps may only send files under these folders (the studio's uploads). */
   fileRoots?: string[];
   env?: NodeJS.ProcessEnv;
+  /** The workspace's exception rules (see src/exceptions). */
+  exceptions?: ExceptionPolicy;
 }
 
 /** A step this engine cannot do: a retry would not help. */
@@ -101,7 +106,12 @@ export class WebDriverReplayEngine extends EventEmitter {
       browser: browserFamily(options.webdriver?.browserName),
       engine: 'webdriver',
     };
+    // Recovery steps that need Playwright (close popups, reload…) are skipped here; rules, retries, continue and fail all apply.
+    this.guard = new ExceptionHandler({ test, run: options.exceptions, workspace: deps.exceptions, builtinsOff: options.builtinHandlers === false, platform: 'native', defaultRetries: Math.max(0, options.stepRetries ?? 1) });
   }
+
+  private guard: ExceptionHandler;
+  private groupStack: UseFlowAction[] = [];
 
   private get o() {
     return { stepTimeoutMs: 10_000, stepRetries: 1, continueOnFailure: false, screenshots: 'every-step' as const, stepDelayMs: 0, settle: 'load' as const, ...this.options };
@@ -166,6 +176,7 @@ export class WebDriverReplayEngine extends EventEmitter {
         if (!ok && !a.optional) failed = true;
       }
       ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';
+      if (this.guard.handledCount) ex.exceptionsHandled = this.guard.handledCount;
     } catch (e) {
       ex.status = this.stopped ? 'stopped' : 'failed';
       this.log('error', `Execution error: ${(e as Error).message}`);
@@ -202,14 +213,17 @@ export class WebDriverReplayEngine extends EventEmitter {
       return false;
     }
     let failed = false;
-    for (let k = 0; k < children.length; k++) {
-      const c = children[k];
-      const cs = step.children[k];
-      if (c.disabled || this.stopped || (failed && !c.always)) { cs.status = 'skipped'; continue; }
-      const ok = c.type === 'useFlow' ? await this.runFlow(c, cs, dir, `${label}.${k + 1}`) : await this.runStep(c, cs, dir, `${label}.${k + 1}`);
-      if (!ok && !c.optional) failed = true;
-    }
-    const bad = step.children.find((c) => c.status === 'failed' && !children[c.index]?.optional);
+    this.groupStack.push(a);
+    try {
+      for (let k = 0; k < children.length; k++) {
+        const c = children[k];
+        const cs = step.children[k];
+        if (c.disabled || this.stopped || (failed && !c.always)) { cs.status = 'skipped'; continue; }
+        const ok = c.type === 'useFlow' ? await this.runFlow(c, cs, dir, `${label}.${k + 1}`) : await this.runStep(c, cs, dir, `${label}.${k + 1}`);
+        if (!ok && !c.optional) failed = true;
+      }
+    } finally { this.groupStack.pop(); }
+    const bad = step.children.find((c) => c.status === 'failed' && !c.continued && !children[c.index]?.optional);
     step.status = failed ? 'failed' : 'passed';
     if (bad) { step.error = `Shared step ${label}.${bad.index + 1} failed: ${(bad.error ?? '').split('\n')[0]}`; step.screenshot = bad.screenshot; }
     step.healed = step.children.some((c) => c.healed) || undefined;
@@ -223,8 +237,8 @@ export class WebDriverReplayEngine extends EventEmitter {
     step.startedAt = Date.now();
     step.logs = [];
     this.emit('update', this.execution);
-    const attempts = 1 + Math.max(0, this.o.stepRetries);
-    for (let attempt = 1; attempt <= attempts && !this.stopped; attempt++) {
+    const counters: Counters = new Map();
+    for (let attempt = 1; !this.stopped; attempt++) {
       step.attempts = attempt;
       try {
         await this.perform(a, step);
@@ -236,7 +250,14 @@ export class WebDriverReplayEngine extends EventEmitter {
         step.error = this.mask(msg);
         step.logs.push(`attempt ${attempt} failed: ${step.error.split('\n')[0]}`);
         await this.answerStrayPrompt(step);
-        if (e instanceof UnsupportedStep) break;
+        if (e instanceof UnsupportedStep || this.stopped) break;
+        const next = await handleAppFailure({
+          guard: this.guard, a, step, attempt, counters, label, log: (l, m) => this.log(l, m),
+          sleep: (ms) => new Promise((r) => setTimeout(r, ms)), groups: [...this.groupStack].reverse(),
+        });
+        if (next === 'retry') continue;
+        if (next === 'continue') step.continued = true;
+        break;
       }
     }
     if (step.status !== 'passed') step.status = 'failed';
@@ -250,8 +271,8 @@ export class WebDriverReplayEngine extends EventEmitter {
         step.screenshot = `${this.execution.id}/${file}`;
       } catch { /* window gone, or a prompt is open */ }
     }
-    this.log(step.status === 'passed' ? 'info' : 'error', `Step ${label} ${step.status} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
-    return step.status === 'passed';
+    this.log(step.status === 'passed' ? 'info' : step.continued ? 'warn' : 'error', `Step ${label} ${step.status}${step.continued ? ' (continuing: exception rule)' : ''} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
+    return step.status === 'passed' || !!step.continued;
   }
 
   // ---------------------------------------------------------------- values
