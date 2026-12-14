@@ -1,9 +1,12 @@
 import { normalizeRows } from '../data/csv.js';
 import { sanitizeTargetFields } from '../mobile/settings.js';
 import { NetworkRuleError, checkNetworkRules } from '../network/rules.js';
+import { checkRules } from '../exceptions/validate.js';
+import { ExceptionRuleError } from '../exceptions/types.js';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import type { TestCase } from '../model/actions.js';
+import type { TestCase, TestQuarantine } from '../model/actions.js';
+import { sanitizeQuarantine } from '../model/quarantine.js';
 import { normalizeActions, normalizeVariables } from '../model/validate.js';
 import { JsonFileStore, type Store } from '../store/Store.js';
 import { LocalKeyProvider, isSealed } from '../store/crypto.js';
@@ -58,7 +61,17 @@ export function toTestCase(raw: unknown, fallbackId: string): TestCase {
     ...(t.dataRows !== undefined ? { dataRows: rows(t.dataRows) } : {}),
     ...(t.kind === 'flow' ? { kind: 'flow' as const, reuseSession: !!t.reuseSession, ...(typeof t.sessionTtlMinutes === 'number' ? { sessionTtlMinutes: t.sessionTtlMinutes } : {}) } : {}),
     ...(t.network !== undefined ? { network: networkOrConfigError(t.network, fallbackId) } : {}),
+    ...(Array.isArray(t.exceptions) && t.exceptions.length ? { exceptions: exceptionsOrConfigError(t.exceptions, fallbackId) } : {}),
+    ...quarantineOrConfigError(t.quarantine),
   };
+}
+
+function quarantineOrConfigError(v: unknown): { quarantine?: TestQuarantine } {
+  try { const q = sanitizeQuarantine(v); return q ? { quarantine: q } : {}; } catch (e) { throw new ConfigError((e as Error).message); }
+}
+
+function exceptionsOrConfigError(v: unknown, where: string) {
+  try { return checkRules(v, 'exceptions'); } catch (e) { if (e instanceof ExceptionRuleError) throw new ConfigError(`${where}: ${e.message}`); throw e; }
 }
 
 function rows(r: unknown) {

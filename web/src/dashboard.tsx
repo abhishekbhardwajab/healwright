@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { insightsApi, type BrowserStat, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
+import { api, insightsApi, type BrowserStat, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
 import { Btn } from './panels';
 import { A11yCard } from './a11y-dashboard';
 import { CATEGORY_LABEL, type TriageCategory } from '@triage/types';
@@ -63,6 +63,15 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
       setNotice(r.duplicate ? 'That run was already uploaded.' : `Added ${r.runs} CI test run(s).`);
       await load();
     } catch (e) { setNotice(null); setError((e as Error).message); }
+  };
+
+  const quarantine = async (testId: string, on: boolean, reason?: string) => {
+    try {
+      const id = testId.split('#')[0];
+      if (on) await api.quarantine(id, reason); else await api.releaseQuarantine(id);
+      setNotice(on ? 'Quarantined: the test keeps running, but its failures no longer fail CI builds or send alerts.' : 'Taken out of quarantine: its failures count again.');
+      await load();
+    } catch (e) { setError((e as Error).message); }
   };
 
   const s = data?.summary;
@@ -134,11 +143,11 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
             <Card title="Flaky tests" subtitle="Tests that passed only on retry, flipped between pass and fail, or both passed and failed on the same commit">
               {data.flaky.length === 0 ? <p className="text-sm text-slate-500">No flaky behaviour in this period.</p> : (
                 <table className="w-full text-sm" data-testid="flaky-table">
-                  <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Test</th><th>Flakiness</th><th className="text-right">Runs</th><th className="text-right">Retry passes</th><th className="text-right">Flips</th><th className="text-right">Mixed commits</th><th className="text-right">Pass rate</th><th className="text-right">Last run</th></tr></thead>
+                  <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Test</th><th>Flakiness</th><th className="text-right">Runs</th><th className="text-right">Retry passes</th><th className="text-right">Flips</th><th className="text-right">Mixed commits</th><th className="text-right">Pass rate</th><th className="text-right">Last run</th>{canUpload && <th className="text-right">Quarantine</th>}</tr></thead>
                   <tbody>
                     {data.flaky.map((f) => (
                       <tr key={`${f.testId}:${f.browser ?? ''}`} className="border-b border-slate-100">
-                        <td className="py-1.5"><TestLink id={f.testId} name={f.testName} onOpen={onOpenTest} />{f.browser && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-100 text-slate-600">{BROWSER_LABEL[f.browser]}</span>}</td>
+                        <td className="py-1.5"><TestLink id={f.testId} name={f.testName} onOpen={onOpenTest} />{f.browser && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-100 text-slate-600">{BROWSER_LABEL[f.browser]}</span>}{f.quarantined && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-600 text-white" title={f.quarantined.reason}>Quarantined</span>}</td>
                         <td className="w-40"><Meter value={f.score} /></td>
                         <td className="text-right tabular-nums">{f.runs}</td>
                         <td className="text-right tabular-nums">{f.retryPasses}</td>
@@ -146,12 +155,39 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                         <td className="text-right tabular-nums">{f.mixedCommits}</td>
                         <td className="text-right tabular-nums">{pct(f.passRate)}</td>
                         <td className="text-right"><Outcome o={f.lastOutcome} /></td>
+                        {canUpload && (
+                          <td className="text-right">
+                            {f.quarantined
+                              ? <button className="text-xs underline text-slate-600" data-testid={`release-${f.testId}`} onClick={() => void quarantine(f.testId, false)}>Release</button>
+                              : <button className="text-xs px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-100" data-testid={`quarantine-${f.testId}`}
+                                  title="Keep running it, but stop its failures from failing CI builds and sending alerts until it is fixed"
+                                  onClick={() => void quarantine(f.testId, true, `Flaky: ${pct(f.score)} flakiness over ${f.runs} runs`)}>Quarantine</button>}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               )}
             </Card>
+
+            {!!data.quarantined?.length && (
+              <Card title="Quarantined tests" subtitle="Known-flaky tests that still run and report, but whose failures do not fail CI builds or send alerts. Fix them, then release them.">
+                <table className="w-full text-sm" data-testid="quarantine-table">
+                  <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Test</th><th>Reason</th><th className="text-right">Since</th>{canUpload && <th />}</tr></thead>
+                  <tbody>
+                    {data.quarantined.map((q) => (
+                      <tr key={q.testId} className="border-b border-slate-100">
+                        <td className="py-1.5"><TestLink id={q.testId} name={q.testName} onOpen={onOpenTest} /></td>
+                        <td className="text-slate-600">{q.reason ?? '–'}</td>
+                        <td className="text-right text-slate-600">{when(q.at)}</td>
+                        {canUpload && <td className="text-right"><button className="text-xs underline text-slate-600" onClick={() => void quarantine(q.testId, false)}>Release</button></td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card>
+            )}
 
             {data.causes && data.causes.top.length > 0 && (
               <Card title="Why tests fail" subtitle="Failed and flaky runs grouped by likely root cause. One cause behind many tests is usually one fix.">

@@ -7,7 +7,9 @@ import type { RunBatch, RunRecord } from '../insights/types.js';
 import type { HttpClient } from './http.js';
 import { plural } from './format.js';
 import { openSecrets } from './secrets.js';
-import type { Alert, AlertHeal, AlertKind, AlertTest, AlertVisual, Delivery, DeliveryResult, Integration, IntegrationProvider, PublicIntegration } from './types.js';
+import { buildBugReport } from '../bugs/report.js';
+import { templateDraft } from '../defects/draft.js';
+import type { Alert, AlertHeal, AlertKind, AlertTest, AlertVisual, StyledIssue, Delivery, DeliveryResult, Integration, IntegrationProvider, PublicIntegration } from './types.js';
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -81,7 +83,9 @@ export class AlertService {
     const now = Date.now();
     for (const r of runs) {
       const t = testOf(r);
-      if (r.outcome === 'flaky') c.flaky.push(t);
+      // Quarantined tests are known to be broken or flaky: keep them out of failure alerts.
+      if (r.quarantined && r.outcome !== 'passed') { /* no failure or flaky alert */ }
+      else if (r.outcome === 'flaky') c.flaky.push(t);
       else if (r.outcome === 'passed') c.passed.push(t);
       else {
         // A failure of a test that has been flip-flopping is flaky, not a real failure.
@@ -248,6 +252,7 @@ export class AlertService {
     const ctx = {
       http: this.o.http,
       state: { get: (k: string) => this.o.store.getAlertState(i.id, `p:${k}`), set: (k: string, v: Parameters<Store['setAlertState']>[2]) => this.o.store.setAlertState(i.id, `p:${k}`, v) },
+      styledIssue: (t: AlertTest) => this.styledIssue(i, t),
     };
     while (attempts < attemptsAllowed) {
       attempts++;
@@ -257,6 +262,26 @@ export class AlertService {
     }
     if (!r.ok) this.warn(`alerts: ${i.kind} integration "${i.name}" (${i.id}) in workspace ${i.workspaceId}: ${alert.kind} not delivered after ${attempts} attempt(s): ${r.detail ?? 'unknown error'}`);
     return this.record(i, alert, r, attempts);
+  }
+
+  /** The issue for a failing test in the workspace's learned defect style, if it has one and uses it for alerts. */
+  private styledIssue(i: Integration, t: AlertTest): StyledIssue | undefined {
+    if (i.kind !== 'jira') return undefined;
+    const p = this.o.store.getDefectStyle(i.workspaceId);
+    if (!p || p.version === 0 || !p.fingerprints.length || p.overrides.useForAlerts === false) return undefined;
+    const run = this.o.store.getRun(t.runId);
+    const saved = this.o.store.getTest(t.testId);
+    const test = saved && saved.projectId === i.workspaceId ? saved : { id: t.testId, name: t.testName, actions: [], viewport: { width: 1280, height: 800 } };
+    const base = this.o.publicUrl?.replace(/\/+$/, '');
+    const link = base ? `${base}/?workspace=${encodeURIComponent(i.workspaceId)}&page=bugs&run=${encodeURIComponent(t.runId)}` : undefined;
+    const report = buildBugReport({
+      test, run, workspaceName: this.o.store.getWorkspace(i.workspaceId)?.name, link,
+      history: this.o.store.listRuns({ workspaceId: i.workspaceId, testId: t.testId, limit: 50 }).filter((r) => r.id !== t.runId),
+      stepNames: run?.steps.map((s) => s.name),
+    });
+    // No review step for alerts: the screenshot is linked, not attached.
+    const d = templateDraft({ report, style: p.style, styleVersion: p.version, defaultComponents: p.overrides.defaultComponents, attachScreenshot: false, shotUrl: base ? (x) => `${base}/artifacts/${x}` : undefined, link, id: `alert-${t.runId}`, workspaceId: i.workspaceId });
+    return { summary: d.summary, description: d.description, fields: d.fields, severityField: p.source.integrationId === i.id ? p.source.severityField?.id : undefined };
   }
 
   private record(i: Integration, alert: Alert, r: DeliveryResult, attempts: number): Delivery {

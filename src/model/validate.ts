@@ -1,4 +1,6 @@
 import { newId, type Action, type ActionType, type ElementTarget, type SelectorCandidate } from './actions.js';
+import { checkRules } from '../exceptions/validate.js';
+import { ExceptionRuleError } from '../exceptions/types.js';
 
 /**
  * Shape checks for test steps that arrive from outside (the API, imported
@@ -95,6 +97,15 @@ export function normalizeAction(raw: unknown, where: string, depth = 0): Action 
   for (const k of ['disabled', 'optional', 'always']) optBool(a, k);
   optNum(a, 'timeoutMs', 0, 600_000);
   if (a.signals !== undefined && !isObj(a.signals)) delete a.signals;
+  if (a.onError === null || (Array.isArray(a.onError) && !a.onError.length)) delete a.onError;
+  if (a.onError !== undefined) {
+    try { a.onError = checkRules(a.onError, `${where}: on-error rules`); } catch (e) { if (e instanceof ExceptionRuleError) throw new TestInputError(e.message); throw e; }
+  }
+  // A flow's own rules, embedded by an export (used when the flow itself is not available).
+  if (a.flowExceptions !== undefined) {
+    try { a.flowExceptions = checkRules(a.flowExceptions, `${where}: shared-steps rules`); } catch (e) { if (e instanceof ExceptionRuleError) throw new TestInputError(e.message); throw e; }
+    if (!(a.flowExceptions as unknown[]).length || type !== 'useFlow') delete a.flowExceptions;
+  }
 
   if (a.target === null) delete a.target;
   if (a.target !== undefined) {

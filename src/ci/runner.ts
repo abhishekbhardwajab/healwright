@@ -8,6 +8,7 @@ import type { AiModel } from '../ai/types.js';
 import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import { clusterFailures, triageExecution } from '../triage/classify.js';
+import { decideRetry, retryDelayFor, type RetryOn } from '../triage/retry.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
 import type { A11yOptions } from '../a11y/types.js';
 import { summarizeSuite } from '../a11y/report.js';
@@ -17,7 +18,8 @@ import { newSeed } from '../data/generators.js';
 import { rowLabel, type DataRow } from '../data/rows.js';
 import type { ResolvedEnvironment } from '../envs/types.js';
 import { applyEnvironment } from '../envs/apply.js';
-import { FlowError, resolveFlows, type FlowLookup } from '../flows/resolve.js';
+import { FlowError, resolveFlows, resolveRecoveryFlows, type FlowLookup } from '../flows/resolve.js';
+import type { ExceptionPolicy } from '../exceptions/types.js';
 import { SessionCache } from '../flows/sessions.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 
@@ -32,6 +34,17 @@ export interface RunOptions {
   workers?: number;
   /** Re-runs of a failed test. A test that passes on a re-run is reported as flaky. */
   retries?: number;
+  /** Which failures get a re-run: transient (default: environment, slowness, element not found) or any. */
+  retryOn?: RetryOn;
+  /** Wait before a re-run, in ms; doubles on each further attempt (max 60 s). */
+  retryDelayMs?: number;
+  /** Re-attempts of a failing step inside one run, before the step counts as failed (engine default 1). */
+  stepRetries?: number;
+  /**
+   * Quarantined tests: run (default) = run and report them, but their failures
+   * do not fail the build; skip = do not run them; off = treat them like any test.
+   */
+  quarantine?: QuarantineMode;
   /** Per-test wall-clock limit. */
   testTimeoutMs?: number;
   stepTimeoutMs?: number;
@@ -81,7 +94,16 @@ export interface RunOptions {
   flows?: FlowLookup;
   /** Network rules for every test of the run (e.g. --block), after each test's own. */
   network?: NetworkRule[];
+  /** Exception rules and built-in choices for the whole run (healwright.exceptions.json, level "workspace"). */
+  exceptions?: ExceptionPolicy;
+  /** false = no built-in exception handlers (--no-builtin-handlers). */
+  builtinHandlers?: boolean;
 }
+
+export type QuarantineMode = 'run' | 'skip' | 'off';
+export const QUARANTINE_MODES: readonly QuarantineMode[] = ['run', 'skip', 'off'];
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export { recordedOrigin, withBaseUrl } from '../envs/baseUrl.js';
 import { withBaseUrl } from '../envs/baseUrl.js';
@@ -106,7 +128,7 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
 }
 
 function firstFailure(e: Execution): { error?: string; failedStep?: number } {
-  const s = e.steps.find((x) => x.status === 'failed');
+  const s = e.steps.find((x) => x.status === 'failed' && !x.continued);
   if (s) return { error: `Step ${s.index + 1}: ${(s.error ?? 'failed').split('\n')[0]}`, failedStep: s.index };
   const a = e.accessibility;
   if (a?.failed) {
@@ -143,12 +165,19 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
   const rowKey = item.dataRow !== undefined ? `#${item.dataRow + 1}` : '';
   const attempts: Execution[] = [];
   const started = Date.now();
-  for (let attempt = 1; attempt <= 1 + o.retries; attempt++) {
+  const stepNames = test.actions.map((a) => a.name || describeAction(a));
+  let retryNote: string | undefined;
+  for (let attempt = 1; ; attempt++) {
+    if (attempt > 1) {
+      const wait = retryDelayFor({ delayMs: o.retryDelayMs }, attempt);
+      if (wait) await sleep(wait);
+    }
     o.onStart?.(item, attempt, browser);
     const engine = createEngine(test, {
       browser,
       ...(browser === 'chromium' && o.channel ? { channel: o.channel } : {}),
       stepTimeoutMs: o.stepTimeoutMs,
+      ...(o.stepRetries !== undefined ? { stepRetries: o.stepRetries } : {}),
       device: o.device,
       screenshots: o.screenshots ?? 'on-failure',
       variables: inEnv.variables,
@@ -156,6 +185,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
       dataRow: item.dataRow,
       ...(o.network?.length ? { network: o.network } : {}),
+      ...(o.builtinHandlers === false ? { builtinHandlers: false } : {}),
       ...(o.webdriver ? { engine: 'webdriver' as const, webdriver: { ...o.webdriver, url: undefined } } : {}),
       // The runner never lets the engine touch the saved test; write-back is handled below.
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
@@ -168,14 +198,21 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       ...(o.webdriver ? { webdriverUrls: [o.webdriver.url] } : {}),
       env: o.env,
       sessions,
+      exceptions: o.exceptions ? { ...o.exceptions, rules: resolveRecoveryFlows(o.exceptions.rules, o.flows ?? (() => undefined)) } : undefined,
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
     clearTimeout(timer);
     attempts.push(ex);
     if (ex.status === 'passed') break;
-    // Failed only on the accessibility gate: a re-run finds the same markup, so do not retry.
-    if (ex.accessibility?.failed && ex.steps.every((s) => s.status !== 'failed')) break;
+    const d = decideRetry(ex, attempt, { retries: o.retries, retryOn: o.retryOn, delayMs: o.retryDelayMs }, stepNames);
+    ex.retry = { retried: d.retry, reason: d.reason };
+    ex.logs.push({ ts: Date.now(), level: d.retry ? 'warn' : 'info', message: d.reason });
+    if (!d.retry) {
+      // Worth saying in the report only when a retry was possible but the policy declined it.
+      if (o.retries > 0 && attempt <= o.retries) retryNote = d.reason;
+      break;
+    }
   }
   const last = attempts[attempts.length - 1];
   const outcome = last.status === 'passed' ? (attempts.length > 1 ? 'flaky' : 'passed') : 'failed';
@@ -198,6 +235,8 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     ...(last.device ? { device: last.device } : {}),
     ...(outcome === 'failed' ? firstFailure(last) : {}),
     ...(last.accessibility ? { accessibility: last.accessibility } : {}),
+    ...(retryNote ? { retryNote } : {}),
+    ...(item.test.quarantine && o.quarantine !== 'off' ? { quarantined: item.test.quarantine } : {}),
   };
   if (last.accessibility && o.advisor && o.a11yAdvice) {
     const { errors } = await adviseReport(o.advisor, last.accessibility, o.a11yAdvice);
@@ -228,7 +267,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
 /** Runs tests headlessly with a small worker pool and returns the report model. */
 export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<RunReport> {
   const env = opts.env ?? process.env;
-  const o = { retries: 0, workers: 1, aiHealing: 'off' as const, ...opts, seed: opts.seed || newSeed() };
+  const o = { retries: 0, workers: 1, aiHealing: 'off' as const, retryOn: 'transient' as RetryOn, quarantine: 'run' as QuarantineMode, ...opts, seed: opts.seed || newSeed() };
   let tests = expandDataRows(loaded, o.dataRows);
   mkdirSync(o.artifactsDir, { recursive: true });
   // Shared steps are not tests of their own: they run inside the tests that use them.
@@ -252,6 +291,12 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
   const worker = async () => {
     while (next < jobs.length) {
       const i = next++;
+      const q = jobs[i].t.test.quarantine;
+      if (q && o.quarantine === 'skip') {
+        results[i] = skippedQuarantined(jobs[i].t, jobs[i].b);
+        o.onResult?.(results[i], ++done, jobs.length);
+        continue;
+      }
       results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, { ...o, flows: flowLookup }, vault, sessionsFor(jobs[i].b));
       o.onResult?.(results[i], ++done, jobs.length);
     }
@@ -271,12 +316,14 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
     ci: o.ci ?? { provider: 'local' },
     options: {
       baseUrl: o.baseUrl ?? o.environment?.baseUrl, ...(o.environment ? { environment: o.environment.name } : {}),
-      workers: o.workers, retries: o.retries, aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers, ...(o.channel ? { channel: o.channel } : {}),
+      workers: o.workers, retries: o.retries, retryOn: o.retryOn, ...(o.retryDelayMs ? { retryDelayMs: o.retryDelayMs } : {}), ...(o.stepRetries !== undefined ? { stepRetries: o.stepRetries } : {}), quarantine: o.quarantine,
+      aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers,
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
     },
     totals: {
       total: results.length, passed: count('passed'), failed: count('failed'), flaky: count('flaky'), skipped: count('skipped'),
       healedSteps: results.reduce((n, r) => n + r.healedSteps, 0),
+      ...(results.some((r) => r.quarantined) ? { quarantined: results.filter((r) => r.quarantined).length } : {}),
     },
     ...(() => { const a = summarizeSuite(results.map((r) => ({ name: r.name, report: r.accessibility }))); return a ? { accessibility: a } : {}; })(),
     tests: results,
@@ -284,11 +331,25 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
   };
 }
 
-/** 0 = green, 1 = test failures (or flaky tests with --fail-on-flaky). Configuration errors exit 2 before a run. */
+/**
+ * 0 = green, 1 = test failures (or flaky tests with --fail-on-flaky). Quarantined
+ * tests never fail the build. Configuration errors exit 2 before a run.
+ */
 export function exitCodeFor(r: RunReport): 0 | 1 {
-  if (r.totals.failed > 0) return 1;
-  if (r.options.failOnFlaky && r.totals.flaky > 0) return 1;
+  const counts = r.tests.filter((t) => !t.quarantined);
+  if (counts.some((t) => t.outcome === 'failed')) return 1;
+  if (r.options.failOnFlaky && counts.some((t) => t.outcome === 'flaky')) return 1;
   return 0;
+}
+
+/** A quarantined test left out of the run (--quarantine skip). */
+function skippedQuarantined(item: LoadedTest, browser: BrowserName): TestRunResult {
+  const rowKey = item.dataRow !== undefined ? `#${item.dataRow + 1}` : '';
+  return {
+    testId: item.test.id + rowKey, name: item.test.name, projectId: item.test.projectId, source: item.source, browser,
+    outcome: 'skipped', durationMs: 0, stepNames: item.test.actions.map((a) => a.name || describeAction(a)),
+    attempts: [], healedSteps: 0, healProposals: [], quarantined: item.test.quarantine,
+  };
 }
 
 /** Commit, branch and run link from the CI provider's environment. */

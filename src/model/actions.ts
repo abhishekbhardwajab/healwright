@@ -10,6 +10,7 @@ import type { A11yOptions, A11yReport } from '../a11y/types.js';
  */
 
 import type { StepEvidence, Triage } from '../triage/types.js';
+import type { ExceptionRule, HandledException } from '../exceptions/types.js';
 
 export type SelectorStrategy =
   | 'testid'
@@ -165,6 +166,12 @@ export interface ActionBase {
    * leave data behind that breaks the next run.
    */
   always?: boolean;
+  /**
+   * Step-level exception rules: what to do when this step fails (retry with
+   * recovery, continue, fail fast…). On a shared-steps (useFlow) step they also
+   * apply to every step inside the group. See src/exceptions/types.ts.
+   */
+  onError?: ExceptionRule[];
   metadata: {
     url: string;
     title?: string;
@@ -270,6 +277,8 @@ export interface UseFlowAction extends ActionBase {
   /** Copied from the flow when resolved. */
   reuseSession?: boolean;
   sessionTtlMinutes?: number;
+  /** The flow's own exception rules (TestCase.exceptions of the flow), copied when resolved for a run. */
+  flowExceptions?: ExceptionRule[];
 }
 
 /**
@@ -448,11 +457,31 @@ export interface TestCase {
   sessionTtlMinutes?: number;
   /** Network rules (block, mock, fail, delay, watch) applied while the test runs. */
   network?: NetworkRule[];
+  /**
+   * Test-level exception rules, tried after the step's own and before the
+   * workspace's. On a flow (shared steps) they apply to the flow's steps
+   * wherever it is used.
+   */
+  exceptions?: ExceptionRule[];
   /** User ids (team mode). Absent on tests made before sign-in existed. */
   createdBy?: string;
   updatedBy?: string;
   /** The test plan case this test was made from (QA planner). */
   plan?: { planId: string; caseId: string; key: string; type: string; priority: string };
+  /**
+   * Quarantined: a known-flaky (or known-broken) test that still runs and is
+   * still reported, but whose failure does not fail the CI build or send
+   * alerts until someone fixes it and takes it out of quarantine.
+   */
+  quarantine?: TestQuarantine;
+}
+
+export interface TestQuarantine {
+  /** Why, e.g. "Flaky on the search results page, ticket QA-123". */
+  reason?: string;
+  /** User id (studio) or "ci"/"cli". */
+  by?: string;
+  at: number;
 }
 
 export type StepStatus = 'pending' | 'running' | 'passed' | 'failed' | 'skipped';
@@ -484,6 +513,10 @@ export interface StepResult {
   api?: ApiResult;
   /** Outcome of a visual snapshot step. */
   visual?: VisualResult;
+  /** Errors the exception chain handled for this step, in order (which rule, at which level, what it did). */
+  exceptions?: HandledException[];
+  /** The step failed, but an exception rule said to continue: it does not fail the test. */
+  continued?: boolean;
 }
 
 /**
@@ -578,6 +611,12 @@ export interface ExecutionOptions {
   stepTimeoutMs?: number;
   /** Re-attempts per step (selector fallback is always attempted within one attempt). */
   stepRetries?: number;
+  /** Studio runs: re-run the whole test after a failure, up to this many times (0–5). A pass on a re-run is reported as flaky. */
+  testRetries?: number;
+  /** Which failures get a whole-test re-run: 'transient' (default: environment, slowness, element not found) or 'any'. */
+  retryOn?: 'any' | 'transient';
+  /** Wait before a whole-test re-run, in ms (doubles on each further attempt, max 60 s). */
+  retryDelayMs?: number;
   continueOnFailure?: boolean;
   screenshots?: 'every-step' | 'on-failure' | 'off';
   /** Wait strategy applied after navigation-like steps. */
@@ -611,6 +650,10 @@ export interface ExecutionOptions {
   confirmProtected?: boolean;
   /** Extra network rules for this run only (e.g. `healwright run --block`), after the test's own. */
   network?: NetworkRule[];
+  /** Exception rules for this run only (level "run": after the test's, before the workspace's). */
+  exceptions?: ExceptionRule[];
+  /** Turn healwright's built-in exception handlers off for this run. */
+  builtinHandlers?: boolean;
   /**
    * Driver for web tests: 'playwright' (default) or 'webdriver', which replays
    * the test over W3C WebDriver on a Selenium-compatible server (a grid,
@@ -665,6 +708,15 @@ export interface Execution {
   triage?: Triage;
   /** Device profile the run was emulated on (mobile web), or the native platform. */
   device?: string;
+  /** Whole-test retries (studio): which attempt this is (1 = first run), and the attempt before it. */
+  attempt?: number;
+  retryOf?: string;
+  /** Set on a failed attempt: whether it was re-run, and why (or why not). */
+  retry?: { retried: boolean; reason: string };
+  /** The test was quarantined when this ran: a failure is reported but does not alert or fail a build. */
+  quarantined?: boolean;
+  /** How many errors exception rules handled (retried or continued) in this run. */
+  exceptionsHandled?: number;
 }
 
 let counter = 0;

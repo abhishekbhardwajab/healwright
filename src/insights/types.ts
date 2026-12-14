@@ -29,6 +29,10 @@ export interface RunStepRecord {
   httpStatus?: number;
   /** Visual snapshot steps: how the screenshot compared with the baseline. */
   visual?: StepVisualRecord;
+  /** Failed, but an exception rule said to continue (does not fail the run). */
+  continued?: boolean;
+  /** Errors exception rules handled on this step (retries, continues). */
+  exceptions?: number;
 }
 
 export interface StepVisualRecord {
@@ -79,7 +83,7 @@ export interface RunRecord {
   startedAt: number;
   finishedAt: number;
   durationMs: number;
-  /** Attempts it took (CI retries). 1 for studio runs. */
+  /** Attempts it took (whole-test retries, CI or studio). */
   attempts: number;
   /** Who started it (studio) or uploaded it (CI). */
   actorId?: string;
@@ -98,6 +102,8 @@ export interface RunRecord {
   a11y?: RunA11yRecord;
   /** Emulated device (mobile web) or native platform + device the run used. */
   device?: string;
+  /** The test was quarantined: its failure is kept in history but does not alert. */
+  quarantined?: boolean;
 }
 
 /** Compact accessibility result kept in history (no HTML snippets). */
