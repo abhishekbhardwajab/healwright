@@ -104,7 +104,7 @@ export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -182,7 +182,7 @@ export const insightsApi = {
 };
 
 // --- alerts & integrations -------------------------------------------------------------
-export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary';
+export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary' | 'visual.changed' | 'suite.run';
 export interface FieldSpec { key: string; label: string; secret?: boolean; required?: boolean; type?: 'text' | 'url' | 'select'; options?: string[]; default?: string; placeholder?: string; help?: string }
 export interface ProviderInfo { kind: string; label: string; description: string; fields: FieldSpec[]; supportedEvents: AlertKind[]; defaultEvents: AlertKind[] }
 export interface Integration {
@@ -326,5 +326,44 @@ export const plannerApi = {
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement('a'); a.href = url; a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+};
+
+// --- script suites (existing tests in any language) ----------------------------------------
+import type { PublicSuite, RuntimePreset, ScriptRun, SuiteNotify, SuiteSchedule } from '@scripts/types';
+export type { PublicSuite, RuntimePreset, ScriptRun, SuiteNotify, SuiteSchedule };
+export type ScriptRunSummary = Omit<ScriptRun, 'log' | 'tests'> & { failures: string[] };
+export interface SuiteInput {
+  name?: string; description?: string; framework?: string; runtime?: string; image?: string;
+  source?: { kind: 'git'; url: string; ref?: string; dir?: string } | { kind: 'none' } | { kind: 'upload' };
+  setup?: string; command?: string; results?: string[]; env?: Record<string, string>; secretEnv?: Record<string, string | null>;
+  useGrid?: boolean; timeoutMinutes?: number; enabled?: boolean;
+  schedules?: Array<Partial<SuiteSchedule> & { cron: string }>; notify?: SuiteNotify[];
+}
+const sPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
+export const scriptsApi = {
+  info: () => call<{ runtimes: RuntimePreset[]; executor: { id: string; description: string }; grid: boolean; maxTimeoutMinutes: number; maxUploadBytes: number; running: number; queued: number }>('GET', '/api/scripts/runtimes'),
+  cron: (cron: string, timezone: string) => call<{ description: string; next: number[] }>('POST', '/api/scripts/cron', { cron, timezone }),
+  list: (ws: string) => call<PublicSuite[]>('GET', `${sPath(ws)}/suites`),
+  get: (ws: string, id: string) => call<PublicSuite & { files: string[] }>('GET', `${sPath(ws)}/suites/${id}`),
+  create: (ws: string, body: SuiteInput) => call<PublicSuite>('POST', `${sPath(ws)}/suites`, body),
+  update: (ws: string, id: string, body: SuiteInput) => call<PublicSuite>('PATCH', `${sPath(ws)}/suites/${id}`, body),
+  remove: (ws: string, id: string) => call('DELETE', `${sPath(ws)}/suites/${id}`),
+  upload: async (ws: string, id: string, file: File) => {
+    const res = await fetch(`${sPath(ws)}/suites/${id}/files?name=${encodeURIComponent(file.name)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: file,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error ?? res.statusText);
+    return json as PublicSuite & { files: string[] };
+  },
+  run: (ws: string, id: string) => call<ScriptRun>('POST', `${sPath(ws)}/suites/${id}/runs`, {}),
+  runs: (ws: string, suiteId?: string, limit = 50) => call<ScriptRunSummary[]>('GET', `${sPath(ws)}/script-runs?limit=${limit}${suiteId ? `&suiteId=${encodeURIComponent(suiteId)}` : ''}`),
+  getRun: (ws: string, id: string) => call<ScriptRun>('GET', `${sPath(ws)}/script-runs/${id}`),
+  cancel: (ws: string, id: string) => call('POST', `${sPath(ws)}/script-runs/${id}/cancel`, {}),
+  log: async (ws: string, id: string) => {
+    const res = await fetch(`${sPath(ws)}/script-runs/${id}/log`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!res.ok) throw new Error(res.statusText);
+    return res.text();
   },
 };

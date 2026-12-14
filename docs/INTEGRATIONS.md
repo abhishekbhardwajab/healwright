@@ -29,6 +29,7 @@ Each integration picks its events:
 | AI fixes applied automatically (`heal.applied`) | Fixes were saved without review (studio *auto* mode, or CI `--update-tests`). |
 | CI run summary (`ci.summary`) | One message per uploaded `results.json`, with totals. |
 | Visual changes (`visual.changed`) | Visual snapshot steps whose screenshot no longer matches the approved baseline, with the share of pixels and the AI verdict (Slack, Teams, webhooks). |
+| Script suite results (`suite.run`) | A script suite (existing tests in any language, see [SCRIPTS.md](SCRIPTS.md)) finished a run: status, totals, first failures, schedule, commit. Turn it on here to hear about every suite; a suite can also pick destinations itself with *every run*, *only failures* or *only when the result changes*. Not for Jira (Jira files defects from the failing tests instead). |
 
 Runs in Firefox or WebKit are named with their browser (`Checkout [WebKit]: failed at step 3`), and failure,
 recovery and cool-down state is kept per test and browser, so a Chromium pass never "recovers" a WebKit failure
@@ -93,6 +94,34 @@ new issue. It never transitions or closes issues itself.
 
 A self-hosted Jira on your company network needs an administrator to allow its
 host: `INTEGRATION_ALLOWED_HOSTS=jira.corp.example:8443`.
+
+### Email
+
+Any SMTP server: Microsoft 365 (`smtp.office365.com`, port 587, STARTTLS),
+Google Workspace (`smtp.gmail.com`, 587, with an app password), Amazon SES
+(`email-smtp.<region>.amazonaws.com`, 587), SendGrid (`smtp.sendgrid.net`, user
+`apikey`), Mailgun, or a company relay. Give the recipients (up to 25; use a
+group address for more), the From address, the server, port and security
+(`starttls` on 587, `tls` on 465). Messages are sent as plain text plus a simple
+HTML version, with the same content as the chat messages.
+
+The mail server must be on a public address and use TLS, like webhooks. A relay
+on the company network goes in `INTEGRATION_ALLOWED_HOSTS` (as `host:port`);
+only allow-listed relays may use `none` (no TLS). Header values are stripped of
+line breaks, so a test name cannot add recipients. The password is sealed like
+every other secret.
+
+### Google Chat
+
+In the space: *Apps & integrations → Webhooks → Add webhook*, then paste the
+URL (`https://chat.googleapis.com/v1/spaces/…`). Text formatting and mentions in
+test names and errors are neutralised.
+
+### Discord
+
+Channel settings → *Integrations → Webhooks → New webhook → Copy URL*. Messages
+are embeds with mentions switched off (`allowed_mentions: none`), so a test
+name cannot ping `@everyone`.
 
 ### Webhook
 
