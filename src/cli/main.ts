@@ -25,15 +25,15 @@ import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
 import { resolveFlows } from '../flows/resolve.js';
-import type { BrowserName, NetworkRule, TestCase, WebDriverTarget } from '../model/actions.js';
+import type { BrowserChannel, BrowserName, NetworkRule, TestCase, WebDriverTarget } from '../model/actions.js';
 import { browserFamily, webDriverOrigin } from '../replay/webdriverTarget.js';
 import { NETWORK_PRESETS, checkNetworkRules } from '../network/rules.js';
+import { BROWSER_CHANNELS, browserInfo, browserInstalled, channelInfo, channelInstallHint, channelInstalled, channelLabel, isBrowserChannel, parseBrowsers, playwrightVersion } from '../recorder/browser.js';
 import { checkPolicy } from '../exceptions/validate.js';
 import { ExceptionRuleError, type ExceptionPolicy } from '../exceptions/types.js';
 
 /** Exception rules for CI runs (export it from the studio's Exceptions page). */
 const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
-import { browserInstalled, parseBrowsers } from '../recorder/browser.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -52,6 +52,7 @@ Usage:
   healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
   healwright merge <results.json...> [--report-dir <dir>]   (combine shard reports into one)
+  healwright browsers      Browser engines and branded browsers (Chrome, Edge) installed here, and the Playwright version
   healwright quarantine <add|remove|list> [test files or folders...] [--reason <text>]
                            Mark known-flaky tests: they still run, but their failures do not fail the build
 
@@ -81,6 +82,10 @@ Running:
                            Comma-separated or repeated, e.g. --browser chromium,firefox. Each needs its
                            Playwright build: npx playwright install --with-deps firefox webkit
                            (default: HEALWRIGHT_BROWSERS)
+  --channel <name>         Run the Chromium runs in an installed branded browser instead of Playwright's
+                           Chromium: chrome, chrome-beta, chrome-dev, chrome-canary, msedge, msedge-beta,
+                           msedge-dev or msedge-canary (default: HEALWRIGHT_CHANNEL). "healwright browsers"
+                           lists what is installed.
   --base-url <url>         Run against another environment: replaces the origin tests were recorded on
                            (default: HEALWRIGHT_BASE_URL)
   --workers <n>            Tests in parallel (default 1)
@@ -198,6 +203,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
   try {
     if (cmd === 'run') return await run(rest, io);
     if (cmd === 'export') return await exportCmd(rest, io);
+    if (cmd === 'browsers') return browsersCmd(io);
     if (cmd === 'upload') return await uploadCmd(rest, io);
     if (cmd === 'desktop') return await desktopCmd(rest, io);
     if (cmd === 'lint') return await lintCmd(rest, io);
@@ -261,6 +267,7 @@ async function run(args: string[], io: Io): Promise<number> {
       'env-file': { type: 'string' },
       'confirm-protected': { type: 'boolean' },
       browser: { type: 'string', multiple: true },
+      channel: { type: 'string' },
       workers: { type: 'string' },
       retries: { type: 'string' },
       'retry-on': { type: 'string' },
@@ -352,9 +359,14 @@ async function run(args: string[], io: Io): Promise<number> {
   }
   let browsers: BrowserName[];
   try { browsers = parseBrowsers(values.browser ?? env.HEALWRIGHT_BROWSERS); } catch (e) { throw new ConfigError((e as Error).message); }
+  const channelArg = values.channel ?? env.HEALWRIGHT_CHANNEL;
+  if (channelArg && !isBrowserChannel(channelArg)) throw new ConfigError(`Unknown --channel "${channelArg}". Use one of: ${BROWSER_CHANNELS.join(', ')}`);
+  const channel = channelArg as BrowserChannel | undefined;
+  if (channel && !browsers.includes('chromium')) throw new ConfigError(`--channel ${channel} needs chromium in --browser (it replaces Playwright's Chromium with ${channelLabel(channel)})`);
   const webdriver = webDriverOption(values, env, io.cwd);
   if (webdriver) {
     if (values.browser) io.err('healwright: --browser is for Playwright runs; with --webdriver, pick the browser with --webdriver-browser');
+    if (channel) throw new ConfigError('--channel is for Playwright runs; with --webdriver, pick the browser with --webdriver-browser (e.g. MicrosoftEdge)');
     browsers = [browserFamily(webdriver.browserName)];
   }
   const workers = int(values.workers, 'workers', 1, 1);
@@ -427,6 +439,7 @@ async function run(args: string[], io: Io): Promise<number> {
   if (!webdriver && tests.some((t) => (t.test.platform ?? 'web') === 'web')) {
     const missingBrowsers = browsers.filter((b) => !browserInstalled(b));
     if (missingBrowsers.length) throw new ConfigError(`Browser not installed: ${missingBrowsers.join(', ')}. Install with: npx playwright install --with-deps ${missingBrowsers.join(' ')}`);
+    if (channel && !channelInstalled(channel)) throw new ConfigError(channelInstallHint(channel));
   }
 
   let ai: AiModel | undefined;
@@ -452,12 +465,12 @@ async function run(args: string[], io: Io): Promise<number> {
   const artifactsDir = path.join(reportDir, 'artifacts');
   const ci = detectCi(env);
   const runCount = expandDataRows(tests, dataRows).length;
-  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${webdriver ? `${webdriver.browserName}${webdriver.browserVersion ? ` ${webdriver.browserVersion}` : ''} over WebDriver at ${webDriverOrigin(webdriver.url)}` : browsers.join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}${retries ? ` on ${retryOn} failures${retryDelayMs ? `, ${retryDelayMs / 1000}s apart` : ''}` : ''}, data seed ${seed})`);
+  io.out(`healwright: running ${tests.length} test(s)${runCount !== tests.length ? ` as ${runCount} data-driven run(s)` : ''} from ${src.describe()}${environment ? ` in ${environment.name}` : ''}${baseUrl ?? environment?.baseUrl ? ` against ${baseUrl ?? environment?.baseUrl}` : ''}${device ? ` on ${device}` : ''} (${webdriver ? `${webdriver.browserName}${webdriver.browserVersion ? ` ${webdriver.browserVersion}` : ''} over WebDriver at ${webDriverOrigin(webdriver.url)}` : browsers.map((b) => (b === 'chromium' && channel ? `${b}: ${channelLabel(channel)}` : b)).join(', ')}; tenant ${tenant}, ${workers} worker(s), ${retries} retr${retries === 1 ? 'y' : 'ies'}${retries ? ` on ${retryOn} failures${retryDelayMs ? `, ${retryDelayMs / 1000}s apart` : ''}` : ''}, data seed ${seed})`);
   const quarantinedCount = tests.filter((t) => t.test.quarantine).length;
   if (quarantinedCount && quarantine !== 'off') io.out(`healwright: ${quarantinedCount} quarantined test(s) ${quarantine === 'skip' ? 'will be skipped' : 'run, but cannot fail the build'} (--quarantine ${quarantine === 'skip' ? 'run' : 'off'} to change)`);
 
   const report = await runSuite(tests, {
-    artifactsDir, tenant, baseUrl, environment, browsers, workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
+    artifactsDir, tenant, baseUrl, environment, browsers, ...(channel ? { channel } : {}), workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
     exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined,
@@ -488,6 +501,16 @@ function snapshotStoreFor(src: TestSource, dir: string | undefined, positionals:
   let base = first;
   try { if (!statSync(first).isDirectory()) base = path.dirname(first); } catch { base = cwd; }
   return new FileSnapshotStore(path.join(base, '__snapshots__'), { tenantDirs: false });
+}
+
+/** What --browser and --channel can use on this machine. */
+function browsersCmd(io: Io): number {
+  io.out(`Playwright ${playwrightVersion()}`);
+  io.out('Engines (--browser):');
+  for (const b of browserInfo()) io.out(`  ${b.installed ? '✓' : '✗'} ${b.name.padEnd(14)} ${b.label}${b.installed ? '' : `  (npx playwright install --with-deps ${b.name})`}`);
+  io.out('Branded browsers for Chromium runs (--channel):');
+  for (const c of channelInfo()) io.out(`  ${c.installed ? '✓' : '✗'} ${c.channel.padEnd(14)} ${c.label}`);
+  return EXIT.OK;
 }
 
 async function exportCmd(args: string[], io: Io): Promise<number> {

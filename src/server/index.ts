@@ -31,7 +31,7 @@ import { normalizeAction, normalizeActions, normalizeName, normalizeVariables } 
 import { newId, describeAction, type Action, type Execution, type ExecutionOptions, type TestCase } from '../model/actions.js';
 import { decideRetry, retryDelayFor, isRetryOn, MAX_RETRIES, MAX_RETRY_DELAY_MS, type RetryPolicy } from '../triage/retry.js';
 import { sanitizeQuarantine } from '../model/quarantine.js';
-import { browserInfo, browserInstalled, browserLabel, closeBrowser, isBrowserName, liveBrowserAvailable } from '../recorder/browser.js';
+import { BROWSER_CHANNELS, browserInfo, browserInstalled, browserLabel, channelInfo, channelInstallHint, channelInstalled, channelLabel, closeBrowser, isBrowserChannel, isBrowserName, liveBrowserAvailable, playwrightVersion } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { AiUnavailableError } from '../ai/types.js';
 import { aiFromEnv } from '../ai/claude.js';
@@ -857,6 +857,12 @@ export async function startServer(cfg: ServerConfig) {
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
       if (!browserInstalled(options.browser)) throw new Error(`${browserLabel(options.browser)} is not installed on the studio's machine. Install it with "npx playwright install --with-deps ${options.browser}".`);
     }
+    if (options.channel !== undefined) {
+      if (!isBrowserChannel(options.channel)) throw new Error(`channel must be one of ${BROWSER_CHANNELS.join(', ')}`);
+      if ((options.browser ?? 'chromium') !== 'chromium') throw new Error('A browser channel (Chrome, Edge) needs the Chromium engine');
+      if (liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${channelLabel(options.channel)}.`);
+      if (!channelInstalled(options.channel)) throw new Error(`${channelInstallHint(options.channel)} (on the studio's machine)`);
+    }
     const live = liveSessionId ? session(req, liveSessionId) : undefined;
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
@@ -1089,7 +1095,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false } })));
   app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
     if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
