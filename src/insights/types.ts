@@ -2,7 +2,7 @@ import type { CiMetadata } from '../ci/types.js';
 import type { A11yImpact, A11yTotals } from '../a11y/types.js';
 import type { TriageCategory } from '../triage/types.js';
 import type { BrowserName } from '../model/actions.js';
-import type { RunLogsRecord } from '../logs/types.js';
+import type { RunLogsRecord } from '../logs/findings.js';
 
 /**
  * Run history: one record per test run, from the studio or from CI.

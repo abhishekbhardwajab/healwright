@@ -11,7 +11,7 @@ import type { A11yOptions, A11yReport } from '../a11y/types.js';
 
 import type { StepEvidence, Triage } from '../triage/types.js';
 import type { ExceptionRule, HandledException } from '../exceptions/types.js';
-import type { RunLogs } from '../logs/types.js';
+import type { RunLogs } from '../logs/findings.js';
 
 export type SelectorStrategy =
   | 'testid'
