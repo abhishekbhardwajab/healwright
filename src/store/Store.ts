@@ -9,6 +9,7 @@ import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/typ
 import type { AlertState, Delivery, Integration } from '../integrations/types.js';
 import type { Environment } from '../envs/types.js';
 import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
+import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js';
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
 
@@ -17,7 +18,20 @@ import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } f
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore {}
+
+/** Connected logging tools and the team's known errors, per workspace. A database adapter keys known errors by (tenant, workspace, fingerprint). */
+export interface LogStore {
+  listLogSources(workspaceId?: string): LogSource[];
+  getLogSource(id: string): LogSource | undefined;
+  saveLogSource(s: LogSource): LogSource;
+  deleteLogSource(id: string): boolean;
+  listKnownErrors(workspaceId: string): KnownLogError[];
+  getKnownError(workspaceId: string, fingerprint: string): KnownLogError | undefined;
+  /** Past LOG_LIMITS.knownPerWorkspace, the least recently seen undecided errors are dropped. */
+  saveKnownError(k: KnownLogError): KnownLogError;
+  deleteKnownError(workspaceId: string, fingerprint: string): boolean;
+}
 
 /**
  * Script suites (existing test code in any language, run on demand or on a
@@ -209,6 +223,9 @@ interface Db {
   plans: Record<string, TestPlan>;
   /** key: workspaceId */
   exceptionPolicies: Record<string, ExceptionPolicy>;
+  logSources: Record<string, LogSource>;
+  /** key: `${workspaceId}|${fingerprint}` */
+  knownErrors: Record<string, KnownLogError>;
   suites: Record<string, ScriptSuite>;
   scriptRuns: Record<string, ScriptRun>;
   /** key: workspaceId */
@@ -216,7 +233,7 @@ interface Db {
   defectDrafts: Record<string, DefectDraft>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -354,6 +371,8 @@ export class JsonFileStore implements Store {
     for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) delete this.db.comments[k];
     this.deleteRuns(id);
     for (const i of this.listIntegrations(id)) this.deleteIntegration(i.id);
+    for (const l of this.listLogSources(id)) delete this.db.logSources[l.id];
+    for (const k of Object.keys(this.db.knownErrors)) if (k.startsWith(id + '|')) delete this.db.knownErrors[k];
     for (const e of this.listEnvironments(id)) delete this.db.environments[e.id];
     for (const d of this.listDocs(id)) delete this.db.planDocs[d.id];
     for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
@@ -500,6 +519,32 @@ export class JsonFileStore implements Store {
   // --- exception handling ------------------------------------------------------------
   getExceptionPolicy(workspaceId: string) { return this.db.exceptionPolicies[workspaceId]; }
   saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy) { this.db.exceptionPolicies[workspaceId] = p; this.flush(); return p; }
+
+  // --- server logs ---------------------------------------------------------------------
+  listLogSources(workspaceId?: string) {
+    return Object.values(this.db.logSources).filter((l) => !workspaceId || l.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  getLogSource(id: string) { return this.db.logSources[id]; }
+  saveLogSource(l: LogSource) { this.db.logSources[l.id] = l; this.flush(); return l; }
+  deleteLogSource(id: string) { const had = !!this.db.logSources[id]; delete this.db.logSources[id]; this.flush(); return had; }
+  listKnownErrors(workspaceId: string) {
+    return Object.values(this.db.knownErrors).filter((k) => k.workspaceId === workspaceId).sort((a, b) => b.lastSeen - a.lastSeen);
+  }
+  getKnownError(workspaceId: string, fingerprint: string) { return this.db.knownErrors[`${workspaceId}|${fingerprint}`]; }
+  saveKnownError(k: KnownLogError) {
+    this.db.knownErrors[`${k.workspaceId}|${k.fingerprint}`] = k;
+    const mine = this.listKnownErrors(k.workspaceId);
+    if (mine.length > LOG_LIMITS.knownPerWorkspace) {
+      const drop = mine.filter((x) => !x.decision && x.fingerprint !== k.fingerprint).reverse().slice(0, mine.length - LOG_LIMITS.knownPerWorkspace);
+      for (const x of drop) delete this.db.knownErrors[`${x.workspaceId}|${x.fingerprint}`];
+    }
+    this.flush();
+    return k;
+  }
+  deleteKnownError(workspaceId: string, fingerprint: string) {
+    const key = `${workspaceId}|${fingerprint}`;
+    const had = !!this.db.knownErrors[key]; delete this.db.knownErrors[key]; this.flush(); return had;
+  }
 
   // --- team defect style ----------------------------------------------------------------
   getDefectStyle(workspaceId: string) { return this.db.defectStyles[workspaceId]; }

@@ -53,6 +53,10 @@ import type { Role } from '../team/types.js';
 import { mountTeamRoutes } from './team.js';
 import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js';
 import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
+import { LogService } from '../logs/service.js';
+import { connectorRegistry } from '../logs/connectors/index.js';
+import type { LogConnector } from '../logs/types.js';
+import { mountLogRoutes } from './logs.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
 import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
@@ -166,6 +170,8 @@ export interface ServerConfig {
   integrations?: IntegrationsConfig | false;
   /** QA test planner. false turns it off. */
   planner?: PlannerConfig | false;
+  /** Server logs during runs (Splunk, Loki, Datadog, Elasticsearch, any JSON API). false turns it off. See docs/LOGS.md. */
+  logs?: LogsConfig | false;
   /**
    * The WebDriver grid at /wd/hub (Selenium, WebdriverIO, Appium clients in
    * any language). Default from GRID_* env (see docs/GRID.md); false turns it off.
@@ -218,6 +224,15 @@ export function scriptsFromEnv(opts: { loopback: boolean; authMode: string }): S
     maxUploadBytes: Number(process.env.SCRIPTS_MAX_UPLOAD_MB) > 0 ? Number(process.env.SCRIPTS_MAX_UPLOAD_MB) * 1048576 : undefined,
     maxTimeoutMinutes: Number(process.env.SCRIPTS_MAX_TIMEOUT_MINUTES) > 0 ? Number(process.env.SCRIPTS_MAX_TIMEOUT_MINUTES) : undefined,
   };
+}
+
+export interface LogsConfig {
+  /** Hosts ("host" or "host:port") log sources may reach on a private network or over http. Default: the integrations' allow-list. */
+  allowedHosts?: string[];
+  /** More kinds of logging tool. */
+  connectors?: LogConnector[];
+  /** Longest wait for late log lines after a run. Default 10 s. */
+  maxWaitMs?: number;
 }
 
 export interface PlannerConfig {
@@ -336,6 +351,19 @@ export async function startServer(cfg: ServerConfig) {
   const alerts = ic && outbound ? new AlertService({
     store, tenant: cfg.tenant ?? 'default', keys: secretKeys, http: outbound, publicUrl: ic.publicUrl, retryDelaysMs: ic.retryDelaysMs,
     providers: [...BUILTIN_PROVIDERS.filter((b) => !ic.providers?.some((p) => p.kind === b.kind)), ...(ic.providers ?? [])],
+    // A Jira issue filed for a failure teaches server logs which error it is about.
+    onIssueFiled: (ws, t, key, url) => {
+      const r = store.getRun(t.runId);
+      if (r?.logs && logService) logService.learnFromIssue(ws, r.logs.errors, r.failedStep, key, url, 'jira', 'jira-alert');
+    },
+  }) : undefined;
+  // Server logs: read the workspace's logging tools after each run (LOGS=off or logs: false turns it off).
+  const lc = cfg.logs === false ? undefined : cfg.logs ?? {};
+  const logHttp = lc ? createHttpClient({ allowedHosts: lc.allowedHosts ?? ic?.allowedHosts, timeoutMs: 15_000 }) : undefined;
+  const logService = lc && logHttp ? new LogService({
+    store, keys: secretKeys, tenant: cfg.tenant ?? 'default', maxWaitMs: lc.maxWaitMs, http: logHttp,
+    connectors: connectorRegistry(lc.connectors),
+    warn: (m) => console.warn(m),
   }) : undefined;
   const edits = new Map<string, EditProposal>();
   const network = cfg.browserNetwork ?? browserNetworkFromEnv();
@@ -542,13 +570,18 @@ export async function startServer(cfg: ServerConfig) {
   mountInsightsRoutes(app, {
     store, access, wrap, who, broadcastTo, tenant: cfg.tenant ?? 'default',
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
-    onRuns: alerts ? (ws, newRuns, batch) => alerts.onRuns(ws, newRuns, batch) : undefined,
+    prepareRuns: logService ? (ws, newRuns) => logService.reapply(ws, newRuns) : undefined,
+    onRuns: (ws, newRuns, batch) => {
+      try { logService?.observe(ws, newRuns); } catch { /* best-effort */ }
+      alerts?.onRuns(ws, newRuns, batch);
+    },
   });
   mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   mountExceptionRoutes(app, { store, access, wrap, who, broadcastTo });
   mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
   mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
-    finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
+    finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; },
+    learn: logService ? (ws, findings, step, key, url, by) => logService.learnFromIssue(ws, findings, step, key, url, by, 'bug-report') : undefined });
   let scripts: ScriptService | undefined;
   let listenPort = 0;
   if (cfg.scripts) {
@@ -570,6 +603,7 @@ export async function startServer(cfg: ServerConfig) {
   }
   mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, ai, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
+  if (logService) mountLogRoutes(app, { store, access, wrap, who, logs: logService, http: logHttp!, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
     const pc = cfg.planner ?? {};
@@ -1013,7 +1047,11 @@ export async function startServer(cfg: ServerConfig) {
       // A test moved to another workspace mid-run reports there.
       const wsNow = cur?.projectId ?? t.projectId;
       const record = runFromExecution(e, { ...t, ...(cur ? { name: cur.name } : {}), projectId: wsNow }, { autoApplied, earlier });
-      if (record) { store.saveRun(record); broadcastTo(wsNow, { t: 'runsChanged', workspaceId: wsNow }); alerts?.onRuns(wsNow, [record]); }
+      if (record) {
+        store.saveRun(record);
+        try { logService?.observe(wsNow, [record]); } catch { /* best-effort */ }
+        broadcastTo(wsNow, { t: 'runsChanged', workspaceId: wsNow }); alerts?.onRuns(wsNow, [record]);
+      }
       broadcastTo(wsNow, { t: 'execution', execution: e });
       access.log(p, { workspaceId: wsNow, action: 'run.finished', targetType: 'execution', targetId: e.id, testId: t.id, details: { name: t.name, status: record?.outcome ?? e.status, ...(earlier.length ? { attempts: earlier.length + 1 } : {}) } });
       if (live && prevMode) void live.setMode(prevMode === 'off' ? 'record' : prevMode);
@@ -1028,8 +1066,13 @@ export async function startServer(cfg: ServerConfig) {
         activeRuns++;
         let timedOut = false;
         const timeout = setTimeout(() => { timedOut = true; engine.stop(); }, cfg.executionTimeoutMs ?? 5 * 60_000);
-        void engine.run().then((e) => {
+        void engine.run().then(async (e) => {
           clearTimeout(timeout);
+          // Server logs for this attempt, before deciding on a retry: a known server bug is not retried.
+          if (logService && e.status !== 'stopped') {
+            await logService.enrich(e, t.projectId, t.actions.map((a) => a.name || describeAction(a)), (s) => vault.mask(s));
+            broadcastTo(t.projectId, { t: 'execution', execution: e });
+          }
           runs.delete(e.id);
           // Retry? Never after someone pressed Stop, and never once the server is shutting down.
           const userStopped = stopped() || (e.status === 'stopped' && !timedOut);
@@ -1340,6 +1383,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: process.env.INTEGRATION_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     publicUrl: process.env.PUBLIC_URL,
   };
+  // Server logs: LOGS=off turns them off; LOG_ALLOWED_HOSTS lets sources reach a private Splunk/Loki/Elasticsearch (default: INTEGRATION_ALLOWED_HOSTS).
+  const logs = process.env.LOGS === 'off' ? false as const : {
+    allowedHosts: (process.env.LOG_ALLOWED_HOSTS ?? process.env.INTEGRATION_ALLOWED_HOSTS)?.split(',').map((h) => h.trim()).filter(Boolean),
+  };
   // QA planner: PLANNER=off turns it off; CONFLUENCE_ALLOWED_HOSTS lets it read a self-hosted Confluence on a private network.
   const planner = process.env.PLANNER === 'off' ? false as const : {
     allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
@@ -1350,7 +1397,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   let scripts: ScriptsConfig | false;
   try { scripts = scriptsFromEnv({ loopback: isLoopback, authMode }); } catch (e) { console.error((e as Error).message); process.exit(1); }
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);

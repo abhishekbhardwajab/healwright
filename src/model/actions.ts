@@ -11,6 +11,7 @@ import type { A11yOptions, A11yReport } from '../a11y/types.js';
 
 import type { StepEvidence, Triage } from '../triage/types.js';
 import type { ExceptionRule, HandledException } from '../exceptions/types.js';
+import type { RunLogs } from '../logs/findings.js';
 
 export type SelectorStrategy =
   | 'testid'
@@ -717,6 +718,8 @@ export interface Execution {
   quarantined?: boolean;
   /** How many errors exception rules handled (retried or continued) in this run. */
   exceptionsHandled?: number;
+  /** Errors the app's servers logged while the run went on (Splunk, Loki, Datadog…), placed by step. */
+  serverLogs?: RunLogs;
 }
 
 let counter = 0;
