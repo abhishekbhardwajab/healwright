@@ -27,6 +27,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
 | 🛰 | [Network rules](#network-rules-block-fake-or-slow-down-requests) | Block flaky third parties, fake API answers and errors, slow an API down, fail when a call never happens | [NETWORK.md](docs/NETWORK.md) |
 | ⚡ | [Exception handling](#exception-handling) | Per step, group, test and workspace rules for failed steps: retry after closing a popup or signing in again, continue, or fail fast; built-in handlers | [EXCEPTIONS.md](docs/EXCEPTIONS.md) |
+| 🪵 | [Server logs during runs](#server-logs-during-runs) | Errors from Splunk, Grafana Loki, Datadog, Elasticsearch or any JSON API next to the step they happened in; decide once (known Jira bug, ignore, pass through) and later runs follow | [LOGS.md](docs/LOGS.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
@@ -156,6 +157,12 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 
 ![Network rules for a test](docs/screenshots/network.png)
 
+### Server logs during runs
+
+**🪵 Server logs** connects the tools your app already logs to (Splunk, Grafana Loki directly or through Grafana, Datadog, Elasticsearch / OpenSearch, or any JSON HTTP API). After every run healwright reads the errors logged while it ran, groups repeats by a fingerprint (ids, times, users and hosts replaced), and shows each one next to the step it happened in. A failure with a new server error at the failing step is triaged as a likely product bug and not retried. Decide once what an error means: a **known bug** linked to a Jira issue, **ignore** (noise), or **pass through** (expected). The next run that hits it follows that decision on its own, and a Jira alert comments on the linked issue instead of filing another. Filing a bug from a run teaches it too; learned decisions wait on the page for review. CI runs read the same sources from `healwright.logs.json` (`healwright run --logs`). See **[docs/LOGS.md](docs/LOGS.md)**.
+
+![Server errors next to the failing step](docs/screenshots/server-logs-run.png)
+
 ### Bug reports from failed runs
 
 After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page) turns it into a report a developer can act on: the steps to reproduce in plain words, what should have happened and what did ("the heading should read “Order placed”" / "It was “Sign in”"), the failure screenshot, browser console errors and failed requests, and when the test last passed. Edit the title, then copy it as Markdown, download it, or file it in Jira through your Jira integration. In CI, `healwright run` writes a `bugs/<test>.md` for every failed test. See **[docs/BUG_REPORTS.md](docs/BUG_REPORTS.md)**.
@@ -257,6 +264,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/SHARED_STEPS.md](docs/SHARED_STEPS.md) | Shared steps, reuse sign-in, always-run clean-up steps |
 | [docs/NETWORK.md](docs/NETWORK.md) | Network rules: block, fake answers, errors, delays, must-call checks, `--block` in CI |
 | [docs/EXCEPTIONS.md](docs/EXCEPTIONS.md) | Exception handling: error kinds, levels, rules, recovery steps, built-ins, `--exceptions` in CI |
+| [docs/LOGS.md](docs/LOGS.md) | Server logs during runs: Splunk, Loki/Grafana, Datadog, Elasticsearch, JSON API connectors, fingerprints, decisions, learning, `--logs` in CI |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |

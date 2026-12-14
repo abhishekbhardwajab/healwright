@@ -1,6 +1,7 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
 import type { A11yViolation } from '@a11y/types';
 import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
+import type { KnownLogError, LogDecisionAction, LogLevel, PublicLogSource } from '@logs/types';
 
 export interface BrowserInfo { name: 'chromium' | 'firefox' | 'webkit'; label: string; installed: boolean }
 export interface EditOp { op: string; index: number; to: number; json: string; explanation: string; error?: string }
@@ -272,6 +273,27 @@ export const exceptionsApi = {
   explain: (ws: string, body: { error: string; stepType?: string; target?: string; url?: string; testId?: string; stepIndex?: number; policy?: ExceptionPolicy }) => call<ExplainResult>('POST', `${excPath(ws)}/explain`, body),
 };
 
+// --- server logs (Splunk, Loki, Datadog, Elasticsearch, any JSON API) ---------------------
+export interface LogField { key: string; label: string; secret?: boolean; required?: boolean; type?: 'text' | 'url' | 'select'; options?: string[]; default?: string; placeholder?: string; help?: string }
+export interface LogConnectorInfo { kind: string; label: string; description: string; fields: LogField[]; queryHelp: string; queryPlaceholder: string }
+export type LogStatusFilter = 'all' | 'new' | 'review' | 'link' | 'ignore' | 'pass';
+const logPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
+export const logsApi = {
+  connectors: () => call<{ levels: LogLevel[]; connectors: LogConnectorInfo[] }>('GET', '/api/logs/connectors'),
+  sources: (ws: string) => call<PublicLogSource[]>('GET', `${logPath(ws)}/log-sources`),
+  addSource: (ws: string, body: Record<string, unknown>) => call<PublicLogSource>('POST', `${logPath(ws)}/log-sources`, body),
+  updateSource: (ws: string, id: string, body: Record<string, unknown>) => call<PublicLogSource>('PATCH', `${logPath(ws)}/log-sources/${encodeURIComponent(id)}`, body),
+  removeSource: (ws: string, id: string) => call<void>('DELETE', `${logPath(ws)}/log-sources/${encodeURIComponent(id)}`),
+  testSource: (ws: string, id: string, minutes = 15) => call<{ ok: boolean; entries: number; detail: string; sample: Array<{ ts: number; level: LogLevel; service?: string; message: string }> }>('POST', `${logPath(ws)}/log-sources/${encodeURIComponent(id)}/test`, { minutes }),
+  errors: (ws: string, status: LogStatusFilter = 'all', q = '') => call<{ counts: Record<LogStatusFilter, number>; items: KnownLogError[] }>('GET', `${logPath(ws)}/log-errors?status=${status}&q=${encodeURIComponent(q)}`),
+  decide: (ws: string, fp: string, body: { action: LogDecisionAction | null; issueKey?: string; issueUrl?: string; note?: string }) => call<KnownLogError>('PUT', `${logPath(ws)}/log-errors/${encodeURIComponent(fp)}/decision`, body),
+  confirm: (ws: string, fp: string) => call<KnownLogError>('POST', `${logPath(ws)}/log-errors/${encodeURIComponent(fp)}/confirm`),
+  forget: (ws: string, fp: string) => call<void>('DELETE', `${logPath(ws)}/log-errors/${encodeURIComponent(fp)}`),
+  jiraSearch: (ws: string, fp: string) => call<{ jql: string; issues: Array<{ key: string; summary: string; status?: string; url: string }> }>('POST', `${logPath(ws)}/log-errors/${encodeURIComponent(fp)}/jira-search`),
+  exportUrl: (ws: string) => `${logPath(ws)}/log-errors-export`,
+  export: (ws: string) => call<{ known: unknown[] }>('GET', `${logPath(ws)}/log-errors-export`),
+};
+
 export const networkApi = {
   presets: () => call<NetworkPresets>('GET', '/api/network/presets'),
 };
@@ -282,13 +304,13 @@ export interface BugReport {
   title: string; testId: string; testName: string; summary: string;
   environment: Array<{ label: string; value: string }>; steps: string[]; failedStep?: number;
   expected: string; actual: string; error?: string;
-  evidence: { screenshot?: string; consoleErrors: string[]; pageErrors: string[]; failedRequests: string[] };
+  evidence: { screenshot?: string; consoleErrors: string[]; pageErrors: string[]; failedRequests: string[]; serverLogs?: string[] };
   history: string[]; runId: string; source: 'studio' | 'ci'; createdAt: number;
 }
 export const bugsApi = {
   list: (ws: string) => call<BugCandidate[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/bugs`),
   report: (runId: string) => call<{ report: BugReport; markdown: string; jira: Array<{ id: string; name: string }> }>('GET', `/api/runs/${encodeURIComponent(runId)}/bug-report`),
-  fileJira: (runId: string, integrationId: string, title: string) => call<{ key?: string; url?: string }>('POST', `/api/runs/${encodeURIComponent(runId)}/bug-report/jira`, { integrationId, title }),
+  fileJira: (runId: string, integrationId: string, title: string) => call<{ key?: string; url?: string; linkedLogErrors?: number }>('POST', `/api/runs/${encodeURIComponent(runId)}/bug-report/jira`, { integrationId, title }),
 };
 
 // --- QA test planner ---------------------------------------------------------------

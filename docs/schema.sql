@@ -402,3 +402,48 @@ CREATE INDEX ON execution_logs (execution_id, ts);
 ALTER TABLE test_cases ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON test_cases USING (tenant_id = current_setting('app.tenant_id')::uuid);
 -- (repeat for every tenant-owned table)
+
+-- Server logs during runs (src/logs): connected logging tools per workspace.
+CREATE TABLE log_sources (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  kind           text NOT NULL,                     -- splunk | loki | datadog | elastic | http | ...
+  name           text NOT NULL,
+  enabled        boolean NOT NULL DEFAULT true,
+  config         jsonb NOT NULL DEFAULT '{}',       -- non-secret settings only
+  secrets        jsonb,                             -- sealed; per-tenant KMS key
+  secret_hints   jsonb NOT NULL DEFAULT '{}',
+  query          text NOT NULL DEFAULT '',
+  min_level      text NOT NULL DEFAULT 'error',
+  environments   text[] NOT NULL DEFAULT '{}',
+  pad_before_sec integer NOT NULL DEFAULT 5,
+  pad_after_sec  integer NOT NULL DEFAULT 5,
+  last_check     jsonb,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX log_sources_project ON log_sources (tenant_id, project_id);
+
+-- Errors seen in runs, by fingerprint, and what the team decided about each.
+CREATE TABLE known_log_errors (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  fingerprint    text NOT NULL,                     -- lf_<16 hex>
+  pattern        text NOT NULL,
+  sample         text NOT NULL,                     -- masked, clipped
+  service        text,
+  level          text NOT NULL,
+  first_seen     timestamptz NOT NULL,
+  last_seen      timestamptz NOT NULL,
+  failed_runs    integer NOT NULL DEFAULT 0,
+  passed_runs    integer NOT NULL DEFAULT 0,
+  tests          jsonb NOT NULL DEFAULT '[]',
+  last_run_id    text,
+  decision       jsonb,                             -- {action, issueKey, issueUrl, note, by, at, origin, reviewed}
+  history        jsonb NOT NULL DEFAULT '[]',
+  PRIMARY KEY (tenant_id, project_id, fingerprint)
+);
+CREATE INDEX known_log_errors_recent ON known_log_errors (tenant_id, project_id, last_seen DESC);

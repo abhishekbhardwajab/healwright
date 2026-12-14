@@ -1,4 +1,5 @@
 import { A11yPanel } from './a11y';
+import { ServerLogsCard } from './logs';
 import { useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
@@ -411,6 +412,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       {execution.retryOf && execution.status === 'passed' && <div data-testid="retry-flaky" className="text-xs border border-amber-200 bg-amber-50 text-amber-900 rounded p-2">Passed on attempt {execution.attempt}, after an earlier attempt failed: recorded as <b>flaky</b> on the dashboard.</div>}
       {execution.retry && execution.status !== 'running' && <div data-testid="retry-note" className="text-xs text-slate-600">{execution.retry.reason}</div>}
       {execution.triage && execution.status !== 'running' && <TriageCard triage={execution.triage} />}
+      {execution.serverLogs && execution.status !== 'running' && <ServerLogsCard execution={execution} stepNames={actions.map((a) => a.name || describeAction(a))} />}
       {execution.data && (execution.data.rowLabel || Object.keys(execution.data.generated).length > 0) && (
         <details className="border border-slate-200 rounded p-2" data-testid="run-data" open={execution.status === 'failed'}>
           <summary className="cursor-pointer text-xs text-slate-600">Test data{execution.data.rowLabel ? `: ${execution.data.rowLabel}` : ''} · seed <code data-testid="run-seed">{execution.data.seed}</code></summary>
