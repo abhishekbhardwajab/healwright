@@ -28,6 +28,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🛰 | [Network rules](#network-rules-block-fake-or-slow-down-requests) | Block flaky third parties, fake API answers and errors, slow an API down, fail when a call never happens | [NETWORK.md](docs/NETWORK.md) |
 | ⚡ | [Exception handling](#exception-handling) | Per step, group, test and workspace rules for failed steps: retry after closing a popup or signing in again, continue, or fail fast; built-in handlers | [EXCEPTIONS.md](docs/EXCEPTIONS.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
+| ✍️ | [Team defect style](#team-defect-style) | Learns how your team writes and files bugs in Jira (title pattern, sections, priority, severity, labels, components, attachments) and drafts new ones the same way, reviewed before filing; learns from every correction | [DEFECT_STYLE.md](docs/DEFECT_STYLE.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
 | 👥 | [Teams](#work-as-a-team) | Accounts, workspaces, viewer/editor/owner roles, comments on steps, sharing, activity trail | [TEAM.md](docs/TEAM.md) |
@@ -36,7 +37,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🪟 | [Windows desktop apps](#windows-desktop-apps) | Record and replay Win32/WPF/UWP apps through WinAppDriver or Appium, with the same self-healing; healwright also runs on Windows | [WINDOWS.md](docs/WINDOWS.md) |
 | 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
 | 🧪 | [Script suites](#script-suites-run-the-tests-you-already-have) | Bring existing tests in any language (Selenium Java/Python/JS/C#, Cypress, Playwright, WebdriverIO, pytest, Robot, .NET): upload or link the repo, run them here or on a schedule, results to Slack, Teams, email, Google Chat, Discord or a webhook | [SCRIPTS.md](docs/SCRIPTS.md) |
-| 🕸 | [healwright grid](#healwright-grid-run-selenium-webdriverio-and-appium-tests) | Point Selenium (Java, Python, JS, C#), WebdriverIO or Appium tests at `/wd/hub`: pick browser and version, get logs, screenshots and video per session, with sign-in and session limits | [GRID.md](docs/GRID.md) |
+| 🕸 | [healwright grid](#healwright-grid-run-selenium-webdriverio-and-appium-tests) | Point Selenium (Java, Python, JS, C#), WebdriverIO or Appium tests at `/wd/hub`, or Playwright tests at `/playwright`: pick browser and version, get logs, screenshots and video per session, with sign-in and session limits | [GRID.md](docs/GRID.md) |
 
 ### Finding your way around
 
@@ -84,7 +85,7 @@ Mix API calls into a recorded test with **+ API request**: method, URL, headers 
 ![An API step in the results](docs/screenshots/api-step.png)
 
 ### Cross-browser replay
-Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
+Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick the browser under **Run settings** in the studio, or run every test in each engine in CI with `--browser chromium,firefox,webkit` (or the Action's `browsers` input). Reports, run history, the dashboard (a per-browser pass rate and a browser filter) and alerts all say which browser a result came from, and flakiness is judged per browser, so a test that only fails in WebKit shows up as a WebKit failure, not as flaky. Need the real thing? **Chromium build** (or `--channel chrome|msedge|chrome-beta|msedge-dev…`) replays in the Google Chrome or Microsoft Edge installed on the machine, and every run records the browser and its version; `healwright browsers` lists what is installed. See **[docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md)**.
 
 ### Export to other frameworks
 
@@ -163,6 +164,12 @@ After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page)
 
 ![A bug report written from a failed run](docs/screenshots/bug-report.png)
 
+### Team defect style
+
+**✍️ Defect style** reads the defects your team already filed in Jira (or a few you paste) and learns how you write them: the title pattern (`[Checkout] Checkout - total ignores discount`), the sections and headings in order, numbered or bulleted steps, the priority and severity you give each kind of problem, the labels and components you always set, and what you attach. Then **✍️ Write in our team's style** on a bug report drafts the defect that way, with Claude when it is configured or with a template when it is not. You review and edit every field before filing; healwright files it with those fields, attaches the screenshot, and learns from what you changed. Jira alerts use the same style. See **[docs/DEFECT_STYLE.md](docs/DEFECT_STYLE.md)**.
+
+![A defect drafted in the team's style](docs/screenshots/defect-draft.png)
+
 ### Test health dashboard
 
 **📊 Dashboard** shows a workspace's studio and CI runs for the last 7, 30 or 90 days: pass rate by day, flaky tests ranked with the evidence behind each score (retry passes, pass/fail flips, mixed results on one commit), the most failing and slowest steps, and a timeline of every self-heal with who accepted it. Time saved counts accepted fixes at 15 minutes each (`HEAL_MINUTES_SAVED`, editable on the tile). Try it with `npm run demo:dashboard`. See **[docs/DASHBOARD.md](docs/DASHBOARD.md)**.
@@ -238,7 +245,7 @@ Pick a phone in the **Run on** menu (iPhone, Pixel, Galaxy, iPad…) and record:
 
 ### healwright grid: run Selenium, WebdriverIO and Appium tests
 
-The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<user>:<API token>@<studio>/wd/hub`, and Selenium in Java, Python, JavaScript or C#, WebdriverIO or any Appium client runs there unchanged. Pick the browser and version with the usual capabilities (`browserName: "chrome"`, `browserVersion: "stable"`, `"beta"` or `"158"`). Android and iOS sessions go to your Appium server. Every session gets a command log, screenshots and a video, and you can set the session's name, build and pass/fail status from the test. Session limits and a queue are applied per server and per person, and sessions stay in their workspace. The **Grid** page shows the connect snippets for each language and every session's video, command log and screenshots. See **[docs/GRID.md](docs/GRID.md)**.
+The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<user>:<API token>@<studio>/wd/hub`, and Selenium in Java, Python, JavaScript or C#, WebdriverIO or any Appium client runs there unchanged. Pick the browser and version with the usual capabilities (`browserName: "chrome"`, `browserVersion: "stable"`, `"beta"` or `"158"`). Android and iOS sessions go to your Appium server. Playwright tests in any language connect with `chromium.connect('ws://<studio>/playwright')`, and the grid matches the client's Playwright version. Every session gets a command log, screenshots and a video, and you can set the session's name, build and pass/fail status from the test. Session limits and a queue are applied per server and per person, and sessions stay in their workspace. The **Grid** page shows the connect snippets for each language and every session's video, command log and screenshots. See **[docs/GRID.md](docs/GRID.md)**.
 
 ![Grid page: a failed Selenium session with its video and command log](docs/screenshots/grid.png)
 
@@ -263,6 +270,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/NETWORK.md](docs/NETWORK.md) | Network rules: block, fake answers, errors, delays, must-call checks, `--block` in CI |
 | [docs/EXCEPTIONS.md](docs/EXCEPTIONS.md) | Exception handling: error kinds, levels, rules, recovery steps, built-ins, `--exceptions` in CI |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
+| [docs/DEFECT_STYLE.md](docs/DEFECT_STYLE.md) | Team defect style: learning from Jira, drafts in the team's style, review and corrections, alerts |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
 | [docs/TEAM.md](docs/TEAM.md) | Sign-in modes, workspaces, roles, comments, sharing, activity, API tokens |
@@ -447,6 +455,7 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `APPIUM_ALLOWED_URLS` | unset | Other Appium servers or device-cloud hubs tests may use, comma-separated; cloud credentials go here, never in tests |
 | `GRID` | on | `off` turns the WebDriver grid (`/wd/hub`) off |
 | `GRID_MAX_SESSIONS`, `GRID_MAX_SESSIONS_PER_USER`, `GRID_QUEUE_TIMEOUT`, `GRID_IDLE_TIMEOUT`, `GRID_MAX_DURATION` | 4, =max, 60 s, 300 s, 1800 s | Grid session limits and timeouts (docs/GRID.md) |
+| `GRID_PLAYWRIGHT_SERVERS` | unset | More Playwright versions for Playwright connect (`/playwright`), by major.minor (docs/GRID.md) |
 | `GRID_BROWSERS`, `GRID_RELAYS`, `GRID_SCREENSHOTS`, `GRID_VIDEO`, `GRID_HEADLESS` | detected | Grid browsers and versions, relays to Appium or other grids, screenshots, video, headless (docs/GRID.md) |
 | `PLANNER` | on | `off` turns the QA test planner off |
 | `CONFLUENCE_IMPORT` | on | `off` turns Confluence page import off (PDF and text still work) |
@@ -494,7 +503,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ## Tests
 
 ```bash
-npm test          # 323 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
+npm test          # 328 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),

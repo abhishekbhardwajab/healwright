@@ -132,3 +132,54 @@ test('editing steps in the UI updates the code: delete, reorder, edit value', as
   await expect(code).not.toContainText('Remember me');
   await expect.poll(() => ctx.server.store.getTest(t!.id)?.actions.length).toBe(5);
 });
+
+test('Add step menu stays fully visible and the last run plays back step by step', async ({ page: studio, request }) => {
+  test.setTimeout(60_000);
+  const nav = (id: string, url: string) => ({ id, type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } });
+  const pages = ['login.html', 'dashboard.html', 'form.html', 'search.html'].map((f, i) => nav(`p${i}`, `${ctx.base}/${f}`));
+  const created = await request.post(`http://localhost:${ctx.server.port}/api/tests`, { data: { name: 'Playback check', actions: pages } });
+  expect(created.ok()).toBe(true);
+  // A short window, so the menu has to open upward to fit, as in a long steps list.
+  await studio.setViewportSize({ width: 1500, height: 560 });
+  await studio.goto(`http://localhost:${ctx.server.port}/`);
+  await studio.getByTestId('test-select').selectOption({ label: 'Playback check' });
+  await expect(studio.getByTestId('step')).toHaveCount(4);
+  await expect(studio.getByTestId('playback')).toHaveCount(0); // never run, nothing recorded: the usual placeholder
+
+  await studio.getByTestId('run').click();
+  await expect(studio.getByTestId('playback-source')).toHaveText('Last run, step by step', { timeout: 30_000 });
+  await expect(studio.getByTestId('playback-position')).toHaveText('4 / 4');
+  await expect.poll(() => studio.getByTestId('playback-image').evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBeGreaterThan(100);
+  await studio.getByTestId('playback-prev').click();
+  await expect(studio.getByTestId('playback-position')).toHaveText('3 / 4');
+  await expect(studio.getByTestId('playback-caption')).toContainText('Step 3');
+
+  // A step's thumbnail shows that step large.
+  await studio.getByTestId('tab-steps').click();
+  await studio.getByTestId('step-shot').first().click();
+  await expect(studio.getByTestId('playback-position')).toHaveText('1 / 4');
+
+  // The Add step menu is not clipped by the steps panel: every item is inside the window and clickable.
+  const button = studio.getByTestId('add-step');
+  await button.scrollIntoViewIfNeeded();
+  await button.click();
+  const menu = studio.getByTestId('add-step-menu');
+  await expect(menu).toBeVisible();
+  const vp = studio.viewportSize()!;
+  const box = (await menu.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+  for (const item of await menu.getByRole('menuitem').all()) {
+    const b = (await item.boundingBox())!;
+    // The element at the item's centre is the item itself, not a panel drawn over it.
+    expect(await studio.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[role=menuitem]')?.textContent ?? null, [b.x + b.width / 2, b.y + b.height / 2])).toBe(await item.textContent());
+  }
+  await studio.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await button.click();
+  await menu.getByRole('menuitem', { name: 'Wait for the network to go quiet' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(studio.getByTestId('step')).toHaveCount(5);
+});

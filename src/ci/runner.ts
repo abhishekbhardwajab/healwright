@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeAction, type Action, type BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, type WebDriverTarget, BROWSER_NAMES } from '../model/actions.js';
+import { describeAction, type Action, type BrowserChannel, BrowserName, type NetworkRule, type Execution, type HealProposal, type TestCase, type WebDriverTarget, BROWSER_NAMES } from '../model/actions.js';
 import { createEngine } from '../replay/engines.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { closeBrowser } from '../recorder/browser.js';
@@ -71,6 +71,8 @@ export interface RunOptions {
   snapshots?: { store: SnapshotStore; missing: 'save' | 'fail'; update?: boolean };
   /** Run every test in each of these engines (default ["chromium"]). */
   browsers?: BrowserName[];
+  /** Chromium runs use this installed Chrome / Edge release channel instead of Playwright's Chromium. */
+  channel?: BrowserChannel;
   ci?: CiMetadata;
   /** Progress callback, e.g. for console output. */
   onResult?: (r: TestRunResult, index: number, total: number) => void;
@@ -173,6 +175,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     o.onStart?.(item, attempt, browser);
     const engine = createEngine(test, {
       browser,
+      ...(browser === 'chromium' && o.channel ? { channel: o.channel } : {}),
       stepTimeoutMs: o.stepTimeoutMs,
       ...(o.stepRetries !== undefined ? { stepRetries: o.stepRetries } : {}),
       device: o.device,
@@ -222,6 +225,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     projectId: item.test.projectId,
     source: item.source,
     browser,
+    ...(browser === 'chromium' && o.channel ? { channel: o.channel } : {}),
     outcome,
     durationMs: Date.now() - started,
     stepNames: test.actions.map((a) => (a.name || describeAction(a)) + (a.disabled ? ' (disabled)' : '')),
@@ -313,7 +317,7 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
     options: {
       baseUrl: o.baseUrl ?? o.environment?.baseUrl, ...(o.environment ? { environment: o.environment.name } : {}),
       workers: o.workers, retries: o.retries, retryOn: o.retryOn, ...(o.retryDelayMs ? { retryDelayMs: o.retryDelayMs } : {}), ...(o.stepRetries !== undefined ? { stepRetries: o.stepRetries } : {}), quarantine: o.quarantine,
-      aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers,
+      aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers, ...(o.channel ? { channel: o.channel } : {}),
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
     },
     totals: {

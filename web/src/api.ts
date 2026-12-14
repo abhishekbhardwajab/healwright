@@ -3,6 +3,7 @@ import type { A11yViolation } from '@a11y/types';
 import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
 
 export interface BrowserInfo { name: 'chromium' | 'firefox' | 'webkit'; label: string; installed: boolean }
+export interface ChannelInfo { channel: NonNullable<ExecutionOptions['channel']>; label: string; installed: boolean }
 export interface EditOp { op: string; index: number; to: number; json: string; explanation: string; error?: string }
 export interface EditProposal {
   id: string; testId: string; instruction: string; model: string; summary: string; notes: string[];
@@ -104,7 +105,7 @@ export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -289,6 +290,25 @@ export const bugsApi = {
   list: (ws: string) => call<BugCandidate[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/bugs`),
   report: (runId: string) => call<{ report: BugReport; markdown: string; jira: Array<{ id: string; name: string }> }>('GET', `/api/runs/${encodeURIComponent(runId)}/bug-report`),
   fileJira: (runId: string, integrationId: string, title: string) => call<{ key?: string; url?: string }>('POST', `/api/runs/${encodeURIComponent(runId)}/bug-report/jira`, { integrationId, title }),
+};
+
+// --- team defect style --------------------------------------------------------------
+export type { DefectDraft, DefectStyle, DraftFields, StyleOverrides, StyleSource, Correction } from '@defects/types';
+import type { DefectDraft, DefectStyle, DraftFields, StyleOverrides, StyleSource, Correction } from '@defects/types';
+export interface DefectStyleView {
+  version: number; updatedAt: number; source: StyleSource; overrides: StyleOverrides; style: DefectStyle; corrections: Correction[];
+  counts: { issues: number; examples: number; corrections: number }; exemplars: Array<{ ref: string; summary: string }>; learned: boolean;
+  jira?: Array<{ id: string; name: string; projectKey: string }>; ai?: { enabled: boolean; model: string | null }; notes?: string[];
+}
+export interface FinalDraft { summary: string; description: string; fields: DraftFields; attachScreenshot: boolean }
+export const defectsApi = {
+  style: (ws: string) => call<DefectStyleView>('GET', `/api/workspaces/${encodeURIComponent(ws)}/defect-style`),
+  learn: (ws: string, body: { integrationId?: string; jql?: string; limit?: number; examples?: string; useAi?: boolean }) => call<DefectStyleView>('POST', `/api/workspaces/${encodeURIComponent(ws)}/defect-style/learn`, body),
+  saveOverrides: (ws: string, o: StyleOverrides) => call<DefectStyleView>('PUT', `/api/workspaces/${encodeURIComponent(ws)}/defect-style/overrides`, o),
+  reset: (ws: string) => call<{ ok: boolean }>('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/defect-style`),
+  draft: (runId: string, useAi = true) => call<{ draft: DefectDraft; learned: boolean; jira: Array<{ id: string; name: string }> }>('POST', `/api/runs/${encodeURIComponent(runId)}/defect-draft`, { useAi }),
+  file: (draftId: string, integrationId: string, final: FinalDraft) => call<{ key?: string; url?: string; learned: string[]; notes: string[] }>('POST', `/api/defect-drafts/${encodeURIComponent(draftId)}/file`, { integrationId, ...final }),
+  feedback: (draftId: string, final: FinalDraft) => call<{ learned: string[] }>('POST', `/api/defect-drafts/${encodeURIComponent(draftId)}/feedback`, final),
 };
 
 // --- QA test planner ---------------------------------------------------------------

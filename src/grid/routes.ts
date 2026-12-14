@@ -1,5 +1,7 @@
 import express from 'express';
 import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { PlaywrightGateway } from './playwright.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
 import type { AuthProvider, Principal } from '../team/auth.js';
@@ -38,6 +40,43 @@ export function gridToken(req: IncomingMessage): string | undefined {
     return (pass || user) || undefined;
   }
   return h.startsWith('Bearer ') ? h.slice(7).trim() : h.trim();
+}
+
+/** The workspace a new grid session goes to: the one asked for (id or name), else the caller's default. Needs editor there. */
+export function sessionWorkspace(access: Access, p: Principal, asked?: string): string {
+  let workspaceId: string;
+  if (asked) {
+    const w = access.workspacesFor(p).find((x) => x.id === asked || x.name.toLowerCase() === asked.toLowerCase());
+    if (!w) throw new HttpError(404, `No workspace "${asked}" for you`);
+    workspaceId = w.id;
+  } else workspaceId = access.defaultWorkspaceFor(p);
+  access.require(p, workspaceId, 'editor', 'workspace');
+  return workspaceId;
+}
+
+/**
+ * Playwright connect (WebSocket upgrade on /playwright). Sign in with the same
+ * API token: an Authorization header (connect's `headers` option) or ?token=.
+ */
+export function handlePlaywrightUpgrade(d: GridRouteDeps & { gateway: PlaywrightGateway }, req: IncomingMessage, socket: Duplex, head: Buffer) {
+  const url = new URL(req.url ?? '/', 'http://x');
+  const origin = req.headers.origin;
+  if (origin) { try { if (new URL(origin).host !== req.headers.host) return PlaywrightGateway.refuse(socket, 403, 'cross-origin'); } catch { return PlaywrightGateway.refuse(socket, 403, 'cross-origin'); } }
+  if (d.limiter) {
+    const t = d.limiter.take('expensive', d.limitKey(req));
+    if (!t.ok) return PlaywrightGateway.refuse(socket, 429, 'Too many new sessions; slow down and try again shortly');
+  }
+  const token = gridToken(req) ?? url.searchParams.get('token') ?? undefined;
+  if (token) req.headers.authorization = `Bearer ${token}`;
+  else delete req.headers.authorization;
+  const p = d.auth.authenticate(req);
+  if (!p) return PlaywrightGateway.refuse(socket, 401, 'Sign in: pass your API token as headers={"Authorization": "Bearer <token>"} in connect(), or add ?token=<token> to the address.');
+  let hw: { workspace?: unknown } = {};
+  try { hw = JSON.parse(String(req.headers['x-healwright-options'] ?? '{}')); } catch { /* none */ }
+  let workspaceId: string;
+  try { workspaceId = sessionWorkspace(d.access, p, typeof hw.workspace === 'string' ? hw.workspace : url.searchParams.get('workspace') ?? undefined); }
+  catch (e) { return PlaywrightGateway.refuse(socket, e instanceof HttpError && e.status === 403 ? 403 : 400, (e as Error).message); }
+  void d.gateway.handle(req, socket, head, { userId: p.user.id, workspaceId }).catch((e) => PlaywrightGateway.refuse(socket, 500, (e as Error).message));
 }
 
 const send = (res: express.Response, r: WdResponse | RawResponse) => {
@@ -87,12 +126,7 @@ export function mountGridWebDriver(app: express.Express, d: GridRouteDeps) {
     const asked = capabilityCandidates(parsed).map((c) => healwrightOptions(c).workspace).find(Boolean);
     let workspaceId: string;
     try {
-      if (asked) {
-        const w = d.access.workspacesFor(p).find((x) => x.id === asked || x.name.toLowerCase() === asked.toLowerCase());
-        if (!w) throw new HttpError(404, `No workspace "${asked}" for you`);
-        workspaceId = w.id;
-      } else workspaceId = d.access.defaultWorkspaceFor(p);
-      d.access.require(p, workspaceId, 'editor', 'workspace');
+      workspaceId = sessionWorkspace(d.access, p, asked);
     } catch (e) {
       return send(res, wdError(e instanceof HttpError && e.status === 403 ? 403 : 400, 'session not created', (e as Error).message));
     }

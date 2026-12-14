@@ -33,7 +33,8 @@ export interface HttpResponse {
 export interface HttpRequest {
   method?: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
-  body?: string;
+  /** Text, or bytes (file uploads). */
+  body?: string | Buffer;
   /** Read up to this many bytes of the reply (default 64 KB). */
   maxBytes?: number;
 }

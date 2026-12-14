@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
-import { api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type Comment, type EditProposal, type Me } from './api';
+import { api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type ChannelInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
+import { StepPlayback, type PlaybackFrame } from './StepPlayback';
+import { describeAction } from '@model/actions';
 import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
@@ -14,6 +16,7 @@ import { FlowsPage } from './flows';
 import { NetworkPage } from './network';
 import { ExceptionsPage } from './exceptions';
 import { BugsPage } from './bugs';
+import { DefectStylePage } from './defects';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 import { MenuButton, MenuItem, PAGE_INFO, Sidebar, useRoute } from './nav';
@@ -85,6 +88,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   // Live browser mode: record in a real, visible browser window instead of the streamed view.
   const [liveAvailable, setLiveAvailable] = useState(false);
   const [browsers, setBrowsers] = useState<BrowserInfo[]>([]);
+  const [channels, setChannels] = useState<ChannelInfo[]>([]);
   const [liveWanted, setLiveWanted] = useState(() => localStorage.getItem('liveBrowser') === '1');
   const [sessionLive, setSessionLive] = useState(false);
   const [windowClosed, setWindowClosed] = useState(false);
@@ -173,7 +177,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setAiStatus(s.ai); setGridOn(s.grid?.enabled !== false); setScriptsOn(!!s.scripts?.enabled); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.status().then((s) => { setAiStatus(s.ai); setGridOn(s.grid?.enabled !== false); setScriptsOn(!!s.scripts?.enabled); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); setChannels(s.channels ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
     api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
@@ -258,6 +262,19 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     if (extra.onlyStep === undefined) setPanel('results');
   })();
   const exec = currentExec ? executions[currentExec] : undefined;
+  // Step-by-step playback in the browser area when no browser is open: the last
+  // run's screenshots (following along while it runs), else the recording's.
+  const [shot, setShot] = useState<number | null>(null);
+  const [playbackHidden, setPlaybackHidden] = useState(false);
+  const runOfDraft = exec && exec.testId === draft.id ? exec : undefined;
+  const playback = useMemo((): { source: 'run' | 'recording'; frames: PlaybackFrame[] } => {
+    const title = (i: number, id?: string) => { const a = (id && draft.actions.find((x) => x.id === id)) || draft.actions[i]; return a ? a.name || describeAction(a) : `Step ${i + 1}`; };
+    const run = (runOfDraft?.steps ?? []).filter((r) => r.screenshot).map((r) => ({ index: r.index, shot: r.screenshot!, title: title(r.index, r.actionId), status: r.status }));
+    if (run.length) return { source: 'run', frames: run };
+    return { source: 'recording', frames: draft.actions.flatMap((a, i) => (a.metadata.screenshot ? [{ index: i, shot: a.metadata.screenshot, title: title(i) }] : [])) };
+  }, [runOfDraft, draft.actions]);
+  // A new run, or another test: follow the newest step again and show the playback.
+  useEffect(() => { setShot(null); setPlaybackHidden(false); }, [runOfDraft?.id, draft.id]);
 
   // ----- AI -----
   const decideHeal = (p: HealProposal, accept: boolean) => guard(async () => {
@@ -405,6 +422,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
             onOpenTest={openTest} />
         )}
+        {page === 'defects' && current && <DefectStylePage workspace={current} onGoBugs={() => go('bugs')} />}
         {page === 'exceptions' && current && (
           <ExceptionsPage workspace={current} tests={tests} currentTestId={draft.id}
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, exceptions: t.exceptions, actions: t.actions, updatedAt: t.updatedAt }); }}
@@ -474,6 +492,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           )}
           {draft.platform === 'windows' && !recording ? (
             <DesktopAppCard draft={draft} canEdit={canEdit} onChange={(app) => setDraft({ ...draft, app })} />
+          ) : !sessionId && !playbackHidden && playback.frames.length > 0 ? (
+            <StepPlayback frames={playback.frames} source={playback.source} live={playback.source === 'run' && runOfDraft?.status === 'running'}
+              selected={shot} onSelect={setShot} onClose={() => setPlaybackHidden(true)} />
           ) : <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} touch={sessionTouch} registerFrameSink={registerFrameSink} />}
           <div className="text-[11px] text-slate-500 flex gap-3">
             <span>Status: <b data-testid="rec-status">{recording ? (mode === 'record' ? 'Recording' : mode === 'paused' ? 'Paused' : mode === 'assert' ? 'Picking element' : mode) : 'Idle'}</b>{recording && sessionLive ? ' in live window' : ''}</span>
@@ -505,6 +526,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   commentCounts={commentCounts}
                   onComment={draft.id ? (id) => openComments(id) : undefined}
                   onReplay={(o) => run(o)}
+                  onShowShot={(i) => { setShot(i); setPlaybackHidden(false); }}
+                  shownShot={!sessionId && !playbackHidden && playback.frames.length ? (shot ?? playback.frames[playback.frames.length - 1].index) : null}
                   onAssertOn={(i) => { const a = draft.actions[i]; setPick({ target: a.target!, snapshot: {}, pageAlias: a.pageAlias, url: a.metadata.url, insertAt: i + 1 }); }}
                 />
                 {draft.actions.length === 0 && <EmptySteps canEdit={canEdit} recording={recording} />}
@@ -528,7 +551,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
                 <DataRowsEditor value={draft.dataRows ?? []} readOnly={!canEdit} onError={setError} onChange={(dataRows) => { setDraft({ ...draft, dataRows }); if (draft.id) void api.updateTest(draft.id, { dataRows }); }} />
-                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} rows={draft.dataRows ?? []} browsers={browsers} devices={draft.platform === 'android' || draft.platform === 'ios' || draft.platform === 'windows' ? undefined : devices} />
+                <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} rows={draft.dataRows ?? []} browsers={browsers} channels={channels} devices={draft.platform === 'android' || draft.platform === 'ios' || draft.platform === 'windows' ? undefined : devices} />
               </>
             )}
             {panel === 'doctor' && <DoctorPanel findings={doctor.findings} score={doctor.score} actions={draft.actions} canEdit={canEdit && !sessionId} busy={doctorBusy}
@@ -732,18 +755,28 @@ function targetOf(d: Draft): Target {
   return { platform: d.platform, app: d.app, device: d.device };
 }
 
-function RunOptions({ value, onChange, liveAvailable, rows, browsers, devices }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; rows: Array<Record<string, string>>; browsers: BrowserInfo[]; devices?: DeviceInfo[] }) {
+function RunOptions({ value, onChange, liveAvailable, rows, browsers, channels, devices }: { value: ExecutionOptions; onChange: (v: ExecutionOptions) => void; liveAvailable: boolean; rows: Array<Record<string, string>>; browsers: BrowserInfo[]; channels: ChannelInfo[]; devices?: DeviceInfo[] }) {
+  const installedChannels = channels.filter((c) => c.installed);
   return (
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
       <div className="grid grid-cols-2 gap-2 mt-2">
         <Field label="Browser">
-          <select data-testid="run-browser" className="inp" value={value.browser ?? 'chromium'} onChange={(e) => onChange({ ...value, browser: e.target.value === 'chromium' ? undefined : e.target.value as ExecutionOptions['browser'] })}>
+          <select data-testid="run-browser" className="inp" value={value.browser ?? 'chromium'} onChange={(e) => onChange({ ...value, browser: e.target.value === 'chromium' ? undefined : e.target.value as ExecutionOptions['browser'], ...(e.target.value === 'chromium' ? {} : { channel: undefined }) })}>
             {(browsers.length ? browsers : [{ name: 'chromium', label: 'Chromium', installed: true }]).map((b) => (
               <option key={b.name} value={b.name} disabled={!b.installed}>{b.label}{b.installed ? '' : ' (not installed)'}</option>
             ))}
           </select>
         </Field>
+        {(value.browser ?? 'chromium') === 'chromium' && installedChannels.length > 0 && (
+          <Field label="Chromium build">
+            <select data-testid="run-channel" className="inp" value={value.channel ?? ''} onChange={(e) => onChange({ ...value, channel: (e.target.value || undefined) as ExecutionOptions['channel'] })}
+              title="Replay in a browser installed on the studio's machine (Chrome, Edge, beta/dev/canary) instead of Playwright's bundled Chromium">
+              <option value="">Playwright's Chromium</option>
+              {installedChannels.map((c) => <option key={c.channel} value={c.channel}>{c.label}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Step timeout (ms)"><input className="inp" type="number" value={value.stepTimeoutMs} onChange={(e) => onChange({ ...value, stepTimeoutMs: Number(e.target.value) })} /></Field>
         <Field label="Retries per step"><input className="inp" type="number" min={0} max={5} value={value.stepRetries} onChange={(e) => onChange({ ...value, stepRetries: Number(e.target.value) })} /></Field>
         <Field label="Re-run failed test (times)"><input data-testid="test-retries" className="inp" type="number" min={0} max={5} value={value.testRetries ?? 0} title="Run the whole test again after a failure. A pass on a re-run is reported as flaky." onChange={(e) => onChange({ ...value, testRetries: Math.min(5, Math.max(0, Number(e.target.value) || 0)) })} /></Field>

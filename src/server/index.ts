@@ -31,7 +31,7 @@ import { normalizeAction, normalizeActions, normalizeName, normalizeVariables } 
 import { newId, describeAction, type Action, type Execution, type ExecutionOptions, type TestCase } from '../model/actions.js';
 import { decideRetry, retryDelayFor, isRetryOn, MAX_RETRIES, MAX_RETRY_DELAY_MS, type RetryPolicy } from '../triage/retry.js';
 import { sanitizeQuarantine } from '../model/quarantine.js';
-import { browserInfo, browserInstalled, browserLabel, closeBrowser, isBrowserName, liveBrowserAvailable } from '../recorder/browser.js';
+import { BROWSER_CHANNELS, browserInfo, browserInstalled, browserLabel, channelInfo, channelInstallHint, channelInstalled, channelLabel, closeBrowser, isBrowserChannel, isBrowserName, liveBrowserAvailable, playwrightVersion } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { AiUnavailableError } from '../ai/types.js';
 import { aiFromEnv } from '../ai/claude.js';
@@ -41,7 +41,8 @@ import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from
 import { Access, HttpError, notFound } from '../team/access.js';
 import { GridHub, gridOptionsFromEnv } from '../grid/hub.js';
 import { relaysFromEnv } from '../grid/nodes.js';
-import { mountGridApi, mountGridWebDriver } from '../grid/routes.js';
+import { handlePlaywrightUpgrade, mountGridApi, mountGridWebDriver } from '../grid/routes.js';
+import { PLAYWRIGHT_PATH, PlaywrightGateway, PlaywrightServers, playwrightServersFromEnv } from '../grid/playwright.js';
 import { FileGridStore, type GridSessionStore } from '../grid/store.js';
 import type { GridOptions } from '../grid/types.js';
 import { AUTH_MODES, LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, SsoAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
@@ -63,6 +64,7 @@ import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
 import { SessionCache } from '../flows/sessions.js';
 import { NETWORK_PRESETS, NetworkRuleError, checkNetworkRules } from '../network/rules.js';
 import { mountBugRoutes } from './bugs.js';
+import { mountDefectRoutes } from './defects.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { mountScriptRoutes } from './scripts.js';
@@ -168,7 +170,7 @@ export interface ServerConfig {
    * The WebDriver grid at /wd/hub (Selenium, WebdriverIO, Appium clients in
    * any language). Default from GRID_* env (see docs/GRID.md); false turns it off.
    */
-  grid?: (GridOptions & { store?: GridSessionStore }) | false;
+  grid?: (GridOptions & { store?: GridSessionStore; playwrightServers?: Record<string, string> }) | false;
   /** Script suites (existing tests in any language, on demand and on a schedule). Default: off (see scriptsFromEnv). */
   scripts?: ScriptsConfig | false;
 }
@@ -408,6 +410,8 @@ export async function startServer(cfg: ServerConfig) {
   });
   const gridDeps = gridHub && gridStore ? { hub: gridHub, store: gridStore, tenant: tenantId, auth, access, limiter, limitKey } : undefined;
   if (gridDeps) mountGridWebDriver(app, gridDeps);
+  const gateway = gridHub ? new PlaywrightGateway({ hub: gridHub, servers: new PlaywrightServers({ ...playwrightServersFromEnv(), ...(cfg.grid ? cfg.grid.playwrightServers ?? {} : {}) }), network }) : undefined;
+  if (gridHub && gateway) gridHub.playwrightVersions = () => gateway.versions();
 
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
@@ -426,6 +430,12 @@ export async function startServer(cfg: ServerConfig) {
     const upgrade = String(req.headers.upgrade ?? '').toLowerCase();
     if (upgrade === 'websocket' && (req.url ?? '').split('?')[0] === '/ws') {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+      return;
+    }
+    if (upgrade === 'websocket' && (req.url ?? '').split('?')[0] === PLAYWRIGHT_PATH) {
+      if (!hostOk(req as unknown as express.Request)) { socket.destroy(); return; }
+      if (gridDeps && gateway) handlePlaywrightUpgrade({ ...gridDeps, gateway }, req, socket, head);
+      else PlaywrightGateway.refuse(socket, 404, 'The grid is off on this server');
       return;
     }
     // Clients such as Java's HTTP client offer an HTTP/2 upgrade ("Upgrade: h2c") on
@@ -558,6 +568,8 @@ export async function startServer(cfg: ServerConfig) {
     });
     mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
   }
+  mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, ai, artifactsDir,
+    finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
     const pc = cfg.planner ?? {};
@@ -925,6 +937,12 @@ export async function startServer(cfg: ServerConfig) {
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
       if (!browserInstalled(options.browser)) throw new Error(`${browserLabel(options.browser)} is not installed on the studio's machine. Install it with "npx playwright install --with-deps ${options.browser}".`);
     }
+    if (options.channel !== undefined) {
+      if (!isBrowserChannel(options.channel)) throw new Error(`channel must be one of ${BROWSER_CHANNELS.join(', ')}`);
+      if ((options.browser ?? 'chromium') !== 'chromium') throw new Error('A browser channel (Chrome, Edge) needs the Chromium engine');
+      if (liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${channelLabel(options.channel)}.`);
+      if (!channelInstalled(options.channel)) throw new Error(`${channelInstallHint(options.channel)} (on the studio's machine)`);
+    }
     const live = liveSessionId ? session(req, liveSessionId) : undefined;
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
@@ -1157,7 +1175,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false } })));
   app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
     if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
@@ -1258,6 +1276,7 @@ export async function startServer(cfg: ServerConfig) {
       closing = true;
       await scripts?.close();
       await gridHub?.close();
+      gateway?.close();
       for (const s of sessions.values()) await s.stop();
       // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);

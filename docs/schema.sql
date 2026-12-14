@@ -391,6 +391,30 @@ CREATE INDEX ON planner_documents (tenant_id, project_id, created_at DESC);
 CREATE INDEX ON planner_domain_packs (tenant_id, project_id);
 CREATE INDEX ON test_plans (tenant_id, project_id, created_at DESC);
 
+-- Team defect style (learned from the team's Jira defects and from reviewers' corrections)
+CREATE TABLE defect_styles (
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,                        -- workspace
+  version     integer NOT NULL,
+  source      jsonb NOT NULL,                       -- integration, project key, JQL, severity field, counts
+  fingerprints jsonb NOT NULL,                      -- issue shapes (titles, headings, fields), never full descriptions
+  ai_conventions jsonb NOT NULL,
+  overrides   jsonb NOT NULL,
+  corrections jsonb NOT NULL,
+  style       jsonb NOT NULL,                       -- computed profile
+  updated_at  timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, project_id)
+);
+CREATE TABLE defect_drafts (
+  id          text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,
+  run_id      text NOT NULL,
+  draft       jsonb NOT NULL,                       -- summary, description, fields, notes, writer, filed
+  created_at  timestamptz NOT NULL
+);
+CREATE INDEX ON defect_drafts (tenant_id, project_id, created_at DESC);
+
 CREATE INDEX ON test_cases (tenant_id, project_id);
 CREATE INDEX ON comments (tenant_id, test_id, created_at);
 CREATE INDEX ON activity_events (tenant_id, project_id, at DESC);
