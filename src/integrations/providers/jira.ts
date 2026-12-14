@@ -21,6 +21,7 @@ function description(a: Alert, t: AlertTest): string {
     `||Where|${wiki(contextLine(a))}|`,
     ...(t.failedStep ? [`||Failed step|${t.failedStep.index + 1}. ${wiki(t.failedStep.name)}|`] : []),
     ...(t.cause ? [`||Likely cause|${wiki(t.cause)}|`] : []),
+    ...(t.serverError ? [`||Server log|${wiki(t.serverError)}|`] : []),
     `||Attempts|${t.attempts}|`,
     ...(a.links.run ? [`||CI run|[View run|${a.links.run}]|`] : []),
     ...(a.links.dashboard ? [`||Dashboard|[Open in healwright|${a.links.dashboard}]|`] : []),
@@ -34,6 +35,7 @@ function comment(a: Alert, t: AlertTest): string {
   if (a.kind === 'test.recovered') return `(/) *${wiki(t.testName)}* is passing again (${wiki(contextLine(a))}).${a.links.run ? ` [View run|${a.links.run}]` : ''}`;
   const step = t.failedStep ? ` at step ${t.failedStep.index + 1} (${wiki(t.failedStep.name)})` : '';
   return [`(x) Failed again${step} (${wiki(contextLine(a))}).${a.links.run ? ` [View run|${a.links.run}]` : ''}`,
+    ...(t.knownIssue ? ["The server logged the error the team linked to this issue."] : []),
     ...(t.error ? ['{noformat}', noformat(clip(t.error, 1000)), '{noformat}'] : [])].join('\n');
 }
 
@@ -103,7 +105,8 @@ type Call = (method: 'GET' | 'POST', p: string, body?: unknown) => ReturnType<Pr
 
 async function fileOrComment(a: Alert, t: AlertTest, target: ProviderTarget, ctx: ProviderContext, call: Call, host: string): Promise<DeliveryResult> {
   const known = ctx.state.get(issueKey(t.testId));
-  let open = known?.issueKey;
+  // A server error the team already linked to an issue (src/logs): that issue is where this failure belongs.
+  let open = t.knownIssue && a.kind !== 'test.recovered' ? t.knownIssue : known?.issueKey;
   if (open) {
     const res = await call('GET', `/rest/api/2/issue/${encodeURIComponent(open)}?fields=status`);
     if (res.status === 404) open = undefined;
@@ -160,6 +163,9 @@ async function fileOrComment(a: Alert, t: AlertTest, target: ProviderTarget, ctx
   const r = resultFrom(res, host, '', target.secrets);
   if (!r.ok) return r;
   const key = (JSON.parse(res.text || '{}') as { key?: string }).key;
-  if (key) ctx.state.set(issueKey(t.testId), { at: Date.now(), issueKey: key });
+  if (key) {
+    ctx.state.set(issueKey(t.testId), { at: Date.now(), issueKey: key });
+    ctx.issueFiled?.(t, key, `${String(target.config.baseUrl).replace(/\/+$/, '')}/browse/${key}`);
+  }
   return { ok: true, status: res.status, detail: key ? `${key} created` : 'issue created' };
 }

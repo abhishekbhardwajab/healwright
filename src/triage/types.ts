@@ -52,6 +52,8 @@ export interface Triage {
   signature: string;
   /** 0-based step the verdict is about, when there is one. */
   step?: number;
+  /** A server log error at the failing step backs this verdict (src/logs). */
+  logs?: { fingerprint: string; status: 'new' | 'linked'; issueKey?: string; issueUrl?: string; service?: string };
 }
 
 /** A root cause shared by one or more failing tests in a run. */

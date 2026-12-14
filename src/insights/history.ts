@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { logsRecord } from '../logs/book.js';
+import { cleanRunLogs } from '../logs/sanitize.js';
 import { BROWSER_CHANNELS, BROWSER_NAMES, describeAction, type BrowserChannel, type BrowserName, type Execution, type HealProposal, type TestCase, type VisualResult } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
 import type { RunReport, TestRunResult } from '../ci/types.js';
@@ -124,6 +126,7 @@ export function runFromExecution(e: Execution, t: Pick<TestCase, 'id' | 'name' |
     ...(e.accessibility ? { a11y: a11yRecord(e.accessibility) } : {}),
     ...(e.device ? { device: clip(e.device) } : {}),
     ...(e.quarantined ? { quarantined: true } : {}),
+    ...(() => { const l = logsRecord(e.serverLogs, failed?.index); return l ? { logs: l } : {}; })(),
   };
 }
 
@@ -214,6 +217,7 @@ export function runsFromReport(raw: unknown, workspaceId: string, uploadedBy: st
       ...(t.accessibility ? (() => { const a = a11yRecord(t.accessibility); return a ? { a11y: a } : {}; })() : {}),
       ...(typeof t.device === 'string' && t.device ? { device: clip(t.device, 80) } : {}),
       ...(t.quarantined ? { quarantined: true } : {}),
+      ...(() => { const l = logsRecord(cleanRunLogs(last?.serverLogs), num(t.failedStep)); return l ? { logs: l } : {}; })(),
     });
   }
   const count = (k: RunRecord['outcome']) => runs.filter((x) => x.outcome === k).length;

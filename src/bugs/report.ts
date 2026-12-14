@@ -27,6 +27,8 @@ export interface BugReport {
     consoleErrors: string[];
     pageErrors: string[];
     failedRequests: string[];
+    /** Errors the app's servers logged during the run (src/logs), failing step first. */
+    serverLogs?: string[];
   };
   history: string[];
   /** Run this was written from. */
@@ -177,14 +179,26 @@ export function buildBugReport(input: BugInput): BugReport {
   if (healed) history.push(`${healed} step(s) only passed because a fallback or AI locator was used: the page may have changed.`);
 
   const screenshot = failedIdx !== undefined ? e?.steps[failedIdx]?.screenshot : undefined;
+  const serverLogs = serverLogLines(e, run, failedIdx);
+  const known = (e?.serverLogs?.findings ?? run?.logs?.errors ?? []).find((f) => f.status === 'linked' && f.issueKey && f.step === failedIdx);
+  if (known) history.unshift(`The server error at the failing step is already tracked as ${known.issueKey}: check it before filing a new bug.`);
   return {
     title, testId: test.id, testName: test.name,
     summary: clip(`${test.name} fails at step ${failedStep ?? '?'}: ${actual}`, 240),
     environment: env, steps, failedStep, expected, actual,
     error: rawError ? clip(clean(rawError).split('\n').slice(0, 12).join('\n'), 2000) : undefined,
-    evidence: { ...(screenshot ? { screenshot } : {}), ...evidenceFrom(e) },
+    evidence: { ...(screenshot ? { screenshot } : {}), ...evidenceFrom(e), ...(serverLogs.length ? { serverLogs } : {}) },
     history, runId: e?.id ?? run?.id ?? '', source: run?.source ?? 'studio', createdAt: now,
   };
+}
+
+/** One line per server log error: failing step first, then by time. Ignored errors are not in the run at all. */
+function serverLogLines(e: Execution | undefined, run: RunRecord | undefined, failedIdx: number | undefined): string[] {
+  const rows: Array<{ step?: number; level: string; service?: string; message: string; count: number; status: string; issueKey?: string; ts?: number; traceId?: string }> =
+    e?.serverLogs?.findings ?? run?.logs?.errors ?? [];
+  const tag = (s: string, k?: string) => (s === 'linked' ? ` [known: ${k}]` : s === 'passed' ? ' [expected]' : '');
+  return [...rows].sort((a, b) => Number(b.step === failedIdx) - Number(a.step === failedIdx) || (a.ts ?? 0) - (b.ts ?? 0)).slice(0, 10).map((f) =>
+    `${f.ts ? new Date(f.ts).toISOString().slice(11, 23) + ' ' : ''}${f.level.toUpperCase()}${f.step !== undefined ? ` (step ${f.step + 1})` : ''} ${f.service ? `${f.service}: ` : ''}${clip(f.message.split('\n')[0], 300)}${f.count > 1 ? ` ×${f.count}` : ''}${f.traceId ? ` trace=${f.traceId}` : ''}${tag(f.status, f.issueKey)}`);
 }
 
 const mdEsc = (s: string) => s.replace(/([\\`*_[\]<>|])/g, '\\$1');
@@ -201,6 +215,7 @@ export function bugToMarkdown(b: BugReport, shotUrl?: (p: string) => string): st
   ev('Browser console errors', b.evidence.consoleErrors);
   ev('Uncaught page errors', b.evidence.pageErrors);
   ev('Failed network requests', b.evidence.failedRequests);
+  ev('Server logs', b.evidence.serverLogs ?? []);
   if (b.error) L.push('<details><summary>Error from the test run</summary>', '', '```', b.error.replace(/```/g, "'''"), '```', '</details>', '');
   if (b.history.length) L.push('**History**', '', ...b.history.map((h) => `- ${mdEsc(h)}`), '');
   L.push(`_Written by healwright from run ${b.runId}._`);
@@ -219,6 +234,7 @@ export function bugToJira(b: BugReport, shotUrl?: (p: string) => string): string
   ev('Browser console errors', b.evidence.consoleErrors);
   ev('Uncaught page errors', b.evidence.pageErrors);
   ev('Failed network requests', b.evidence.failedRequests);
+  ev('Server logs', b.evidence.serverLogs ?? []);
   if (b.error) L.push('*Error*', '{noformat}', nf(b.error), '{noformat}', '');
   if (b.history.length) L.push('*History*', ...b.history.map((h) => `* ${w(h)}`), '');
   L.push(`_Written by healwright from run ${w(b.runId)}._`);

@@ -64,6 +64,10 @@ export interface AlertTest {
   failedStep?: { index: number; name: string; visual?: StepVisualRecord };
   /** Failure triage, e.g. "Product bug: Server error 500 on POST /api/orders". */
   cause?: string;
+  /** A server error at the failing step the team already linked to this issue: Jira comments there instead of filing another. */
+  knownIssue?: string;
+  /** The first new server log error at the failing step, one line. */
+  serverError?: string;
   /** For flaky alerts: why the test counts as flaky. */
   flaky?: { score: number; retryPasses: number; flips: number; recentRuns: number };
 }
@@ -230,6 +234,8 @@ export interface ProviderContext {
     get(key: string): AlertState | undefined;
     set(key: string, v: AlertState | undefined): void;
   };
+  /** Tell healwright an issue was filed for this test, so server logs can learn which error it is about. */
+  issueFiled?(t: AlertTest, issueKey: string, issueUrl?: string): void;
   /**
    * The workspace's learned defect style, when it has one and the team uses it
    * for alerts: the issue to file for a failing test, written the team's way.

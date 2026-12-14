@@ -11,7 +11,7 @@ import type { A11yImpact, A11yMode, A11yOptions } from '../a11y/types.js';
 import { STANDARD_TAGS, type A11yStandard } from '../a11y/standards.js';
 import { a11ySummary } from '../a11y/scan.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
-import { QUARANTINE_MODES, detectCi, exitCodeFor, expandDataRows, exportBaselines, exportTests, runSuite, vaultFor, type QuarantineMode } from '../ci/runner.js';
+import { QUARANTINE_MODES, detectCi, exitCodeFor, expandDataRows, exportBaselines, exportTests, runSuite, vaultFor, type QuarantineMode, type RunOptions } from '../ci/runner.js';
 import { MAX_RETRIES, MAX_RETRY_DELAY_MS, isRetryOn, type RetryOn } from '../triage/retry.js';
 import { loadRowsFile, type DataRow } from '../data/rows.js';
 import { newSeed } from '../data/generators.js';
@@ -33,7 +33,10 @@ import { checkPolicy } from '../exceptions/validate.js';
 import { ExceptionRuleError, type ExceptionPolicy } from '../exceptions/types.js';
 
 /** Exception rules for CI runs (export it from the studio's Exceptions page). */
+import { loadLogsFile, LogsFileError } from '../logs/file.js';
+import { createHttpClient } from '../integrations/http.js';
 const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
+const DEFAULT_LOGS_FILE = 'healwright.logs.json';
 import { suiteCmd } from './suites.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -109,6 +112,10 @@ Running:
   --exceptions <file>      Exception rules for every test (default: ./healwright.exceptions.json if present,
                            or HEALWRIGHT_EXCEPTIONS). Export it from the studio's Exceptions page.
   --no-builtin-handlers    Turn off the built-in exception handlers (popups, stale elements, network blips…)
+  --logs <file>            Read server logs (Splunk, Loki, Datadog, Elasticsearch, any JSON API) for each test
+                           and put errors next to the failing step (default: ./healwright.logs.json if present,
+                           or HEALWRIGHT_LOGS). Secrets are \${ENV_VAR} references. See docs/LOGS.md.
+  --no-logs                Do not read server logs, even when healwright.logs.json is present
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
   --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
                            variables); replaces the tests' own data rows
@@ -287,6 +294,8 @@ async function run(args: string[], io: Io): Promise<number> {
       block: { type: 'string', multiple: true },
       exceptions: { type: 'string' },
       'no-builtin-handlers': { type: 'boolean' },
+      logs: { type: 'string' },
+      'no-logs': { type: 'boolean' },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -359,6 +368,23 @@ async function run(args: string[], io: Io): Promise<number> {
       try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new ConfigError(`--exceptions: cannot read ${path.relative(io.cwd, file) || file}: ${(e as Error).message}`); }
       try { exceptions = checkPolicy(raw); } catch (e) { if (e instanceof ExceptionRuleError) throw new ConfigError(`--exceptions: ${e.message}`); throw e; }
       io.out(`healwright: ${exceptions.rules.length} exception rule(s) from ${path.relative(io.cwd, file) || file}`);
+    }
+  }
+  let logs: RunOptions['logs'];
+  if (!values['no-logs']) {
+    const named = values.logs ?? env.HEALWRIGHT_LOGS ?? undefined;
+    const file = path.resolve(io.cwd, named ?? DEFAULT_LOGS_FILE);
+    if (named || existsSync(file)) {
+      const rel = path.relative(io.cwd, file) || file;
+      if (!existsSync(file)) throw new ConfigError(`--logs: ${rel} not found`);
+      let raw: unknown;
+      try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new ConfigError(`--logs: cannot read ${rel}: ${(e as Error).message}`); }
+      let f;
+      try { f = loadLogsFile(raw, env); } catch (e) { if (e instanceof LogsFileError) throw new ConfigError(`--logs: ${e.message}`); throw e; }
+      if (f.sources.length) {
+        logs = { sources: f.sources, book: f.book, http: createHttpClient({ allowedHosts: f.hosts, timeoutMs: 15_000 }) };
+        io.out(`healwright: server logs from ${f.sources.map((s) => s.name).join(', ')} (${rel})`);
+      }
     }
   }
   let browsers: BrowserName[];
@@ -477,7 +503,7 @@ async function run(args: string[], io: Io): Promise<number> {
     artifactsDir, tenant, baseUrl, environment, browsers, ...(channel ? { channel } : {}), workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
-    exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined,
+    exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined, logs,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   });

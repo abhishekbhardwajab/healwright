@@ -42,7 +42,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
   };
   const file = async (integrationId: string) => {
     setBusy(true); setError(null);
-    try { const r = await bugsApi.fileJira(runId!, integrationId, title); setNotice(r.url ? <>Filed <a className="underline" href={r.url} target="_blank" rel="noreferrer" data-testid="bug-issue">{r.key}</a>. Later failures of this test are added to it as comments.</> : 'Filed in Jira.'); }
+    try { const r = await bugsApi.fileJira(runId!, integrationId, title); setNotice(r.url ? <>Filed <a className="underline" href={r.url} target="_blank" rel="noreferrer" data-testid="bug-issue">{r.key}</a>. Later failures of this test are added to it as comments.{r.linkedLogErrors ? ` The server error${r.linkedLogErrors > 1 ? 's' : ''} at the failing step now count${r.linkedLogErrors > 1 ? '' : 's'} as ${r.key} on later runs (review it on Server logs).` : ''}</> : 'Filed in Jira.'); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const writeDraft = async () => {
@@ -104,6 +104,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
                 <Evidence label="Browser console errors" items={b.evidence.consoleErrors} />
                 <Evidence label="Uncaught page errors" items={b.evidence.pageErrors} />
                 <Evidence label="Failed network requests" items={b.evidence.failedRequests} />
+                <Evidence label="Server logs" items={b.evidence.serverLogs ?? []} />
                 {b.history.length > 0 && <ul className="text-xs text-slate-600 list-disc pl-5" data-testid="bug-history">{b.history.map((h) => <li key={h}>{h}</li>)}</ul>}
                 {b.error && <details><summary className="text-xs text-slate-500 cursor-pointer">Error from the test run</summary><pre className="text-[11px] bg-slate-50 p-2 rounded whitespace-pre-wrap">{b.error}</pre></details>}
               </div>

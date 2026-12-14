@@ -15,6 +15,7 @@ import { EnvRunPicker, EnvironmentsPage } from './environments';
 import { FlowsPage } from './flows';
 import { NetworkPage } from './network';
 import { ExceptionsPage } from './exceptions';
+import { LogsPage } from './logs';
 import { BugsPage } from './bugs';
 import { DefectStylePage } from './defects';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
@@ -428,6 +429,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, exceptions: t.exceptions, actions: t.actions, updatedAt: t.updatedAt }); }}
             onOpenTest={openTest} />
         )}
+        {page === 'logs' && current && <LogsPage workspace={current} refreshKey={runsVersion} />}
         {page === 'dashboard' && current && (
           <Dashboard workspace={current} refreshKey={runsVersion} onClose={() => go('studio')}
             onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); if (tests.some((t) => t.id === id)) openTest(id); else setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />

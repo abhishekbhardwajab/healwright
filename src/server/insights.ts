@@ -23,6 +23,8 @@ export interface InsightsRouteDeps {
   minutesPerHeal: number;
   /** Called with newly stored runs (alerts). */
   onRuns?: (workspaceId: string, runs: RunRecord[], batch?: RunBatch) => void;
+  /** Called on uploaded runs before they are saved (server logs re-apply the workspace's decisions). */
+  prepareRuns?: (workspaceId: string, runs: RunRecord[]) => void;
 }
 
 /** Default for "time saved": minutes to diagnose and fix one broken locator by hand. Override with HEAL_MINUTES_SAVED. */
@@ -120,6 +122,7 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
     catch (e) { throw new HttpError(e instanceof UploadError ? 400 : 500, (e as Error).message); }
     const { batch, runs } = parsed;
     if (store.getBatch(batch.id)) return { batch: store.getBatch(batch.id), runs: 0, duplicate: true };
+    try { d.prepareRuns?.(req.params.id, runs); } catch { /* best-effort */ }
     for (const r of runs) store.saveRun(r);
     store.saveBatch(batch);
     access.log(p, {
