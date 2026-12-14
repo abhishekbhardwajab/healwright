@@ -22,6 +22,9 @@ import { FlowError, resolveFlows, resolveRecoveryFlows, type FlowLookup } from '
 import type { ExceptionPolicy } from '../exceptions/types.js';
 import { SessionCache } from '../flows/sessions.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
+import { collectRunLogs, triageWithLogs, type ReadySource } from '../logs/collect.js';
+import type { DecisionBook } from '../logs/book.js';
+import type { HttpClient } from '../integrations/http.js';
 
 export interface RunOptions {
   /** Folder for screenshots and other per-run artifacts. */
@@ -96,6 +99,8 @@ export interface RunOptions {
   exceptions?: ExceptionPolicy;
   /** false = no built-in exception handlers (--no-builtin-handlers). */
   builtinHandlers?: boolean;
+  /** Server logs (healwright.logs.json): read after each attempt, placed by step, decisions applied. */
+  logs?: { sources: ReadySource[]; book: DecisionBook; http: HttpClient; maxWaitMs?: number };
 }
 
 export type QuarantineMode = 'run' | 'skip' | 'off';
@@ -200,6 +205,16 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
     const ex = await engine.run();
     clearTimeout(timer);
+    if (o.logs?.sources.length && (ex.status === 'passed' || ex.status === 'failed')) {
+      try {
+        const logs = await collectRunLogs(ex, o.logs.sources, { book: o.logs.book, http: o.logs.http, mask: (s) => vault.mask(s), maxWaitMs: o.logs.maxWaitMs });
+        if (logs) {
+          ex.serverLogs = logs;
+          for (const s of logs.sources) if (!s.ok) ex.logs.push({ ts: Date.now(), level: 'warn', message: `Server logs: ${s.detail}` });
+          if (ex.status === 'failed') ex.triage = triageWithLogs(ex.triage, logs, ex, stepNames);
+        }
+      } catch (e) { ex.logs.push({ ts: Date.now(), level: 'warn', message: `Server logs: ${(e as Error).message}` }); }
+    }
     attempts.push(ex);
     if (ex.status === 'passed') break;
     const d = decideRetry(ex, attempt, { retries: o.retries, retryOn: o.retryOn, delayMs: o.retryDelayMs }, stepNames);
@@ -239,7 +254,8 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
     for (const e of errors.slice(0, 3)) last.logs.push({ ts: Date.now(), level: 'warn', message: `Accessibility advice skipped for ${e}` });
   }
   if (outcome !== 'passed') {
-    const triage = triageExecution({ execution: last, outcome, earlier: attempts.slice(0, -1), stepNames: test.actions.map((a) => a.name || describeAction(a)) });
+    const names = test.actions.map((a) => a.name || describeAction(a));
+    const triage = triageWithLogs(triageExecution({ execution: last, outcome, earlier: attempts.slice(0, -1), stepNames: names }), last.serverLogs, last, names);
     if (triage) result.triage = triage;
   }
 

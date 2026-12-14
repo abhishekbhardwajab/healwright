@@ -22,6 +22,8 @@ export interface AlertServiceOptions {
   keys: KeyProvider;
   http: HttpClient;
   providers: IntegrationProvider[];
+  /** A provider filed an issue for a failing test (Jira). Server logs learn from it (src/logs). */
+  onIssueFiled?: (workspaceId: string, test: AlertTest, issueKey: string, issueUrl?: string) => void;
   /** The studio's public address, for "Open dashboard" links. */
   publicUrl?: string;
   /** Waits between delivery attempts. Default [2 s, 10 s] (three attempts). */
@@ -44,6 +46,8 @@ const testOf = (r: RunRecord): AlertTest => ({
   testId: r.testId, testName: r.testName, outcome: r.outcome, ...(r.browser && r.browser !== 'chromium' ? { browser: r.browser } : {}), runId: r.id, source: r.source, attempts: r.attempts, durationMs: r.durationMs,
   error: r.error,
   ...(r.triage ? { cause: `${CATEGORY_LABEL[r.triage.category]}: ${r.triage.headline}` } : {}),
+  ...(r.logs?.knownIssue ? { knownIssue: r.logs.knownIssue } : {}),
+  ...(() => { const e = r.logs?.errors.find((x) => x.status === 'new' && r.failedStep !== undefined && (x.step === r.failedStep || x.step === r.failedStep - 1)); return e ? { serverError: `${e.service ? `${e.service}: ` : ''}${e.message.split('\n')[0].slice(0, 200)}` } : {}; })(),
   failedStep: r.failedStep !== undefined ? (() => {
     const s = r.steps.find((x) => x.index === r.failedStep);
     return { index: r.failedStep, name: s?.name ?? `Step ${r.failedStep + 1}`, ...(s?.visual ? { visual: s.visual } : {}) };
@@ -250,6 +254,7 @@ export class AlertService {
     const ctx = {
       http: this.o.http,
       state: { get: (k: string) => this.o.store.getAlertState(i.id, `p:${k}`), set: (k: string, v: Parameters<Store['setAlertState']>[2]) => this.o.store.setAlertState(i.id, `p:${k}`, v) },
+      issueFiled: alert.test ? undefined : (t: AlertTest, key: string, url?: string) => { try { this.o.onIssueFiled?.(i.workspaceId, t, key, url); } catch { /* learning is best-effort */ } },
     };
     while (attempts < attemptsAllowed) {
       attempts++;

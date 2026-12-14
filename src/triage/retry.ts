@@ -65,6 +65,13 @@ export function decideRetry(ex: Execution, attempt: number, policy: RetryPolicy,
     const rule = handled.find((h) => h.action === 'fail' && h.outcome === 'failed' && h.level !== 'builtin' && h.level !== 'default');
     if (rule) return { retry: false, reason: `Not retried: exception rule "${rule.ruleName}" (${rule.level} level) says this failure fails at once.`, triage };
   }
+  // Server logs (src/logs) showed an error at the failing step: a re-run hits the same bug.
+  const fromLogs = ex.triage?.logs;
+  if (fromLogs) {
+    return { retry: false, triage: ex.triage, reason: fromLogs.issueKey
+      ? `Not retried: known issue ${fromLogs.issueKey} (the server logged the same error the team linked to it)`
+      : `Not retried: the server logged an error during the failing step (${ex.triage!.headline}). A re-run would not change it; use --retry-on any to retry anyway.` };
+  }
   if (!triage || TRANSIENT_CATEGORIES.includes(triage.category)) return { retry: true, reason: `Retrying (attempt ${attempt + 1}): ${triage ? LABEL[triage.category] : 'unknown failure'} can pass on a re-run`, triage };
   return { retry: false, reason: `Not retried: ${LABEL[triage.category]} (${triage.headline}). A re-run would not change it; use --retry-on any to retry anyway.`, triage };
 }

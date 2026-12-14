@@ -27,6 +27,8 @@ export interface BugRouteDeps {
   publicUrl?: string;
   /** A studio run that has finished but is not saved yet (the few ms between the last step and the store write). */
   finishedRun?: (id: string) => Execution | undefined;
+  /** Server logs learn which error a filed bug is about. Returns the error fingerprints linked. */
+  learn?: (workspaceId: string, findings: NonNullable<RunRecord['logs']>['errors'], failedStep: number | undefined, issueKey: string, issueUrl: string | undefined, by: string) => string[];
 }
 
 /**
@@ -112,8 +114,12 @@ export function mountBugRoutes(app: express.Express, d: BugRouteDeps) {
     if (!out.ok) throw new HttpError(502, `Jira did not accept the issue: ${out.detail}`);
     const key = (JSON.parse(res.text || '{}') as { key?: string }).key;
     if (key) store.setAlertState(i.id, `issue:${r.testId}`, { at: Date.now(), issueKey: key });
+    // The new server errors at the failing step are this issue from now on (a learned decision, shown for review).
+    const findings = l.execution?.serverLogs?.findings ?? l.run?.logs?.errors ?? [];
+    const failedStep = l.execution?.steps.find((s) => s.status === 'failed' && !s.continued)?.index ?? l.run?.failedStep;
+    const linked = key && d.learn && findings.length ? d.learn(l.ws, findings, failedStep, key, `${jiraBase}/browse/${key}`, l.p.user.id) : [];
     access.log(l.p, { workspaceId: l.ws, action: 'bug.filed', targetType: 'test', targetId: r.testId, testId: r.testId, details: { name: r.testName, issue: key ?? '', integration: i.name } });
-    return { key, url: key ? `${jiraBase}/browse/${key}` : undefined };
+    return { key, url: key ? `${jiraBase}/browse/${key}` : undefined, ...(linked.length ? { linkedLogErrors: linked.length } : {}) };
   }));
 }
 

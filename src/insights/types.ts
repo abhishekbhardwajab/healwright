@@ -2,6 +2,7 @@ import type { CiMetadata } from '../ci/types.js';
 import type { A11yImpact, A11yTotals } from '../a11y/types.js';
 import type { TriageCategory } from '../triage/types.js';
 import type { BrowserName } from '../model/actions.js';
+import type { RunLogsRecord } from '../logs/types.js';
 
 /**
  * Run history: one record per test run, from the studio or from CI.
@@ -101,6 +102,8 @@ export interface RunRecord {
   device?: string;
   /** The test was quarantined: its failure is kept in history but does not alert. */
   quarantined?: boolean;
+  /** Server log errors seen during the run (src/logs). */
+  logs?: RunLogsRecord;
 }
 
 /** Compact accessibility result kept in history (no HTML snippets). */
