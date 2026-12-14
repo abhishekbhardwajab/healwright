@@ -34,6 +34,7 @@ import { ExceptionRuleError, type ExceptionPolicy } from '../exceptions/types.js
 
 /** Exception rules for CI runs (export it from the studio's Exceptions page). */
 const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
+import { suiteCmd } from './suites.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -55,6 +56,8 @@ Usage:
   healwright browsers      Browser engines and branded browsers (Chrome, Edge) installed here, and the Playwright version
   healwright quarantine <add|remove|list> [test files or folders...] [--reason <text>]
                            Mark known-flaky tests: they still run, but their failures do not fail the build
+  healwright suite <list|run|upload> --server <url>   Script suites: your existing tests in any language,
+                           run on a studio and on a schedule (healwright suite --help)
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -209,6 +212,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'lint') return await lintCmd(rest, io);
     if (cmd === 'merge') return await mergeCmd(rest, io);
     if (cmd === 'quarantine') return await quarantineCmd(rest, io);
+    if (cmd === 'suite' || cmd === 'suites') return await suiteCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {

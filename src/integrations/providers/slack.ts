@@ -5,7 +5,7 @@ import { bodyLines, contextLine, resultFrom, slackEscape } from '../format.js';
 
 const EMOJI: Record<Alert['kind'], string> = {
   'test.failed': ':red_circle:', 'test.flaky': ':large_yellow_circle:', 'test.recovered': ':large_green_circle:',
-  'heal.review': ':wrench:', 'heal.applied': ':white_check_mark:', 'ci.summary': ':bar_chart:', 'visual.changed': ':frame_with_picture:',
+  'heal.review': ':wrench:', 'heal.applied': ':white_check_mark:', 'ci.summary': ':bar_chart:', 'visual.changed': ':frame_with_picture:', 'suite.run': ':clipboard:',
 };
 
 /** Checks a chat webhook URL: https, a public address, and one of the vendor's hosts unless an admin allow-listed it. */
@@ -27,7 +27,7 @@ export const slackProvider: IntegrationProvider = {
     { key: 'webhookUrl', label: 'Incoming webhook URL', secret: true, required: true, type: 'url', placeholder: 'https://hooks.slack.com/services/…', help: 'In Slack: create an app, turn on Incoming Webhooks and add one for the channel.' },
     { key: 'mention', label: 'Mention on failures (optional)', placeholder: '@qa-oncall or <!subteam^S0123>', help: 'Added to failure alerts only. Use a Slack user group or <!here>.' },
   ],
-  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed'],
+  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run'],
   defaultEvents: ['test.failed', 'test.flaky', 'heal.review'],
 
   validate(config, secrets, http) {
@@ -40,9 +40,12 @@ export const slackProvider: IntegrationProvider = {
     const host = (() => { try { return new URL(url).host; } catch { return 'Slack'; } })();
     const lines = bodyLines(alert).map((l) => `• ${slackEscape(l)}`);
     // The mention is the owner's own setting, so it is passed through unescaped (that is what makes it ping).
-    const mention = alert.kind === 'test.failed' && target.config.mention ? `${String(target.config.mention)} ` : '';
-    const title = `${EMOJI[alert.kind]} ${alert.test ? '[Test] ' : ''}${slackEscape(alert.title)}`;
+    const mention = (alert.kind === 'test.failed' || (alert.kind === 'suite.run' && alert.suite?.status !== 'passed')) && target.config.mention ? `${String(target.config.mention)} ` : '';
+    // Suite titles carry their own ✅ / ❌.
+    const emoji = alert.suite ? '' : `${EMOJI[alert.kind]} `;
+    const title = `${emoji}${alert.test ? '[Test] ' : ''}${slackEscape(alert.title)}`;
     const buttons = [
+      alert.links.suiteRun && { type: 'button', text: { type: 'plain_text', text: 'Open run' }, url: alert.links.suiteRun },
       alert.links.dashboard && { type: 'button', text: { type: 'plain_text', text: 'Open dashboard' }, url: alert.links.dashboard },
       alert.links.run && { type: 'button', text: { type: 'plain_text', text: 'View CI run' }, url: alert.links.run },
     ].filter(Boolean);

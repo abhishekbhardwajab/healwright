@@ -5,7 +5,7 @@ import { checkWebhookUrl } from './slack.js';
 
 const COLOR: Record<Alert['kind'], string> = {
   'test.failed': 'attention', 'test.flaky': 'warning', 'test.recovered': 'good',
-  'heal.review': 'accent', 'heal.applied': 'good', 'ci.summary': 'default', 'visual.changed': 'warning',
+  'heal.review': 'accent', 'heal.applied': 'good', 'ci.summary': 'default', 'visual.changed': 'warning', 'suite.run': 'default',
 };
 
 const TEAMS_HOSTS = [/\.webhook\.office\.com$/, /\.logic\.azure\.com$/, /\.powerplatform\.com$/, /\.powerautomate\.com$/];
@@ -22,7 +22,7 @@ export const teamsProvider: IntegrationProvider = {
   fields: [
     { key: 'webhookUrl', label: 'Workflow webhook URL', secret: true, required: true, type: 'url', placeholder: 'https://….logic.azure.com/workflows/…', help: 'In Teams: channel → Workflows → "Post to a channel when a webhook request is received", then copy the URL.' },
   ],
-  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed'],
+  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run'],
   defaultEvents: ['test.failed', 'test.flaky', 'heal.review'],
 
   validate(_config, secrets, http) {
@@ -33,6 +33,7 @@ export const teamsProvider: IntegrationProvider = {
     const url = target.secrets.webhookUrl;
     const host = (() => { try { return new URL(url).host; } catch { return 'Teams'; } })();
     const actions = [
+      alert.links.suiteRun && { type: 'Action.OpenUrl', title: 'Open run', url: alert.links.suiteRun },
       alert.links.dashboard && { type: 'Action.OpenUrl', title: 'Open dashboard', url: alert.links.dashboard },
       alert.links.run && { type: 'Action.OpenUrl', title: 'View CI run', url: alert.links.run },
     ].filter(Boolean);
@@ -41,7 +42,7 @@ export const teamsProvider: IntegrationProvider = {
       type: 'AdaptiveCard',
       version: '1.4',
       body: [
-        { type: 'TextBlock', size: 'Medium', weight: 'Bolder', wrap: true, color: COLOR[alert.kind], text: mdEscape(`${alert.test ? '[Test] ' : ''}${alert.title}`) },
+        { type: 'TextBlock', size: 'Medium', weight: 'Bolder', wrap: true, color: alert.suite ? (alert.suite.status === 'passed' ? 'good' : 'attention') : COLOR[alert.kind], text: mdEscape(`${alert.test ? '[Test] ' : ''}${alert.title}`) },
         { type: 'TextBlock', isSubtle: true, spacing: 'None', wrap: true, text: mdEscape(contextLine(alert)) },
         ...bodyLines(alert).map((l) => ({ type: 'TextBlock', wrap: true, spacing: 'Small', text: `• ${mdEscape(l)}` })),
       ],

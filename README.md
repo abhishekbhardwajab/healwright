@@ -36,6 +36,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
 | 🪟 | [Windows desktop apps](#windows-desktop-apps) | Record and replay Win32/WPF/UWP apps through WinAppDriver or Appium, with the same self-healing; healwright also runs on Windows | [WINDOWS.md](docs/WINDOWS.md) |
 | 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
+| 🧪 | [Script suites](#script-suites-run-the-tests-you-already-have) | Bring existing tests in any language (Selenium Java/Python/JS/C#, Cypress, Playwright, WebdriverIO, pytest, Robot, .NET): upload or link the repo, run them here or on a schedule, results to Slack, Teams, email, Google Chat, Discord or a webhook | [SCRIPTS.md](docs/SCRIPTS.md) |
 | 🕸 | [healwright grid](#healwright-grid-run-selenium-webdriverio-and-appium-tests) | Point Selenium (Java, Python, JS, C#), WebdriverIO or Appium tests at `/wd/hub`, or Playwright tests at `/playwright`: pick browser and version, get logs, screenshots and video per session, with sign-in and session limits | [GRID.md](docs/GRID.md) |
 
 ### Finding your way around
@@ -177,9 +178,13 @@ After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page)
 
 ### Alerts: Slack, Teams, Jira and webhooks
 
-**🔔 Alerts** sends a workspace's test health to where the team already works: real failures, flaky tests, recovered tests, AI fixes waiting for review and a summary of each CI run go to **Slack** or **Microsoft Teams**. **Jira** gets one issue per test that really fails (flaky failures are told apart using the run history), with comments instead of duplicates while it stays open. A **signed webhook** covers anything else. Owners set it up per workspace; webhook URLs and tokens are encrypted and never shown again. Set `PUBLIC_URL` so messages link back to the dashboard. See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**.
+**🔔 Alerts** (also email, Google Chat and Discord) sends a workspace's test health to where the team already works: real failures, flaky tests, recovered tests, AI fixes waiting for review and a summary of each CI run go to **Slack** or **Microsoft Teams**. **Jira** gets one issue per test that really fails (flaky failures are told apart using the run history), with comments instead of duplicates while it stays open. A **signed webhook** covers anything else. Owners set it up per workspace; webhook URLs and tokens are encrypted and never shown again. Set `PUBLIC_URL` so messages link back to the dashboard. See **[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)**.
 
 ![Alerts for a workspace, with the Slack delivery log](docs/screenshots/demo/alerts.png)
+
+### Script suites: run the tests you already have
+
+The **🧪 Script suites** page runs test code your team already has, in any language or framework: Selenium in Java, Python, JavaScript or C#, Cypress, Playwright, WebdriverIO, pytest, Robot Framework, .NET test projects, or any shell script. Upload a `.zip` of the project or give its git repository, pick the runtime (the install step and test command are filled in), and point at the result files (JUnit XML, TRX or none: the exit code decides). Run it now, or on one or more schedules ("every weekday at 07:00", any cron, in your time zone). Each destination from 🔔 Alerts (Slack, Teams, **email**, Google Chat, Discord, webhooks) chooses whether it hears about every run, only failures, or only changes. Results go into run history, so the dashboard, flaky ranking and Jira defects work for these tests too. Selenium suites can use the studio's grid with one tick. On a shared studio, runs go in a locked-down Docker container per run (`SCRIPTS=docker`). From CI: `healwright suite run "Checkout" --wait`. See **[docs/SCRIPTS.md](docs/SCRIPTS.md)**.
 
 ### Work as a team
 
@@ -273,6 +278,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
+| [docs/SCRIPTS.md](docs/SCRIPTS.md) | Script suites: existing tests in any language, schedules, notifications, Docker sandbox, CLI and API |
 | [docs/GRID.md](docs/GRID.md) | The WebDriver grid: clients in any language, browser/version capabilities, sign-in, limits, logs, video, relays |
 | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) | Measured results from the last test run |
 | [docs/LOAD_TEST.md](docs/LOAD_TEST.md) | Load test: how to run it, measured throughput and latency, bottlenecks |
@@ -440,6 +446,7 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `HEAL_MINUTES_SAVED` | `15` | Dashboard: minutes of manual work one accepted locator fix saves |
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
+| `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
 | `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |
 | `WINDOWS_APPS` | unset | Windows desktop apps the studio may launch (paths, exe names, UWP ids; `attach`, `*`). Unset = Windows runs off. See docs/WINDOWS.md. |

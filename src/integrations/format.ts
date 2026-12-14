@@ -41,6 +41,7 @@ export function visualText(v: StepVisualRecord): string {
 
 /** Where the run happened, in one line: "CI · github-actions · main @ abc1234". */
 export function contextLine(a: Alert): string {
+  if (a.suite) return [a.workspace.name, 'Script suite', a.suite.suiteName, ...(a.ci?.branch ? [a.ci.branch] : [])].join(' · ');
   const parts = [a.workspace.name, a.source === 'ci' ? 'CI' : 'Studio'];
   if (a.ci?.provider) parts.push(a.ci.provider);
   if (a.ci?.branch) parts.push(a.ci.commit ? `${a.ci.branch} @ ${a.ci.commit.slice(0, 7)}` : a.ci.branch);
@@ -50,6 +51,7 @@ export function contextLine(a: Alert): string {
 
 /** Body lines shared by chat providers (plain text, unescaped). */
 export function bodyLines(a: Alert): string[] {
+  if (a.kind === 'suite.run' && a.suite) return suiteLines(a.suite);
   if (a.kind === 'ci.summary' && a.totals) {
     const t = a.totals;
     return [`${t.total} tests: ${t.passed} passed, ${t.failed} failed, ${t.flaky} flaky${t.healedSteps ? `, ${plural(t.healedSteps, 'step')} self-healed` : ''}`];
@@ -99,4 +101,22 @@ export function resultFrom(res: HttpResponse, host: string, okDetail: string, se
     retryable: res.status === 429 || res.status >= 500,
     retryAfterMs: Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 30_000) : undefined,
   };
+}
+
+const dur = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`);
+
+/** Lines for a script suite run: totals, why it failed, the first failing tests. */
+export function suiteLines(s: NonNullable<Alert['suite']>): string[] {
+  const t = s.totals;
+  const lines: string[] = [];
+  lines.push(t.total
+    ? `${t.total} tests: ${t.passed} passed, ${t.failed} failed${t.flaky ? `, ${t.flaky} flaky` : ''}${t.skipped ? `, ${t.skipped} skipped` : ''} in ${dur(s.durationMs)}`
+    : `Finished in ${dur(s.durationMs)}${s.exitCode !== undefined && s.exitCode !== null ? ` with exit code ${s.exitCode}` : ''}`);
+  if (s.reason) lines.push(clip(s.reason, 200));
+  if (s.previous) lines.push(`Previous run: ${s.previous}`);
+  const trig = s.trigger === 'schedule' ? `Scheduled${s.schedule ? ` (${s.schedule})` : ''}` : s.trigger === 'api' ? 'Started from the API' : 'Started by hand';
+  lines.push(`${trig}${s.framework ? ` · ${s.framework}` : ''}${s.commit ? ` · commit ${s.commit.slice(0, 7)}` : ''}`);
+  for (const f of s.failures.slice(0, MAX_LISTED)) lines.push(`✗ ${clip(f.name, 160)}${f.error ? ` · ${clip(f.error.split('\n')[0], 160)}` : ''}`);
+  if (t.failed > MAX_LISTED && s.failures.length >= MAX_LISTED) lines.push(`and ${t.failed - MAX_LISTED} more failures`);
+  return lines;
 }
