@@ -55,9 +55,13 @@ interface StepsProps {
   onComment?: (stepId: string) => void;
   /** View-only (viewer role): no editing controls. */
   readOnly?: boolean;
+  /** Show a step's screenshot large in the browser area (instead of opening it in a new tab). */
+  onShowShot?: (index: number) => void;
+  /** The step whose screenshot is shown large, highlighted in the list. */
+  shownShot?: number | null;
 }
 
-export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAssertOn, canReplay, commentCounts, onComment, readOnly }: StepsProps) {
+export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAssertOn, canReplay, commentCounts, onComment, readOnly, onShowShot, shownShot }: StepsProps) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const move = (from: number, to: number) => {
     if (to < 0 || to >= actions.length || from === to) return;
@@ -117,11 +121,16 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {onComment && <Btn onClick={() => onComment(a.id)}>Comment</Btn>}
               </div>}
             </div>
-            {(r?.screenshot || a.metadata.screenshot) && (
-              <a href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer">
-                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt="" className="w-20 h-12 object-cover object-top rounded border border-slate-200" />
+            {(r?.screenshot || a.metadata.screenshot) && (onShowShot ? (
+              <button type="button" data-testid="step-shot" onClick={() => onShowShot(i)} title="Show this step's screenshot in the browser area"
+                className={`shrink-0 self-start rounded border ${shownShot === i ? 'border-indigo-500 ring-2 ring-indigo-300' : 'border-slate-200 hover:border-indigo-400'}`}>
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="block w-20 h-12 object-cover object-top rounded" />
+              </button>
+            ) : (
+              <a href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer" className="shrink-0 self-start">
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="w-20 h-12 object-cover object-top rounded border border-slate-200" />
               </a>
-            )}
+            ))}
           </li>
         );
       })}
