@@ -114,7 +114,7 @@ export function suiteLines(s: NonNullable<Alert['suite']>): string[] {
     : `Finished in ${dur(s.durationMs)}${s.exitCode !== undefined && s.exitCode !== null ? ` with exit code ${s.exitCode}` : ''}`);
   if (s.reason) lines.push(clip(s.reason, 200));
   if (s.previous) lines.push(`Previous run: ${s.previous}`);
-  const trig = s.trigger === 'schedule' ? `Scheduled${s.schedule ? ` (${s.schedule})` : ''}` : s.trigger === 'api' ? 'Started from the API' : 'Started by hand';
+  const trig = s.trigger === 'schedule' ? `Scheduled${s.schedule ? ` (${s.schedule})` : ''}` : s.trigger === 'api' ? 'Started from the API' : s.trigger === 'local' ? `Started from a developer's machine${s.localLabel ? ` (${clip(s.localLabel, 80)})` : ''}` : 'Started by hand';
   lines.push(`${trig}${s.framework ? ` · ${s.framework}` : ''}${s.commit ? ` · commit ${s.commit.slice(0, 7)}` : ''}`);
   for (const f of s.failures.slice(0, MAX_LISTED)) lines.push(`✗ ${clip(f.name, 160)}${f.error ? ` · ${clip(f.error.split('\n')[0], 160)}` : ''}`);
   if (t.failed > MAX_LISTED && s.failures.length >= MAX_LISTED) lines.push(`and ${t.failed - MAX_LISTED} more failures`);

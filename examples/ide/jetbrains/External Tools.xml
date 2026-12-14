@@ -1,0 +1,20 @@
+<!-- "Run current file on healwright" for any JetBrains IDE.
+     Copy to <IDE config folder>/tools/External Tools.xml (merge if you have one), restart the IDE,
+     then right-click a test file > External Tools > healwright: run this file.
+     Bind a key under Settings > Keymap > External Tools. -->
+<toolSet name="External Tools">
+  <tool name="healwright: run this file" showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="true" showConsoleOnStdErr="true" synchronizeAfterRun="false">
+    <exec>
+      <option name="COMMAND" value="healwright" />
+      <option name="PARAMETERS" value="run-scripts &quot;$ProjectFileDir$&quot; --file &quot;$FilePath$&quot;" />
+      <option name="WORKING_DIRECTORY" value="$ProjectFileDir$" />
+    </exec>
+  </tool>
+  <tool name="healwright: run all tests" showInMainMenu="true" showInEditor="true" showInProject="true" showInSearchPopup="true" disabled="false" useConsole="true" showConsoleOnStdOut="true" showConsoleOnStdErr="true" synchronizeAfterRun="false">
+    <exec>
+      <option name="COMMAND" value="healwright" />
+      <option name="PARAMETERS" value="run-scripts &quot;$ProjectFileDir$&quot;" />
+      <option name="WORKING_DIRECTORY" value="$ProjectFileDir$" />
+    </exec>
+  </tool>
+</toolSet>

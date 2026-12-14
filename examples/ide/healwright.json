@@ -1,0 +1,7 @@
+{
+  "server": "https://healwright.example.com",
+  "workspace": "default",
+  "suite": "Checkout regression",
+  "fileCommand": "python -m pytest {file} --junitxml=results/junit.xml",
+  "exclude": ["reports", "screenshots", "**/*.mp4"]
+}

@@ -635,6 +635,129 @@ test.describe('script suites through the API', () => {
     expect(await main(['suite', 'run', 'nope'], io)).toBe(2);
   });
 
+  test('run-scripts sends the IDE folder, streams the output and leaves the suite alone', async () => {
+    const { main } = await import('../src/cli/main.js');
+    const { server, base, dataDir } = await boot('ide');
+    const c = new Client(base);
+    const hookId = (await c.post('/api/workspaces/default/integrations', { kind: 'webhook', name: 'Bot', events: ['ci.summary'], secrets: { url: fake.url('/ide-hook') } })).json.id;
+    const s = (await c.post('/api/workspaces/default/suites', {
+      name: 'Checkout', runtime: 'node', setup: 'node -e "console.log(\'setup ran\')"', command: 'node run.mjs', results: ['results/*.xml'],
+      env: { CARD: '4242' }, secretEnv: { API_TOKEN: 'owner-secret-9876' }, notify: [{ integrationId: hookId, when: 'always' }],
+    })).json;
+    // The suite's own files: one passing test that is not in the developer's copy.
+    await c.put(`/api/workspaces/default/suites/${s.id}/files?name=x.tgz`, tgz([{ path: 'run.mjs', data: 'console.log("suite copy")' }]));
+
+    // The developer's project, open in their IDE, with a settings file and a branch.
+    const dir = path.join(TMP, 'scripts-ide-src');
+    rmSync(dir, { recursive: true, force: true });
+    const files = [...NODE_SUITE,
+      { path: 'tests/login.test.mjs', data: "import test from 'node:test'; test('logs in', () => {});\n" }, { path: 'results/.keep', data: '' },
+      { path: '.env', data: 'API_TOKEN=my-laptop-token' }, { path: 'node_modules/big/index.js', data: 'x' }, { path: 'reports/old.html', data: 'x' },
+      { path: '.git/HEAD', data: 'ref: refs/heads/feature/login\n' },
+      { path: '.healwright.json', data: JSON.stringify({ server: base, suite: 'Checkout', exclude: ['reports'], fileCommand: 'node --test --test-reporter=junit --test-reporter-destination=results/junit.xml {file}', token: 'oops' }) }];
+    for (const f of files) { mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true }); writeFileSync(path.join(dir, f.path), f.data); }
+    mkdirSync(path.join(dir, 'tests', 'deep'), { recursive: true });
+
+    const out: string[] = [], err: string[] = [], raw: string[] = [];
+    const io = { out: (x: string) => out.push(x), err: (x: string) => err.push(x), write: (x: string) => raw.push(x), cwd: path.join(dir, 'tests', 'deep'), env: {} as NodeJS.ProcessEnv };
+
+    // --dry-run: what would go, from the folder holding .healwright.json.
+    expect(await main(['run-scripts', '--dry-run'], io)).toBe(0);
+    expect(out.slice(0, -1).sort()).toEqual(['.healwright.json', 'package.json', 'results/.keep', 'run.mjs', 'tests/checkout.test.mjs', 'tests/login.test.mjs']);
+    expect(err.join('\n')).toMatch(/token.*ignored/);
+    expect(err.join('\n')).toContain('Not sending .env');
+    out.length = 0; err.length = 0;
+
+    // Run the folder: the owner's run gets the secret (masked in the log); the output streams back.
+    expect(await main(['run-scripts'], io)).toBe(0);
+    const streamed = raw.join('');
+    expect(streamed).toContain('setup ran');
+    expect(streamed).toContain('adds to cart');
+    expect(streamed).toContain('token is ••••');
+    expect(streamed).not.toContain('owner-secret');
+    expect(streamed).not.toContain('my-laptop-token');
+    expect(out.join('\n')).toMatch(/PASSED: Checkout \(5\/5 passed\)/);
+    expect(out.join('\n')).toContain('/#/scripts?run=srun');
+    const runs = (await c.get(`/api/workspaces/default/script-runs?suiteId=${s.id}`)).json;
+    expect(runs[0]).toMatchObject({ trigger: 'local', local: { label: 'scripts-ide-src on feature/login', files: 6, secrets: true, history: false, notify: false } });
+    // Not in history, not the suite's last run, nobody notified, the suite's files untouched, nothing left on disk.
+    expect((await c.get('/api/workspaces/default/runs?source=ci')).json).toHaveLength(0);
+    expect((await c.get('/api/workspaces/default/suites')).json[0].lastRun).toBeUndefined();
+    await server.scripts!.idle();
+    expect(fake.on('/ide-hook')).toHaveLength(0);
+    expect((await c.get(`/api/workspaces/default/suites/${s.id}`)).json.files).toEqual(['run.mjs']);
+    expect(() => readFileSync(path.join(dataDir, 'script-runs', runs[0].id, 'local', 'run.mjs'))).toThrow();
+    expect(() => readFileSync(path.join(dataDir, 'script-runs', runs[0].id, 'work', 'run.mjs'))).toThrow();
+
+    // One file from the editor (VS Code's ${file}), no setup, with history and notifications asked for.
+    raw.length = 0; out.length = 0;
+    expect(await main(['run-scripts', '--file', path.join(dir, 'tests', 'login.test.mjs'), '--no-setup', '--history', '--notify', '--label', 'my laptop'], { ...io, cwd: dir })).toBe(0);
+    expect(raw.join('')).not.toContain('setup ran');
+    expect(raw.join('')).toContain('node --test --test-reporter=junit --test-reporter-destination=results/junit.xml tests/login.test.mjs');
+    expect(out.join('\n')).toMatch(/PASSED: Checkout \(1\/1 passed\)/);
+    await server.scripts!.idle();
+    expect((await c.get('/api/workspaces/default/runs?source=ci')).json.map((r: any) => r.testName)).toEqual(['Checkout › test › logs in']);
+    expect(fake.on('/ide-hook')).toHaveLength(1);
+    expect(fake.on('/ide-hook')[0].json.suite).toMatchObject({ trigger: 'local', localLabel: 'my laptop' });
+    const { suiteLines } = await import('../src/integrations/format.js');
+    expect(suiteLines(fake.on('/ide-hook')[0].json.suite).join('\n')).toContain("Started from a developer's machine (my laptop)");
+
+    // A failing run exits 1 and names the test; a bad --file is a usage error.
+    expect(await main(['run-scripts', dir, '--env', 'CARD=1111', '-q'], io)).toBe(1);
+    expect(out.join('\n')).toContain('✗ test › pays with card');
+    expect(await main(['run-scripts', '--file', path.join(TMP, 'elsewhere.py')], { ...io, cwd: dir })).toBe(2);
+    expect(err.join('\n')).toMatch(/is not inside/);
+    // `suite run --from` is the same thing.
+    expect(await main(['suite', 'run', 'Checkout', '--from', dir, '--server', base, '-q'], { ...io, cwd: TMP })).toBe(0);
+
+    // Owners can turn it off for a suite.
+    await c.patch(`/api/workspaces/default/suites/${s.id}`, { localRuns: false });
+    expect(await main(['run-scripts'], { ...io, cwd: dir })).toBe(2);
+    expect(err.join('\n')).toMatch(/turned off runs from local files/);
+    expect((await c.call('POST', `/api/workspaces/default/suites/${s.id}/local-runs`, undefined, tgz([{ path: 'a', data: 'x' }]))).status).toBe(403);
+  });
+
+  test('editors run local files without the suite\'s secrets, viewers cannot, the log can be followed', async () => {
+    const { server, base } = await boot('ide-roles', { auth: 'local', scripts: { executor: 'local', tickMs: 0 } });
+    const admin = new Client(base);
+    await admin.post('/api/auth/setup', { name: 'Ada', email: 'ada@example.com', password: PW });
+    const people: Record<string, Client> = {};
+    for (const k of ['ed', 'vic']) {
+      const r = await admin.post('/api/users', { name: k, email: `${k}@example.com` });
+      const cl = new Client(base);
+      await cl.post('/api/auth/accept-invite', { code: r.json.inviteCode, password: PW });
+      people[k] = cl;
+      await admin.post('/api/workspaces/default/members', { email: `${k}@example.com`, role: k === 'ed' ? 'editor' : 'viewer' });
+    }
+    const s = (await admin.post('/api/workspaces/default/suites', { name: 'S', runtime: 'shell', setup: '', command: 'node print.mjs', results: [], secretEnv: { API_TOKEN: 'owner-only-5555' } })).json;
+    const files = tgz([{ path: 'print.mjs', data: "console.log('token=' + (process.env.API_TOKEN ?? 'none')); console.log('extra=' + process.env.EXTRA);" }]);
+    const url = `/api/workspaces/default/suites/${s.id}/local-runs`;
+    expect((await people.vic.call('POST', url, undefined, files)).status).toBe(403);
+    expect((await people.ed.call('POST', `${url}?env=HOME=/x`, undefined, files)).status).toBe(400);
+    const er = await people.ed.call('POST', `${url}?env=EXTRA=yes&label=ed-laptop`, undefined, files);
+    expect(er.status, er.text).toBe(200);
+    expect(er.json.local).toMatchObject({ secrets: false, label: 'ed-laptop' });
+    const or = await admin.call('POST', url, undefined, files);
+    expect(or.json.local.secrets).toBe(true);
+    await server.scripts!.idle();
+    const edRun = (await people.ed.get(`/api/workspaces/default/script-runs/${er.json.id}`)).json;
+    expect(edRun.status).toBe('passed');
+    expect(edRun.log).toContain('token=none');
+    expect(edRun.log).toContain('extra=yes');
+    expect(edRun.log).toMatch(/secret variables \(API_TOKEN\) are not given/);
+    expect((await admin.get(`/api/workspaces/default/script-runs/${or.json.id}`)).json.log).toContain('token=••••');
+    // Following the log: ?offset returns only what came after, with the new size.
+    const full = await people.vic.get(`/api/workspaces/default/script-runs/${er.json.id}/log`);
+    const part = await fetch(`${base}/api/workspaces/default/script-runs/${er.json.id}/log?offset=10`, { headers: { cookie: people.vic.cookie! } });
+    expect(Number(part.headers.get('x-log-size'))).toBe(Buffer.byteLength(full.text));
+    expect(await part.text()).toBe(Buffer.from(full.text).subarray(10).toString());
+    const end = await fetch(`${base}/api/workspaces/default/script-runs/${er.json.id}/log?offset=999999`, { headers: { cookie: people.vic.cookie! } });
+    expect(await end.text()).toBe('');
+    // The activity log says who ran what from where.
+    const act = (await admin.get('/api/workspaces/default/activity')).json;
+    expect(JSON.stringify(act)).toContain('suite.local_run_started');
+  });
+
   test('git suites clone over https-style smart HTTP with the token in a header, never in the URL', async () => {
     // A local git server (git http-backend behind a tiny CGI bridge), allow-listed like a self-hosted GitLab.
     const root = path.join(TMP, 'scripts-git-remote');

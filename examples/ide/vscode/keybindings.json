@@ -1,0 +1,5 @@
+// Optional: add to your keybindings.json (Preferences: Open Keyboard Shortcuts (JSON)).
+[
+  { "key": "ctrl+alt+h", "command": "workbench.action.tasks.runTask", "args": "healwright: run current file" },
+  { "key": "ctrl+alt+shift+h", "command": "workbench.action.tasks.runTask", "args": "healwright: run all tests" }
+]

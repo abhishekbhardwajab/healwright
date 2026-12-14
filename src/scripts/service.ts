@@ -13,8 +13,9 @@ import type { ScriptExecutor } from './executor.js';
 import { hostBaseEnv } from './executor.js';
 import { findFiles } from './glob.js';
 import { MAX_RESULT_FILE_BYTES, mergeResults, parseResultFile, totalsOf } from './results.js';
-import { gitClone, type GitPolicy, type SuiteSourceStore } from './sources.js';
-import { FINISHED, SuiteError, type PublicSuite, type ScriptRun, type ScriptRunStatus, type ScriptSuite, type ScriptTestResult, type ScriptTrigger, type SuiteSchedule } from './types.js';
+import { gitClone, writeFiles, type GitPolicy, type SuiteSourceStore } from './sources.js';
+import type { ArchiveFile } from './archive.js';
+import { FINISHED, runtimePreset, SuiteError, type LocalRunInfo, type PublicSuite, type ScriptRun, type ScriptRunStatus, type ScriptSuite, type ScriptTestResult, type ScriptTrigger, type SuiteSchedule } from './types.js';
 
 /** Inline log kept on the run record (the full log is a file next to it). */
 export const LOG_TAIL_BYTES = 64 * 1024;
@@ -75,7 +76,11 @@ export class ScriptService {
     // Runs that were queued or running when the studio stopped never finish now.
     for (const s of o.store.listSuites()) {
       for (const r of o.store.listScriptRuns({ workspaceId: s.workspaceId, suiteId: s.id, limit: 20 })) {
-        if (!FINISHED.includes(r.status)) o.store.saveScriptRun({ ...r, status: 'error', reason: 'The studio restarted before this run finished', finishedAt: r.finishedAt ?? this.now() });
+        if (!FINISHED.includes(r.status)) {
+          o.store.saveScriptRun({ ...r, status: 'error', reason: 'The studio restarted before this run finished', finishedAt: r.finishedAt ?? this.now() });
+          // Files sent from someone's machine for a run that never happened.
+          if (r.local) rmSync(path.join(o.runsDir, r.id.replace(/[^a-zA-Z0-9_-]/g, ''), 'local'), { recursive: true, force: true });
+        }
       }
     }
     const tick = o.tickMs ?? 20_000;
@@ -132,7 +137,8 @@ export class ScriptService {
         const upd: Partial<SuiteSchedule> = { nextRunAt: nextRun(parseCron(sch.cron), now, sch.timezone) };
         if (late) upd.lastSkip = { at: now, reason: `Missed the ${new Date(sch.nextRunAt).toISOString()} run (the studio was not running)` };
         else {
-          const busy = [...this.active.values()].some((a) => a.run.suiteId === s.id) || this.queue.some((q) => q.run.suiteId === s.id);
+          // Someone's IDE run of the suite's settings does not hold up the schedule.
+          const busy = [...this.active.values()].some((a) => a.run.suiteId === s.id && !a.run.local) || this.queue.some((q) => q.run.suiteId === s.id && !q.run.local);
           if (busy) upd.lastSkip = { at: now, reason: 'The previous run of this suite was still going' };
           else {
             try {
@@ -153,7 +159,12 @@ export class ScriptService {
 
   // --- runs -----------------------------------------------------------------------------------
 
-  enqueue(s: ScriptSuite, o: { trigger: ScriptTrigger; actorId: string; scheduleId?: string; env?: Record<string, string> }): ScriptRun {
+  /**
+   * Queues a run. With `local`, the run uses files sent from someone's machine
+   * (written to the run's own folder now, never to the suite's files) and the
+   * suite's settings: runtime, image, results, variables, time limit.
+   */
+  enqueue(s: ScriptSuite, o: { trigger: ScriptTrigger; actorId: string; scheduleId?: string; env?: Record<string, string>; local?: { files: ArchiveFile[] } & Omit<LocalRunInfo, 'files' | 'bytes'> }): ScriptRun {
     if (this.closed) throw new SuiteError('The studio is shutting down');
     if (!s.enabled) throw new SuiteError('This suite is turned off');
     const waiting = this.queue.filter((q) => q.run.workspaceId === s.workspaceId).length;
@@ -162,6 +173,13 @@ export class ScriptService {
       id: newId('srun'), suiteId: s.id, suiteName: s.name, workspaceId: s.workspaceId, trigger: o.trigger, ...(o.scheduleId ? { scheduleId: o.scheduleId } : {}),
       actorId: o.actorId, status: 'queued', queuedAt: this.now(), executor: this.o.executor.id, tests: [], resultFiles: [], log: '',
     };
+    if (o.local) {
+      if (s.localRuns === false) throw new SuiteError('The suite owner has turned off runs from local files for this suite');
+      const { files, ...info } = o.local;
+      if (!files.length) throw new SuiteError('No files were sent');
+      run.local = { ...info, files: files.length, bytes: files.reduce((n, f) => n + f.data.length, 0) };
+      writeFiles(this.localDir(run.id), files);
+    }
     this.o.store.saveScriptRun(run);
     this.queue.push({ run, envExtra: o.env });
     this.changed(run);
@@ -174,6 +192,7 @@ export class ScriptService {
     if (qi >= 0) {
       const [q] = this.queue.splice(qi, 1);
       const r = { ...q.run, status: 'cancelled' as const, finishedAt: this.now(), reason: 'Cancelled before it started' };
+      if (r.local) rmSync(this.localDir(r.id), { recursive: true, force: true });
       this.o.store.saveScriptRun(r);
       this.changed(r);
       return true;
@@ -186,6 +205,8 @@ export class ScriptService {
 
   isActive(runId: string) { return this.active.has(runId) || this.queue.some((q) => q.run.id === runId); }
   stats() { return { running: this.active.size, queued: this.queue.length, maxRunning: this.o.maxRunning ?? 2 }; }
+
+  private localDir(runId: string) { return path.join(this.o.runsDir, runId.replace(/[^a-zA-Z0-9_-]/g, ''), 'local'); }
 
   /** Path of a run's full log file. */
   logFile(runId: string) { return path.join(this.o.runsDir, runId.replace(/[^a-zA-Z0-9_-]/g, ''), 'output.log'); }
@@ -208,7 +229,14 @@ export class ScriptService {
     const suite = this.o.store.getSuite(queued.suiteId);
     let run: ScriptRun = { ...queued, status: 'running', startedAt: this.now() };
     const save = () => { this.o.store.saveScriptRun(run); this.changed(run); };
-    if (!suite) { run = { ...run, status: 'error', reason: 'The suite was deleted', finishedAt: this.now() }; save(); return; }
+    if (!suite) {
+      run = { ...run, status: 'error', reason: 'The suite was deleted', finishedAt: this.now() }; save();
+      if (run.local) rmSync(path.join(this.o.runsDir, run.id), { recursive: true, force: true });
+      return;
+    }
+    const local = run.local;
+    const setup = local ? (local.setup ?? suite.setup) : suite.setup;
+    const command = local?.command ?? suite.command;
     save();
 
     const base = path.join(this.o.runsDir, run.id);
@@ -246,9 +274,15 @@ export class ScriptService {
     let exitCode: number | null | undefined;
     const t0 = this.now();
     try {
-      secrets = this.openEnv(suite);
+      // Files from someone's machine get the suite's secrets only when an owner sent them.
+      secrets = !local || local.secrets ? this.openEnv(suite) : {};
+      if (local && !local.secrets && suite.secretEnv) note(`The suite's secret variables (${Object.keys(suite.secretHints).join(', ')}) are not given to runs of local files started by an editor`);
       // 1. Files.
-      if (suite.source.kind === 'upload') {
+      if (local) {
+        rmSync(work, { recursive: true, force: true });
+        renameSync(this.localDir(run.id), work);
+        note(`Using ${local.files} file(s) sent from ${local.label ? `"${local.label}"` : 'a local folder'} with the suite's settings${local.command ? ' and a command of their own' : ''}`);
+      } else if (suite.source.kind === 'upload') {
         if (!(await this.o.sources.copyTo(this.o.tenant, suite.id, work))) throw new SuiteError('The suite has no uploaded files; upload them again');
         note(`Copied ${suite.source.files} uploaded file(s) (${suite.source.fileName})`);
       } else if (suite.source.kind === 'git') {
@@ -269,6 +303,7 @@ export class ScriptService {
       const env: Record<string, string> = {
         ...(this.o.executor.id === 'local' ? hostBaseEnv(work, this.o.passEnv) : Object.fromEntries((this.o.passEnv ?? []).filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!]))),
         CI: 'true', HEALWRIGHT: '1', HEALWRIGHT_RUN_ID: run.id, HEALWRIGHT_SUITE: suite.name, HEALWRIGHT_TRIGGER: run.trigger,
+        ...(local ? { HEALWRIGHT_LOCAL_RUN: '1' } : {}),
         ...suite.env, ...(envExtra ?? {}), ...secrets,
       };
       delete env.GIT_TOKEN;
@@ -287,10 +322,12 @@ export class ScriptService {
       }
 
       // 3. Run.
-      note(`Running on: ${this.o.executor.describe()}${suite.image ? `, image ${suite.image}` : ''}`);
+      // The suite's image, else its runtime's (a suite made through the API without one).
+      const image = suite.image ?? runtimePreset(suite.runtime)?.image;
+      note(`Running on: ${this.o.executor.describe()}${image ? `, image ${image}` : ''}`);
       const res = await this.o.executor.run({
-        runId: run.id, workDir: work, setup: suite.setup, command: suite.command, env,
-        timeoutMs: suite.timeoutMinutes * 60_000, image: suite.image, onOutput: out, signal,
+        runId: run.id, workDir: work, setup, command, env,
+        timeoutMs: suite.timeoutMinutes * 60_000, image, onOutput: out, signal,
       });
       exitCode = res.exitCode;
       if (pendingLine) { write(mask(pendingLine)); pendingLine = ''; }
@@ -312,7 +349,7 @@ export class ScriptService {
       if (res.startError) { status = 'error'; reason = res.startError; }
       else if (res.cancelled) { status = 'cancelled'; reason = 'Cancelled'; }
       else if (res.timedOut) { status = 'timeout'; reason = `Stopped after the ${suite.timeoutMinutes}-minute time limit${res.phase === 'setup' ? ' (still in setup)' : ''}`; }
-      else if (res.phase === 'setup') { status = 'error'; reason = `Setup failed with exit code ${res.exitCode} (${suite.setup})`; }
+      else if (res.phase === 'setup') { status = 'error'; reason = `Setup failed with exit code ${res.exitCode} (${setup})`; }
       else if (tests.length) {
         const t = totalsOf(tests);
         status = t.failed ? 'failed' : res.exitCode === 0 ? 'passed' : 'failed';
@@ -329,7 +366,7 @@ export class ScriptService {
     } finally {
       grid?.revoke();
       if (pendingLine) write(mask(pendingLine));
-      try { rmSync(work, { recursive: true, force: true }); rmSync(path.join(base, 'repo'), { recursive: true, force: true }); rmSync(path.join(base, 'home'), { recursive: true, force: true }); rmSync(path.join(base, 'tmp'), { recursive: true, force: true }); }
+      try { rmSync(work, { recursive: true, force: true }); rmSync(path.join(base, 'repo'), { recursive: true, force: true }); rmSync(path.join(base, 'home'), { recursive: true, force: true }); rmSync(path.join(base, 'tmp'), { recursive: true, force: true }); rmSync(path.join(base, 'local'), { recursive: true, force: true }); }
       catch (e) { this.warn(`scripts: could not clean up ${base}: ${(e as Error).message}`); }
     }
 
@@ -341,35 +378,38 @@ export class ScriptService {
       ...run, status, finishedAt, exitCode, ...(reason ? { reason: mask(reason) } : {}), tests, resultFiles,
       totals, log: mask(tail), ...(truncated ? { logTruncated: true } : {}),
     };
-    const prev = this.o.store.listScriptRuns({ workspaceId: suite.workspaceId, suiteId: suite.id, limit: 10 }).find((r) => r.id !== run.id && FINISHED.includes(r.status) && r.status !== 'cancelled');
+    // "Changed since last time" compares with the suite's own runs, not someone's work in progress.
+    const prev = this.o.store.listScriptRuns({ workspaceId: suite.workspaceId, suiteId: suite.id, limit: 20 }).find((r) => r.id !== run.id && !r.local && FINISHED.includes(r.status) && r.status !== 'cancelled');
 
     // 5. History: one record per test (or one for the whole suite), so the dashboard, flaky ranking and alerts see script runs.
-    const { batch, records } = this.toHistory(suite, run, t0, finishedAt);
-    if (records.length) {
+    // Local runs stay out of history unless the sender asked (they are work in progress).
+    const { batch, records } = local && !local.history ? { batch: undefined, records: [] as RunRecord[] } : this.toHistory(suite, run, t0, finishedAt);
+    if (batch && records.length) {
       for (const r of records) this.o.store.saveRun(r);
       this.o.store.saveBatch(batch);
       run.batchId = batch.id;
       this.o.broadcast?.(suite.workspaceId, { t: 'runsChanged', workspaceId: suite.workspaceId });
     }
     this.o.store.saveScriptRun(run);
-    const latest = this.o.store.getSuite(suite.id);
+    const latest = local ? undefined : this.o.store.getSuite(suite.id);
     if (latest) this.o.store.saveSuite({ ...latest, lastRun: { id: run.id, status: run.status, at: finishedAt, totals } });
     this.changed(run);
 
     // 6. Tell people.
-    if (this.o.alerts && status !== 'cancelled') {
+    if (this.o.alerts && status !== 'cancelled' && (!local || local.notify)) {
       const explicit = new Set(suite.notify.map((n) => n.integrationId));
       const subscribed = this.o.store.listIntegrations(suite.workspaceId).filter((i) => i.enabled && i.events.includes('suite.run') && !explicit.has(i.id));
       const targets = [
         ...suite.notify.filter((n) => n.when === 'always' || (n.when === 'failure' && status !== 'passed') || (n.when === 'change' && (!prev || prev.status !== status))).map((n) => n.integrationId),
         ...subscribed.map((i) => i.id),
       ];
-      const ci = batch.ci;
-      if (records.length) this.o.alerts.onRuns(suite.workspaceId, records, batch, { exclude: new Set([...explicit, ...subscribed.map((i) => i.id)]) });
+      const ci = batch?.ci;
+      if (batch && records.length) this.o.alerts.onRuns(suite.workspaceId, records, batch, { exclude: new Set([...explicit, ...subscribed.map((i) => i.id)]) });
       if (targets.length) {
         const report: AlertSuiteRun = {
           suiteId: suite.id, suiteName: suite.name, runId: run.id, status: status as AlertSuiteRun['status'], trigger: run.trigger,
           ...(run.scheduleId ? { schedule: describeCron(suite.schedules.find((x) => x.id === run.scheduleId)?.cron ?? '') } : {}),
+          ...(local?.label ? { localLabel: local.label } : {}),
           ...(suite.framework ? { framework: suite.framework } : {}),
           durationMs: finishedAt - t0, exitCode, ...(run.reason ? { reason: run.reason } : {}), ...(run.commit ? { commit: run.commit } : {}),
           totals, failures: tests.filter((t) => t.outcome === 'failed').slice(0, 10).map((t) => ({ name: t.id, ...(t.error ? { error: t.error } : {}) })),

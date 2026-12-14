@@ -21,6 +21,18 @@ export interface SuiteSourceStore {
   delete(tenant: string, suiteId: string): Promise<void>;
 }
 
+/** Writes unpacked files into `dest` (created), refusing any path that would land outside it. */
+export function writeFiles(dest: string, files: ArchiveFile[]) {
+  mkdirSync(dest, { recursive: true });
+  for (const f of files) {
+    const out = path.join(dest, ...f.path.split('/'));
+    // Paths were checked on unpack; check again that nothing lands outside the folder.
+    if (!out.startsWith(dest + path.sep)) throw new SuiteError(`Unsafe path ${f.path}`);
+    mkdirSync(path.dirname(out), { recursive: true });
+    writeFileSync(out, f.data, { mode: f.executable ? 0o755 : 0o644 });
+  }
+}
+
 const safeId = (s: string) => { if (!/^[a-zA-Z0-9_-]{1,80}$/.test(s)) throw new SuiteError('Bad id'); return s; };
 
 export class FileSuiteSourceStore implements SuiteSourceStore {
@@ -30,15 +42,8 @@ export class FileSuiteSourceStore implements SuiteSourceStore {
   async put(tenant: string, suiteId: string, files: ArchiveFile[]) {
     const final = this.dir(tenant, suiteId);
     const tmp = `${final}.upload-${process.pid}-${Date.now()}`;
-    mkdirSync(tmp, { recursive: true });
     try {
-      for (const f of files) {
-        const out = path.join(tmp, ...f.path.split('/'));
-        // Paths were checked on unpack; check again that nothing lands outside the folder.
-        if (!out.startsWith(tmp + path.sep)) throw new SuiteError(`Unsafe path ${f.path}`);
-        mkdirSync(path.dirname(out), { recursive: true });
-        writeFileSync(out, f.data, { mode: f.executable ? 0o755 : 0o644 });
-      }
+      writeFiles(tmp, files);
       rmSync(final, { recursive: true, force: true });
       cpSync(tmp, final, { recursive: true });
     } finally { rmSync(tmp, { recursive: true, force: true }); }

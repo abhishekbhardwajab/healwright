@@ -123,9 +123,11 @@ export interface AlertSuiteRun {
   suiteName: string;
   runId: string;
   status: 'passed' | 'failed' | 'error' | 'timeout' | 'cancelled';
-  trigger: 'manual' | 'schedule' | 'api';
+  trigger: 'manual' | 'schedule' | 'api' | 'local';
   /** "Every weekday at 07:00", for scheduled runs. */
   schedule?: string;
+  /** For runs of local files: where they came from ("checkout-tests on feature/login"). */
+  localLabel?: string;
   framework?: string;
   durationMs: number;
   exitCode?: number | null;

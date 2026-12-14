@@ -1,5 +1,5 @@
 import express from 'express';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import type { Store } from '../store/Store.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
@@ -72,6 +72,12 @@ function envMap(v: unknown, name: string): Record<string, string> {
  *   owner   add, change and delete suites, upload their files, set
  *           schedules, secrets and destinations (a suite's command runs
  *           code, so configuring one is an owner's call)
+ *
+ * Runs of local files (`healwright run-scripts` from an IDE): an editor may
+ * send their own copy of the tests and run it with a suite's settings, in the
+ * same sandbox as every other run. The suite's files are not touched, its
+ * secrets go only to runs an owner sends, and the results stay out of history
+ * and notifications unless the sender asks.
  */
 export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
   const { store, access, wrap, who, scripts } = d;
@@ -187,6 +193,7 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
       schedules: schedules(body.schedules, base.schedules),
       notify: notify(body.notify, base.notify, ws),
       enabled: body.enabled === undefined ? base.enabled : body.enabled !== false,
+      localRuns: body.localRuns === undefined ? base.localRuns : body.localRuns !== false,
       updatedAt: Date.now(), updatedBy: p.user.id,
     };
     if (!next.command) throw new HttpError(400, 'Command is required');
@@ -298,6 +305,46 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
     return { ...pub(next), files: files.slice(0, 300).map((f) => f.path).sort() };
   }));
 
+  // Files from someone's machine, run once with the suite's settings. The archive is the body;
+  // the options are query parameters (command, setup, label, env=NAME=value, history=1, notify=1, secrets=0).
+  const editorFirst: express.RequestHandler = (req, res, next) => {
+    try {
+      const s = suiteOf(req, 'editor');
+      if (s.localRuns === false) throw new HttpError(403, 'The suite owner has turned off runs from local files for this suite');
+      if (!s.enabled) throw new HttpError(400, 'This suite is turned off');
+      next();
+    } catch (e) { res.status(e instanceof HttpError ? e.status : 400).json({ error: (e as Error).message }); }
+  };
+  app.post('/api/workspaces/:id/suites/:sid/local-runs', editorFirst, (req, res, next) => raw(req, res, (err?: unknown) => {
+    if ((err as { type?: string })?.type === 'entity.too.large') { res.status(413).json({ error: `The upload is larger than ${Math.round((d.maxUploadBytes ?? 100 * 1024 * 1024) / 1048576)} MB` }); return; }
+    if (err) { next(err); return; }
+    next();
+  }), wrap((req) => {
+    const p = who(req);
+    const s = suiteOf(req, 'editor');
+    const q = req.query as Record<string, unknown>;
+    const one = (k: string) => (Array.isArray(q[k]) ? (q[k] as unknown[])[0] : q[k]);
+    const flag = (k: string) => ['1', 'true', 'yes'].includes(String(one(k) ?? '').toLowerCase());
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send the folder as a .zip or .tar.gz in the request body');
+    const name = String(one('name') ?? 'local.tar.gz').replace(/[^\w.\- ]/g, '_').slice(0, 120);
+    const envIn = ([] as unknown[]).concat(q.env ?? []).map(String);
+    const env: Record<string, string> = {};
+    for (const kv of envIn) { const i = kv.indexOf('='); if (i < 1) throw new HttpError(400, `env wants NAME=value, got "${kv.slice(0, 60)}"`); env[kv.slice(0, i)] = kv.slice(i + 1); }
+    const files = asHttp(() => unpackArchive(name, body));
+    // Only an owner's run gets the suite's secrets: an editor's files could print them.
+    const isOwner = access.roleIn(p, s.workspaceId) === 'owner';
+    const run = asHttp(() => scripts.enqueue(s, {
+      trigger: 'local', actorId: p.user.id, env: envMap(env, 'Variables'),
+      local: {
+        files, label: str(one('label'), 'Label', 120), command: str(one('command'), 'Command', 4000), setup: one('setup') === undefined ? undefined : (str(one('setup'), 'Setup command', 4000) ?? ''),
+        secrets: isOwner && String(one('secrets') ?? '1') !== '0', history: flag('history'), notify: flag('notify'),
+      },
+    }));
+    access.log(p, { workspaceId: s.workspaceId, action: 'suite.local_run_started', targetType: 'suite', targetId: s.id, details: { name: s.name, runId: run.id, files: files.length, ...(run.local?.label ? { label: run.local.label } : {}), ...(run.local?.command ? { command: run.local.command } : {}) } });
+    return run;
+  }));
+
   app.post('/api/workspaces/:id/suites/:sid/runs', wrap((req) => {
     const p = who(req);
     const s = suiteOf(req, 'editor');
@@ -323,6 +370,23 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
     res.setHeader('content-type', 'text/plain; charset=utf-8');
     res.setHeader('content-disposition', `inline; filename="${r.id}.log"`);
     res.setHeader('x-content-type-options', 'nosniff');
+    const live = scripts.isActive(r.id);
+    res.setHeader('x-run-status', r.status);
+    // ?offset=N: only what was written after byte N, for following a run as it goes (the CLI).
+    if (req.query.offset !== undefined) {
+      const from = Math.max(0, Math.floor(Number(req.query.offset) || 0));
+      const size = existsSync(f) && statSync(f).isFile() ? statSync(f).size : 0;
+      res.setHeader('x-log-size', String(Math.max(size, from)));
+      res.setHeader('x-run-active', live ? '1' : '0');
+      if (from >= size) { res.send(''); return; }
+      const len = Math.min(size - from, 1024 * 1024);
+      const buf = Buffer.alloc(len);
+      const fd = openSync(f, 'r');
+      try { readSync(fd, buf, 0, len, from); } finally { closeSync(fd); }
+      res.setHeader('x-log-size', String(from + len));
+      res.send(buf);
+      return;
+    }
     res.send(existsSync(f) && statSync(f).isFile() ? readFileSync(f) : r.log);
   }));
 

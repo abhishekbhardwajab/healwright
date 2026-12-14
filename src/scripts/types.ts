@@ -94,6 +94,11 @@ export interface ScriptSuite {
   notify: SuiteNotify[];
   /** Turned off suites keep their history but neither run nor fire schedules. */
   enabled: boolean;
+  /**
+   * Whether people may run this suite's settings on files sent from their own
+   * machine (`healwright run-scripts` from an IDE). Undefined means yes.
+   */
+  localRuns?: boolean;
   createdAt: number;
   createdBy: string;
   updatedAt: number;
@@ -105,7 +110,25 @@ export type PublicSuite = Omit<ScriptSuite, 'secretEnv'>;
 
 export type ScriptRunStatus = 'queued' | 'running' | 'passed' | 'failed' | 'error' | 'timeout' | 'cancelled';
 export const FINISHED: ScriptRunStatus[] = ['passed', 'failed', 'error', 'timeout', 'cancelled'];
-export type ScriptTrigger = 'manual' | 'schedule' | 'api';
+/** local: started by `healwright run-scripts` with files sent from someone's machine (an IDE). */
+export type ScriptTrigger = 'manual' | 'schedule' | 'api' | 'local';
+
+/** A run of files sent from someone's machine rather than the suite's own files. */
+export interface LocalRunInfo {
+  files: number;
+  bytes: number;
+  /** Where it came from, as the sender described it ("checkout-tests on feature/login"). */
+  label?: string;
+  /** Command and setup used instead of the suite's. */
+  command?: string;
+  setup?: string;
+  /** The suite's secret variables were given to the run (only when an owner sent it). */
+  secrets: boolean;
+  /** Results go into run history (dashboard, flaky ranking). Off by default: work in progress. */
+  history: boolean;
+  /** Results go to the suite's destinations (Slack, Teams, email...). Off by default. */
+  notify: boolean;
+}
 
 export interface ScriptRunTotals { total: number; passed: number; failed: number; skipped: number; flaky: number }
 
@@ -142,6 +165,8 @@ export interface ScriptRun {
   reason?: string;
   /** Commit that ran, for git suites. */
   commit?: string;
+  /** Set when the files came from someone's machine (trigger 'local'). */
+  local?: LocalRunInfo;
   executor: string;
   totals?: ScriptRunTotals;
   tests: ScriptTestResult[];
