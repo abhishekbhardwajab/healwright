@@ -79,7 +79,9 @@ function runShell(cmd: string, cwd: string, env: Record<string, string>, onOutpu
   return new Promise((resolve) => {
     const win = process.platform === 'win32';
     const child = win
-      ? spawn(env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', cmd], { cwd, env, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      // Same form as Node's own `shell: true`: /s strips exactly the outer quotes we add, so a command
+      // that itself starts with a quoted path ("C:\Program Files\...\mvn.cmd" test) reaches cmd intact.
+      ? spawn(env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${cmd}"`], { cwd, env, windowsVerbatimArguments: true, stdio: ['ignore', 'pipe', 'pipe'] })
       : spawn('/bin/sh', ['-c', cmd], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let timedOut = false, cancelled = false;
     const left = Math.max(0, deadline - Date.now());

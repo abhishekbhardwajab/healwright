@@ -293,7 +293,13 @@ test('pays with card', () => assert.equal(process.env.CARD ?? 'missing', '4242')
 test('sees the secret', () => { console.log('token is ' + process.env.API_TOKEN); assert.ok(process.env.API_TOKEN); });
 test('studio secrets are not visible', () => assert.equal(process.env.HW_SERVER_ONLY_SECRET, undefined));
 ` },
-  { path: 'run.sh', data: '#!/bin/sh\nmkdir -p results\nexec node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=results/junit.xml tests/*.test.mjs\n', mode: 0o755 },
+  // A small runner script so the same suite runs under sh (Linux, macOS) and cmd.exe (Windows).
+  { path: 'run.mjs', data: `import { spawnSync } from 'node:child_process'; import { mkdirSync, readdirSync } from 'node:fs';
+mkdirSync('results', { recursive: true });
+const files = readdirSync('tests').filter((f) => f.endsWith('.test.mjs')).map((f) => 'tests/' + f);
+const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=junit', '--test-reporter-destination=results/junit.xml', ...files], { stdio: 'inherit' });
+process.exit(r.status ?? 1);
+`, mode: 0o644 },
 ];
 
 test.describe('script suites through the API', () => {
@@ -325,7 +331,7 @@ test.describe('script suites through the API', () => {
     expect(rt.json.runtimes.map((r: any) => r.id)).toContain('java-maven');
 
     const created = await c.post('/api/workspaces/default/suites', {
-      name: 'Legacy checkout tests', runtime: 'node', framework: 'node:test', setup: '', command: './run.sh', results: ['results/*.xml'],
+      name: 'Legacy checkout tests', runtime: 'node', framework: 'node:test', setup: '', command: 'node run.mjs', results: ['results/*.xml'],
       env: { CARD: '4242' }, secretEnv: { API_TOKEN: 'sk_live_supersecret_123' }, timeoutMinutes: 5,
     });
     expect(created.status).toBe(200);
@@ -336,7 +342,7 @@ test.describe('script suites through the API', () => {
 
     const up = await c.put(`/api/workspaces/default/suites/${suite.id}/files?name=legacy.tgz`, tgz(NODE_SUITE.map((f) => ({ ...f, path: `legacy/${f.path}` }))));
     expect(up.status).toBe(200);
-    expect(up.json.files).toEqual(['package.json', 'run.sh', 'tests/checkout.test.mjs']);
+    expect(up.json.files).toEqual(['package.json', 'run.mjs', 'tests/checkout.test.mjs']);
     expect(up.json.source).toMatchObject({ kind: 'upload', files: 3 });
 
     const run = await c.post(`/api/workspaces/default/suites/${suite.id}/runs`);
@@ -354,7 +360,7 @@ test.describe('script suites through the API', () => {
     expect(fullLog.text).not.toContain('supersecret');
     // Run folder cleaned up; nothing secret on disk in plain text.
     const runDir = path.join(dataDir, 'script-runs', run.json.id);
-    expect(() => readFileSync(path.join(runDir, 'work', 'run.sh'))).toThrow();
+    expect(() => readFileSync(path.join(runDir, 'work', 'run.mjs'))).toThrow();
     expect(readFileSync(path.join(dataDir, 'db.json'), 'utf8')).not.toContain('supersecret');
 
     // History: one record per test, in a batch, so the dashboard and flaky ranking see script runs.
@@ -395,7 +401,7 @@ test.describe('script suites through the API', () => {
     expect(bad.json.error).toMatch(/Unencrypted/);
 
     const s = (await c.post('/api/workspaces/default/suites', {
-      name: 'Smoke', runtime: 'shell', command: 'sh -c "exit $CODE"', results: [], env: { CODE: '0' },
+      name: 'Smoke', runtime: 'shell', command: 'node -e "process.exit(+process.env.CODE)"', results: [], env: { CODE: '0' },
       notify: [{ integrationId: slack, when: 'failure' }, { integrationId: teams, when: 'always' }, { integrationId: hook, when: 'change' }],
     })).json;
     expect(s.notify).toHaveLength(3);
@@ -454,7 +460,7 @@ test.describe('script suites through the API', () => {
     expect(prev.json.description).toBe('Every weekday at 07:00');
     expect(prev.json.next).toHaveLength(5);
 
-    const s = (await c.post('/api/workspaces/default/suites', { name: 'Nightly', runtime: 'shell', command: 'sleep 1', results: [], schedules: [{ cron: '0 2 * * *', timezone: 'UTC', label: 'Nightly' }] })).json;
+    const s = (await c.post('/api/workspaces/default/suites', { name: 'Nightly', runtime: 'shell', command: 'node -e "setTimeout(() => {}, 1000)"', results: [], schedules: [{ cron: '0 2 * * *', timezone: 'UTC', label: 'Nightly' }] })).json;
     expect(s.schedules[0].nextRunAt).toBeGreaterThan(Date.now());
     const due = (offset: number) => { const cur = server.store.getSuite(s.id)!; server.store.saveSuite({ ...cur, schedules: cur.schedules.map((x) => ({ ...x, nextRunAt: Date.now() - offset })) }); };
     due(1000);
@@ -487,7 +493,12 @@ test.describe('script suites through the API', () => {
     const c = new Client(base);
     const mk = async (body: any) => (await c.post('/api/workspaces/default/suites', { runtime: 'shell', results: [], ...body })).json;
     // Background child that would outlive its parent, plus a 2-second limit (set directly; the API's minimum is a minute).
-    const slow = await mk({ name: 'Slow', command: '(sleep 30; touch survived) & sleep 30' });
+    const pidFile = path.join(TMP, 'scripts-limits-child.pid');
+    rmSync(pidFile, { force: true });
+    const slow = await mk({
+      name: 'Slow', env: { PID_FILE: pidFile },
+      command: `node -e "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' }); require('fs').writeFileSync(process.env.PID_FILE, String(c.pid)); setTimeout(() => {}, 30000)"`,
+    });
     server.store.saveSuite({ ...server.store.getSuite(slow.id)!, timeoutMinutes: 2 / 60 });
     const t0 = Date.now();
     const r = await c.post(`/api/workspaces/default/suites/${slow.id}/runs`);
@@ -495,10 +506,12 @@ test.describe('script suites through the API', () => {
     const d = (await c.get(`/api/workspaces/default/script-runs/${r.json.id}`)).json;
     expect(d.status).toBe('timeout');
     expect(Date.now() - t0).toBeLessThan(15_000);
-    const pgrep = spawnSync('pgrep', ['-f', 'sleep 30; touch survived']);
-    expect(pgrep.stdout.toString().trim()).toBe('');
+    const childPid = Number(readFileSync(pidFile, 'utf8'));
+    expect(childPid).toBeGreaterThan(0);
+    const alive = () => { try { process.kill(childPid, 0); return true; } catch { return false; } };
+    await until(async () => !alive());
 
-    const long = await mk({ name: 'Long', command: 'sleep 30' });
+    const long = await mk({ name: 'Long', command: 'node -e "setTimeout(() => {}, 30000)"' });
     const r2 = await c.post(`/api/workspaces/default/suites/${long.id}/runs`);
     await until(async () => (await c.get(`/api/workspaces/default/script-runs/${r2.json.id}`)).json.status === 'running');
     expect((await c.post(`/api/workspaces/default/script-runs/${r2.json.id}/cancel`)).status).toBe(200);
@@ -506,13 +519,17 @@ test.describe('script suites through the API', () => {
     expect((await c.get(`/api/workspaces/default/script-runs/${r2.json.id}`)).json.status).toBe('cancelled');
     expect((await c.post(`/api/workspaces/default/script-runs/${r2.json.id}/cancel`)).status).toBe(409);
 
-    const setup = await mk({ name: 'Setup', setup: 'exit 7', command: 'true' });
+    const setup = await mk({ name: 'Setup', setup: 'exit 7', command: 'node --version' });
     const r3 = await c.post(`/api/workspaces/default/suites/${setup.id}/runs`);
     await server.scripts!.idle();
     expect((await c.get(`/api/workspaces/default/script-runs/${r3.json.id}`)).json).toMatchObject({ status: 'error', reason: expect.stringMatching(/Setup failed with exit code 7/) });
 
     // A result "file" the run made as a link to a host file is not read.
-    const sneaky = await mk({ name: 'Sneaky', command: 'mkdir -p r && ln -s /etc/passwd r/junit.xml && printf \'<testsuite><testcase name="ok"/></testsuite>\' > r/real.xml', results: ['r/*.xml'] });
+    const sneaky = await mk({
+      name: 'Sneaky', results: ['r/*.xml'],
+      env: { LINK_TO: process.platform === 'win32' ? 'C:\\Windows\\win.ini' : '/etc/passwd', XML: '<testsuite><testcase name="ok"/></testsuite>' },
+      command: `node -e "const fs = require('fs'); fs.mkdirSync('r', { recursive: true }); try { fs.symlinkSync(process.env.LINK_TO, 'r/junit.xml'); } catch {} fs.writeFileSync('r/real.xml', process.env.XML)"`,
+    });
     const r4 = await c.post(`/api/workspaces/default/suites/${sneaky.id}/runs`);
     await server.scripts!.idle();
     const d4 = (await c.get(`/api/workspaces/default/script-runs/${r4.json.id}`)).json;
@@ -598,7 +615,7 @@ test.describe('script suites through the API', () => {
     const { main } = await import('../src/cli/main.js');
     const { base } = await boot('cli');
     const c = new Client(base);
-    const s = (await c.post('/api/workspaces/default/suites', { name: 'CLI suite', runtime: 'node', setup: '', command: './run.sh', results: ['results/*.xml'], env: { CARD: '4242' }, secretEnv: { API_TOKEN: 'x1234' } })).json;
+    const s = (await c.post('/api/workspaces/default/suites', { name: 'CLI suite', runtime: 'node', setup: '', command: 'node run.mjs', results: ['results/*.xml'], env: { CARD: '4242' }, secretEnv: { API_TOKEN: 'x1234' } })).json;
     const dir = path.join(TMP, 'scripts-cli-src');
     rmSync(dir, { recursive: true, force: true });
     for (const f of [...NODE_SUITE, { path: 'node_modules/huge/index.js', data: 'nope' }]) { mkdirSync(path.dirname(path.join(dir, f.path)), { recursive: true }); writeFileSync(path.join(dir, f.path), f.data, { mode: (f as any).mode ?? 0o644 }); }
@@ -649,7 +666,7 @@ test.describe('script suites through the API', () => {
       const { server, base } = await boot('git', { scripts: { executor: 'local', tickMs: 0, gitAllowedHosts: [`127.0.0.1:${gport}`] } });
       const c = new Client(base);
       const s = await c.post('/api/workspaces/default/suites', {
-        name: 'From git', runtime: 'node', setup: '', command: './run.sh', results: ['results/*.xml'], env: { CARD: '4242' },
+        name: 'From git', runtime: 'node', setup: '', command: 'node run.mjs', results: ['results/*.xml'], env: { CARD: '4242' },
         source: { kind: 'git', url: `http://127.0.0.1:${gport}/shop.git`, ref: 'main', dir: 'qa' }, secretEnv: { GIT_TOKEN: 'ghp_gittoken123', API_TOKEN: 'abcd1234' },
       });
       expect(s.status, JSON.stringify(s.json)).toBe(200);
@@ -686,7 +703,7 @@ test.describe('executors', () => {
     process.env.HW_SECRET_FOR_TEST = 'nope';
     const env = { ...hostBaseEnv(dir), FOO: 'bar' };
     delete process.env.HW_SECRET_FOR_TEST;
-    const r = await new LocalProcessExecutor().run({ runId: 'x', workDir: dir, command: 'echo "$FOO|${HW_SECRET_FOR_TEST:-unset}|$HOME|$TMPDIR"; exit 4', env, timeoutMs: 10_000, onOutput: (s) => { out += s; }, signal: new AbortController().signal });
+    const r = await new LocalProcessExecutor().run({ runId: 'x', workDir: dir, command: `node -e "console.log([process.env.FOO, process.env.HW_SECRET_FOR_TEST || 'unset', process.env.HOME, process.env.TMPDIR].join('|')); process.exit(4)"`, env, timeoutMs: 10_000, onOutput: (s) => { out += s; }, signal: new AbortController().signal });
     expect(r).toMatchObject({ exitCode: 4, phase: 'command', timedOut: false });
     expect(out).toContain(`bar|unset|${path.join(path.dirname(dir), 'home')}|${path.join(path.dirname(dir), 'tmp')}`);
   });
