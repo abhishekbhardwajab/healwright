@@ -594,7 +594,10 @@ test.describe('script suites through the API', () => {
 
   test('suites are off on a shared studio unless Docker (or an explicit opt-in) is chosen', async () => {
     const { scriptsFromEnv } = await import('../src/server/index.js');
-    const keep = { ...process.env };
+    // Restore the keys one by one: replacing process.env with a plain copy would make it
+    // case-sensitive on Windows (PATH vs Path) for every later test in this worker.
+    const keys = ['SCRIPTS', 'SCRIPTS_ALLOW_LOCAL', 'SCRIPTS_DOCKER_NETWORK'];
+    const keep = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
     try {
       delete process.env.SCRIPTS;
       expect(scriptsFromEnv({ loopback: true, authMode: 'none' })).toMatchObject({ executor: 'local' });
@@ -606,7 +609,7 @@ test.describe('script suites through the API', () => {
       process.env.SCRIPTS = 'docker';
       process.env.SCRIPTS_DOCKER_NETWORK = 'none';
       expect(scriptsFromEnv({ loopback: false, authMode: 'sso' })).toMatchObject({ executor: 'docker', docker: { network: 'none' } });
-    } finally { process.env = keep; }
+    } finally { for (const k of keys) { if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k]; } }
     const { base } = await boot('off', { scripts: false });
     expect((await new Client(base).post('/api/workspaces/default/suites', { name: 'x', command: 'true' })).status).toBe(404);
   });
