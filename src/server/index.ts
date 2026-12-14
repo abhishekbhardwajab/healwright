@@ -63,6 +63,7 @@ import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
 import { SessionCache } from '../flows/sessions.js';
 import { NETWORK_PRESETS, NetworkRuleError, checkNetworkRules } from '../network/rules.js';
 import { mountBugRoutes } from './bugs.js';
+import { mountDefectRoutes } from './defects.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { createHttpClient } from '../integrations/http.js';
@@ -486,6 +487,8 @@ export async function startServer(cfg: ServerConfig) {
   mountExceptionRoutes(app, { store, access, wrap, who, broadcastTo });
   mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
   mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
+    finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
+  mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, ai, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {

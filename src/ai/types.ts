@@ -171,6 +171,46 @@ export const VisualReviewResponseSchema = z.object({
 });
 export type VisualReviewResponse = z.infer<typeof VisualReviewResponseSchema>;
 
+// ---------------------------------------------------------------------------
+// Team defect style: learn how a team writes bugs, write new ones the same way
+// ---------------------------------------------------------------------------
+
+/** Some of the team's defects (text clipped) and what the rule-based learner already found. */
+export interface DefectStyleLearnRequest {
+  samples: Array<{ key: string; summary: string; description: string; priority?: string; severity?: string; labels: string[]; components: string[] }>;
+  found: { titlePattern: string; titleExamples: string[]; sections: string[]; headingFormat: string; stepList: string; priorities: string[]; labels: string[]; components: string[] };
+}
+
+export const DefectStyleLearnResponseSchema = z.object({
+  /** Short rules a new team member would need, e.g. "Titles name the page, then what is wrong". At most 10. */
+  conventions: z.array(z.string()),
+  /** Issue keys of the two or three samples that best show the team's style. */
+  exemplars: z.array(z.string()),
+});
+export type DefectStyleLearnResponse = z.infer<typeof DefectStyleLearnResponseSchema>;
+
+/** A failure, the team's style, and the draft the template writer made from them. */
+export interface DefectDraftRequest {
+  report: { testName: string; title: string; summary: string; steps: string[]; failedStep?: number; expected: string; actual: string; error?: string; environment: Array<{ label: string; value: string }>; evidence: { consoleErrors: string[]; pageErrors: string[]; failedRequests: string[]; screenshot: boolean }; history: string[]; failureKind: string };
+  style: { titlePattern: string; titlePrefix?: string; titleCasing: string; titleMaxLength: number; titleExamples: string[]; sections: Array<{ heading: string; required: boolean }>; stepList: string; conventions: string[]; exemplars: Array<{ summary: string; description: string }> };
+  allowed: { priorities: string[]; severities: string[]; labels: string[]; components: string[] };
+  template: { summary: string; priority?: string; severity?: string; labels: string[]; components: string[] };
+}
+
+export const DefectDraftResponseSchema = z.object({
+  summary: z.string(),
+  /** In the team's section order, with the team's headings. One entry per line; no markup. */
+  sections: z.array(z.object({ heading: z.string(), lines: z.array(z.string()) })),
+  priority: z.string(),
+  /** "" when the team does not use severity. */
+  severity: z.string(),
+  labels: z.array(z.string()),
+  components: z.array(z.string()),
+  /** One line per choice worth explaining to the reviewer. */
+  notes: z.array(z.string()),
+});
+export type DefectDraftResponse = z.infer<typeof DefectDraftResponseSchema>;
+
 export interface AiModel {
   readonly name: string;
   heal(req: HealRequest): Promise<HealResponse>;
@@ -181,6 +221,10 @@ export interface AiModel {
   plan?(req: PlanRequest): Promise<PlanResponse>;
   /** Optional: models without vision leave it out and visual changes are reported without an opinion. */
   reviewVisual?(req: VisualReviewRequest): Promise<VisualReviewResponse>;
+  /** Optional: reads a team's defects for conventions the rule-based learner cannot see. */
+  learnDefectStyle?(req: DefectStyleLearnRequest): Promise<DefectStyleLearnResponse>;
+  /** Optional: writes a defect in the team's style. Without it the template writer is used. */
+  draftDefect?(req: DefectDraftRequest): Promise<DefectDraftResponse>;
 }
 
 export class AiUnavailableError extends Error {}

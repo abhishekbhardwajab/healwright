@@ -1,4 +1,5 @@
 import type { A11yAdviceRequest, A11yAdviceResponse } from '../src/a11y/advice.js';
+import type { DefectDraftRequest, DefectDraftResponse, DefectStyleLearnRequest, DefectStyleLearnResponse } from '../src/ai/types.js';
 import type { AiModel, EditRequest, EditResponse, HealRequest, HealResponse, VisualReviewRequest, VisualReviewResponse, PlanRequest, PlanResponse } from '../src/ai/types.js';
 
 /**
@@ -31,6 +32,9 @@ export class FakeAi implements AiModel {
   };
   /** Set by visual tests; left unset, the model behaves like one without vision. */
   reviewVisual?: (r: VisualReviewRequest) => Promise<VisualReviewResponse>;
+  /** Defect style: set to script answers; left unset, the model has no such skill (template writer is used). */
+  learnDefectStyle?: (r: DefectStyleLearnRequest) => Promise<DefectStyleLearnResponse>;
+  draftDefect?: (r: DefectDraftRequest) => Promise<DefectDraftResponse>;
 }
 
 export const op = (o: Partial<import('../src/ai/types.js').EditOperation> & { op: any }) =>

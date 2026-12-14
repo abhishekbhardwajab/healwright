@@ -291,6 +291,25 @@ export const bugsApi = {
   fileJira: (runId: string, integrationId: string, title: string) => call<{ key?: string; url?: string }>('POST', `/api/runs/${encodeURIComponent(runId)}/bug-report/jira`, { integrationId, title }),
 };
 
+// --- team defect style --------------------------------------------------------------
+export type { DefectDraft, DefectStyle, DraftFields, StyleOverrides, StyleSource, Correction } from '@defects/types';
+import type { DefectDraft, DefectStyle, DraftFields, StyleOverrides, StyleSource, Correction } from '@defects/types';
+export interface DefectStyleView {
+  version: number; updatedAt: number; source: StyleSource; overrides: StyleOverrides; style: DefectStyle; corrections: Correction[];
+  counts: { issues: number; examples: number; corrections: number }; exemplars: Array<{ ref: string; summary: string }>; learned: boolean;
+  jira?: Array<{ id: string; name: string; projectKey: string }>; ai?: { enabled: boolean; model: string | null }; notes?: string[];
+}
+export interface FinalDraft { summary: string; description: string; fields: DraftFields; attachScreenshot: boolean }
+export const defectsApi = {
+  style: (ws: string) => call<DefectStyleView>('GET', `/api/workspaces/${encodeURIComponent(ws)}/defect-style`),
+  learn: (ws: string, body: { integrationId?: string; jql?: string; limit?: number; examples?: string; useAi?: boolean }) => call<DefectStyleView>('POST', `/api/workspaces/${encodeURIComponent(ws)}/defect-style/learn`, body),
+  saveOverrides: (ws: string, o: StyleOverrides) => call<DefectStyleView>('PUT', `/api/workspaces/${encodeURIComponent(ws)}/defect-style/overrides`, o),
+  reset: (ws: string) => call<{ ok: boolean }>('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/defect-style`),
+  draft: (runId: string, useAi = true) => call<{ draft: DefectDraft; learned: boolean; jira: Array<{ id: string; name: string }> }>('POST', `/api/runs/${encodeURIComponent(runId)}/defect-draft`, { useAi }),
+  file: (draftId: string, integrationId: string, final: FinalDraft) => call<{ key?: string; url?: string; learned: string[]; notes: string[] }>('POST', `/api/defect-drafts/${encodeURIComponent(draftId)}/file`, { integrationId, ...final }),
+  feedback: (draftId: string, final: FinalDraft) => call<{ learned: string[] }>('POST', `/api/defect-drafts/${encodeURIComponent(draftId)}/feedback`, final),
+};
+
 // --- QA test planner ---------------------------------------------------------------
 export type { CaseCoverage, CaseType, DocKind, DomainPack, Limit, PlanCase, PlanRisk, Requirement, SourceDocSummary, TestPlan, TestPlanSummary } from '@planner/types';
 import type { CaseCoverage, CaseType, DocKind, DomainPack, Limit, PlanCase, Requirement, SourceDoc, SourceDocSummary, TestPlan, TestPlanSummary } from '@planner/types';
