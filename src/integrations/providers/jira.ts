@@ -126,16 +126,40 @@ async function fileOrComment(a: Alert, t: AlertTest, target: ProviderTarget, ctx
     return resultFrom(res, host, `commented on ${open}`, target.secrets);
   }
   const extra = String(target.config.labels ?? '').split(',').map((l) => l.trim().replace(/\s+/g, '-')).filter(Boolean).slice(0, 10);
-  const summary = clip(`[healwright] ${t.testName} ${a.kind === 'test.flaky' ? 'is flaky' : 'is failing'}`, 250).replace(/[\r\n]+/g, ' ');
-  const res = await call('POST', '/rest/api/2/issue', {
-    fields: {
+  // The team's learned defect style, when the workspace has one (flaky alerts keep the plain format: they are not product bugs).
+  const styled = a.kind === 'test.failed' ? ctx.styledIssue?.(t) : undefined;
+  let fields: Record<string, unknown>;
+  if (styled) {
+    const f = styled.fields;
+    fields = {
+      project: { key: String(target.config.projectKey) },
+      issuetype: { name: f.issueType || String(target.config.issueType || 'Bug') },
+      summary: clip(styled.summary, 250).replace(/[\r\n]+/g, ' '),
+      description: styled.description,
+      // 'healwright' stays so the team can find automated filings; the integration's extra labels too.
+      labels: [...new Set(['healwright', ...f.labels.map((l) => l.trim().replace(/\s+/g, '-')), ...extra])].filter(Boolean).slice(0, 20),
+      ...(f.priority ? { priority: { name: f.priority } } : {}),
+      ...(f.components.length ? { components: f.components.map((name) => ({ name })) } : {}),
+      ...(f.environment ? { environment: f.environment } : {}),
+      ...(f.severity && styled.severityField ? { [styled.severityField]: { value: f.severity } } : {}),
+    };
+  } else {
+    const summary = clip(`[healwright] ${t.testName} ${a.kind === 'test.flaky' ? 'is flaky' : 'is failing'}`, 250).replace(/[\r\n]+/g, ' ');
+    fields = {
       project: { key: String(target.config.projectKey) },
       issuetype: { name: String(target.config.issueType || 'Bug') },
       summary,
       description: description(a, t),
       labels: ['healwright', ...extra],
-    },
-  });
+    };
+  }
+  let res = await call('POST', '/rest/api/2/issue', { fields });
+  // A styled field the project rejects (a priority or component that no longer exists): file it plainly rather than not at all.
+  if (styled && res.status === 400) {
+    const { priority: _p, components: _c, environment: _e, ...rest } = fields;
+    for (const k of Object.keys(rest)) if (k.startsWith('customfield_')) delete rest[k];
+    res = await call('POST', '/rest/api/2/issue', { fields: rest });
+  }
   const r = resultFrom(res, host, '', target.secrets);
   if (!r.ok) return r;
   const key = (JSON.parse(res.text || '{}') as { key?: string }).key;

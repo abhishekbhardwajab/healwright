@@ -10,13 +10,15 @@ import type { AlertState, Delivery, Integration } from '../integrations/types.js
 import type { Environment } from '../envs/types.js';
 import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js';
+import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
+import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, LogStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore {}
 
 /** Connected logging tools and the team's known errors, per workspace. A database adapter keys known errors by (tenant, workspace, fingerprint). */
 export interface LogStore {
@@ -29,6 +31,39 @@ export interface LogStore {
   /** Past LOG_LIMITS.knownPerWorkspace, the least recently seen undecided errors are dropped. */
   saveKnownError(k: KnownLogError): KnownLogError;
   deleteKnownError(workspaceId: string, fingerprint: string): boolean;
+}
+
+/**
+ * Script suites (existing test code in any language, run on demand or on a
+ * schedule) and their runs. A database adapter keys both by (tenant,
+ * workspace); run logs over the inline tail live in files or object storage.
+ */
+export interface ScriptStore {
+  /** All suites, or one workspace's (oldest first). */
+  listSuites(workspaceId?: string): ScriptSuite[];
+  getSuite(id: string): ScriptSuite | undefined;
+  saveSuite(s: ScriptSuite): ScriptSuite;
+  /** Also drops the suite's runs. */
+  deleteSuite(id: string): boolean;
+  saveScriptRun(r: ScriptRun): ScriptRun;
+  getScriptRun(id: string): ScriptRun | undefined;
+  /** Newest first. */
+  listScriptRuns(q: { workspaceId: string; suiteId?: string; limit?: number }): ScriptRun[];
+}
+
+/**
+ * Team defect style per workspace (learned profile) and drafts waiting for
+ * review. A database adapter keys both by (tenant, workspace).
+ */
+export interface DefectStyleStore {
+  getDefectStyle(workspaceId: string): DefectStyleProfile | undefined;
+  saveDefectStyle(p: DefectStyleProfile): DefectStyleProfile;
+  deleteDefectStyle(workspaceId: string): boolean;
+  getDefectDraft(id: string): DefectDraft | undefined;
+  /** Keeps the newest MAX_DRAFTS_PER_WORKSPACE drafts per workspace. */
+  saveDefectDraft(d: DefectDraft): DefectDraft;
+  /** Newest first. */
+  listDefectDrafts(workspaceId: string, limit?: number): DefectDraft[];
 }
 
 /** Exception handling settings per workspace (rules, built-in choices). A database adapter keys them by (tenant, workspace). */
@@ -191,14 +226,21 @@ interface Db {
   logSources: Record<string, LogSource>;
   /** key: `${workspaceId}|${fingerprint}` */
   knownErrors: Record<string, KnownLogError>;
+  suites: Record<string, ScriptSuite>;
+  scriptRuns: Record<string, ScriptRun>;
+  /** key: workspaceId */
+  defectStyles: Record<string, DefectStyleProfile>;
+  defectDrafts: Record<string, DefectDraft>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, logSources: {}, knownErrors: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
 /** Oldest run records are dropped past this many (per store, i.e. per tenant). */
 export const MAX_RUN_RECORDS = 50_000;
+/** Script runs kept per suite (oldest dropped first). */
+export const MAX_SCRIPT_RUNS_PER_SUITE = 200;
 /** Delivery log entries kept per integration. */
 export const MAX_DELIVERIES_PER_INTEGRATION = 50;
 
@@ -336,6 +378,9 @@ export class JsonFileStore implements Store {
     for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
     delete this.db.exceptionPolicies[id];
+    for (const s of this.listSuites(id)) this.deleteSuite(s.id);
+    delete this.db.defectStyles[id];
+    for (const d of this.listDefectDrafts(id, Infinity)) delete this.db.defectDrafts[d.id];
     this.flush();
     return had;
   }
@@ -501,6 +546,22 @@ export class JsonFileStore implements Store {
     const had = !!this.db.knownErrors[key]; delete this.db.knownErrors[key]; this.flush(); return had;
   }
 
+  // --- team defect style ----------------------------------------------------------------
+  getDefectStyle(workspaceId: string) { return this.db.defectStyles[workspaceId]; }
+  saveDefectStyle(p: DefectStyleProfile) { this.db.defectStyles[p.workspaceId] = p; this.flush(); return p; }
+  deleteDefectStyle(workspaceId: string) { const had = !!this.db.defectStyles[workspaceId]; delete this.db.defectStyles[workspaceId]; this.flush(); return had; }
+  getDefectDraft(id: string) { return this.db.defectDrafts[id]; }
+  saveDefectDraft(d: DefectDraft) {
+    this.db.defectDrafts[d.id] = d;
+    const mine = this.listDefectDrafts(d.workspaceId, Infinity);
+    for (const old of mine.slice(MAX_DRAFTS_PER_WORKSPACE)) delete this.db.defectDrafts[old.id];
+    this.flush();
+    return d;
+  }
+  listDefectDrafts(workspaceId: string, limit = 50) {
+    return Object.values(this.db.defectDrafts).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+  }
+
   listDocs(workspaceId: string) { return Object.values(this.db.planDocs).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
   getDoc(id: string) { return this.db.planDocs[id]; }
   saveDoc(d: SourceDoc) { d.updatedAt = Date.now(); this.db.planDocs[d.id] = d; this.flush(); return d; }
@@ -513,6 +574,35 @@ export class JsonFileStore implements Store {
   getPlan(id: string) { return this.db.plans[id]; }
   savePlan(p: TestPlan) { p.updatedAt = Date.now(); this.db.plans[p.id] = p; this.flush(); return p; }
   deletePlan(id: string) { const had = !!this.db.plans[id]; delete this.db.plans[id]; this.flush(); return had; }
+
+  listSuites(workspaceId?: string) { return Object.values(this.db.suites).filter((s) => !workspaceId || s.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getSuite(id: string) { return this.db.suites[id]; }
+  saveSuite(s: ScriptSuite) { this.db.suites[s.id] = s; this.flush(); return s; }
+  deleteSuite(id: string) {
+    const had = !!this.db.suites[id];
+    delete this.db.suites[id];
+    for (const [k, r] of Object.entries(this.db.scriptRuns)) if (r.suiteId === id) delete this.db.scriptRuns[k];
+    this.flush();
+    return had;
+  }
+  saveScriptRun(r: ScriptRun) {
+    const isNew = !this.db.scriptRuns[r.id];
+    this.db.scriptRuns[r.id] = r;
+    if (isNew) {
+      const mine = Object.values(this.db.scriptRuns).filter((x) => x.suiteId === r.suiteId);
+      if (mine.length > MAX_SCRIPT_RUNS_PER_SUITE) {
+        mine.sort((a, b) => a.queuedAt - b.queuedAt);
+        for (const old of mine.slice(0, mine.length - MAX_SCRIPT_RUNS_PER_SUITE)) delete this.db.scriptRuns[old.id];
+      }
+    }
+    this.flush();
+    return r;
+  }
+  getScriptRun(id: string) { return this.db.scriptRuns[id]; }
+  listScriptRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
+    return Object.values(this.db.scriptRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
+      .sort((a, b) => b.queuedAt - a.queuedAt).slice(0, q.limit ?? 100);
+  }
 }
 
 /**

@@ -32,9 +32,11 @@ export type AlertKind =
   /** One message per uploaded CI run, with totals. */
   | 'ci.summary'
   /** Visual snapshot steps whose screenshot no longer matches the approved baseline. */
-  | 'visual.changed';
+  | 'visual.changed'
+  /** A script suite (existing tests in any language) finished a run. */
+  | 'suite.run';
 
-export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed'];
+export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run'];
 export const isAlertKind = (k: unknown): k is AlertKind => ALERT_KINDS.includes(k as AlertKind);
 
 export const ALERT_LABELS: Record<AlertKind, string> = {
@@ -45,6 +47,7 @@ export const ALERT_LABELS: Record<AlertKind, string> = {
   'heal.applied': 'AI fixes applied automatically',
   'ci.summary': 'CI run summary',
   'visual.changed': 'Visual changes',
+  'suite.run': 'Script suite results',
 };
 
 export interface AlertTest {
@@ -107,9 +110,32 @@ export interface Alert {
   visuals?: AlertVisual[];
   /** ci.summary only. */
   totals?: RunBatch['totals'];
-  links: { dashboard?: string; run?: string };
+  /** suite.run only. */
+  suite?: AlertSuiteRun;
+  links: { dashboard?: string; run?: string; /** suite.run: the run in the studio. */ suiteRun?: string };
   /** Sent from "Send test message"; providers that create things (Jira) must not. */
   test?: boolean;
+}
+
+/** suite.run only: the script suite run being reported. */
+export interface AlertSuiteRun {
+  suiteId: string;
+  suiteName: string;
+  runId: string;
+  status: 'passed' | 'failed' | 'error' | 'timeout' | 'cancelled';
+  trigger: 'manual' | 'schedule' | 'api';
+  /** "Every weekday at 07:00", for scheduled runs. */
+  schedule?: string;
+  framework?: string;
+  durationMs: number;
+  exitCode?: number | null;
+  reason?: string;
+  commit?: string;
+  totals: { total: number; passed: number; failed: number; skipped: number; flaky: number };
+  /** Failed tests, first ones only. */
+  failures: Array<{ name: string; error?: string }>;
+  /** Status changed from the previous run ("was passing"). */
+  previous?: string;
 }
 
 /** Per-integration conditions on top of its event list. */
@@ -210,6 +236,21 @@ export interface ProviderContext {
   };
   /** Tell healwright an issue was filed for this test, so server logs can learn which error it is about. */
   issueFiled?(t: AlertTest, issueKey: string, issueUrl?: string): void;
+  /**
+   * The workspace's learned defect style, when it has one and the team uses it
+   * for alerts: the issue to file for a failing test, written the team's way.
+   * Unset or undefined = the provider's own format.
+   */
+  styledIssue?(t: AlertTest): StyledIssue | undefined;
+}
+
+/** A defect written in the team's style (see src/defects). */
+export interface StyledIssue {
+  summary: string;
+  description: string;
+  fields: { issueType: string; priority?: string; severity?: string; labels: string[]; components: string[]; environment?: string };
+  /** Jira field id for severity, when the team's project has one. */
+  severityField?: string;
 }
 
 /**

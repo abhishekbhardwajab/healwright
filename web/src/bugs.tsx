@@ -1,6 +1,7 @@
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
-import { bugsApi, type BugCandidate, type BugReport, type Role } from './api';
+import { bugsApi, defectsApi, type BugCandidate, type BugReport, type DefectDraft, type Role } from './api';
+import { DraftReview } from './defects';
 import { Btn } from './panels';
 
 const when = (ts: number) => new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -24,10 +25,11 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<React.ReactNode>(null);
   const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<{ draft: DefectDraft; jira: Array<{ id: string; name: string }>; learned: boolean } | null>(null);
   useEffect(() => { bugsApi.list(workspace.id).then((l) => { setList(l); setRunId((r) => r ?? l[0]?.runId ?? null); }).catch((e) => setError(e.message)); }, [workspace.id, refreshKey]);
   useEffect(() => { if (initialRun) setRunId(initialRun); }, [initialRun]);
   useEffect(() => {
-    setData(null); setNotice(null); setError(null);
+    setData(null); setNotice(null); setError(null); setDraft(null);
     if (runId) bugsApi.report(runId).then((d) => { setData(d); setTitle(d.report.title); }).catch((e) => setError(e.message));
   }, [runId]);
 
@@ -42,6 +44,10 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
     setBusy(true); setError(null);
     try { const r = await bugsApi.fileJira(runId!, integrationId, title); setNotice(r.url ? <>Filed <a className="underline" href={r.url} target="_blank" rel="noreferrer" data-testid="bug-issue">{r.key}</a>. Later failures of this test are added to it as comments.{r.linkedLogErrors ? ` The server error${r.linkedLogErrors > 1 ? 's' : ''} at the failing step now count${r.linkedLogErrors > 1 ? '' : 's'} as ${r.key} on later runs (review it on Server logs).` : ''}</> : 'Filed in Jira.'); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+  const writeDraft = async () => {
+    setBusy(true); setError(null);
+    try { setDraft(await defectsApi.draft(runId!)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const b = data?.report;
 
@@ -68,10 +74,12 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
             {list && !list.length && !initialRun && <div className="text-xs text-slate-500 border border-dashed border-slate-300 rounded p-3" data-testid="bug-empty">No failed runs in the last 30 days. Nice.</div>}
           </div>
           <div className="flex-1 min-w-0">
-            {b && (
+            {draft && <DraftReview draft={draft.draft} jira={draft.jira} canEdit={canEdit} learned={draft.learned} onClose={() => setDraft(null)} />}
+            {b && !draft && (
               <div className="bg-white border border-slate-200 rounded p-4 space-y-3 text-sm" data-testid="bug-report">
                 <input data-testid="bug-title" className="inp font-semibold !text-base" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Bug title" />
                 <div className="flex flex-wrap gap-2">
+                  {canEdit && <Btn data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}>✍️ Write in our team's style</Btn>}
                   <Btn data-testid="bug-copy" variant="primary" onClick={() => void copy()}>Copy as Markdown</Btn>
                   <Btn data-testid="bug-download" onClick={download}>Download .md</Btn>
                   {canEdit && data!.jira.map((j) => <Btn key={j.id} data-testid="bug-jira" disabled={busy} onClick={() => void file(j.id)}>File in {j.name}</Btn>)}

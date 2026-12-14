@@ -56,9 +56,13 @@ interface StepsProps {
   onComment?: (stepId: string) => void;
   /** View-only (viewer role): no editing controls. */
   readOnly?: boolean;
+  /** Show a step's screenshot large in the browser area (instead of opening it in a new tab). */
+  onShowShot?: (index: number) => void;
+  /** The step whose screenshot is shown large, highlighted in the list. */
+  shownShot?: number | null;
 }
 
-export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAssertOn, canReplay, commentCounts, onComment, readOnly }: StepsProps) {
+export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAssertOn, canReplay, commentCounts, onComment, readOnly, onShowShot, shownShot }: StepsProps) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const move = (from: number, to: number) => {
     if (to < 0 || to >= actions.length || from === to) return;
@@ -118,11 +122,16 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {onComment && <Btn onClick={() => onComment(a.id)}>Comment</Btn>}
               </div>}
             </div>
-            {(r?.screenshot || a.metadata.screenshot) && (
-              <a href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer">
-                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt="" className="w-20 h-12 object-cover object-top rounded border border-slate-200" />
+            {(r?.screenshot || a.metadata.screenshot) && (onShowShot ? (
+              <button type="button" data-testid="step-shot" onClick={() => onShowShot(i)} title="Show this step's screenshot in the browser area"
+                className={`shrink-0 self-start rounded border ${shownShot === i ? 'border-indigo-500 ring-2 ring-indigo-300' : 'border-slate-200 hover:border-indigo-400'}`}>
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="block w-20 h-12 object-cover object-top rounded" />
+              </button>
+            ) : (
+              <a href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer" className="shrink-0 self-start">
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="w-20 h-12 object-cover object-top rounded border border-slate-200" />
               </a>
-            )}
+            ))}
           </li>
         );
       })}
@@ -382,6 +391,10 @@ function FlowChildren({ results }: { results: NonNullable<Execution['steps'][num
     </ol>
   );
 }
+const CHANNEL_LABEL: Record<NonNullable<Execution['channel']>, string> = {
+  chrome: 'Chrome', 'chrome-beta': 'Chrome Beta', 'chrome-dev': 'Chrome Dev', 'chrome-canary': 'Chrome Canary',
+  msedge: 'Edge', 'msedge-beta': 'Edge Beta', 'msedge-dev': 'Edge Dev', 'msedge-canary': 'Edge Canary',
+};
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 
 export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onRerunSameData, onBugReport, aiEnabled = false, onExplainA11y, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onRerunSameData?: () => void; onBugReport?: () => void; aiEnabled?: boolean; onExplainA11y?: (ruleId: string) => Promise<void>; onApproveSnapshot?: (stepIndex: number) => void }) {
@@ -394,7 +407,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       <div className="flex items-center gap-2">
         <StatusBadge status={execution.status} />
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
-        {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{BROWSER_LABEL[execution.browser]}</span>}
+        {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{execution.channel ? CHANNEL_LABEL[execution.channel] : BROWSER_LABEL[execution.browser]}{execution.browserVersion ? ` ${execution.browserVersion.split('.')[0]}` : ''}</span>}
         {execution.device && <span data-testid="exec-device" className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700" title="Device this run used">📱 {execution.device}</span>}
         {execution.attempt && execution.attempt > 1 && <span data-testid="exec-attempt" className="text-[11px] px-1.5 rounded bg-amber-100 text-amber-800" title="Whole-test re-run after a failure">Attempt {execution.attempt}</span>}
         {execution.quarantined && <span data-testid="exec-quarantined" className="text-[11px] px-1.5 rounded bg-slate-600 text-white" title="This test is quarantined: its failures do not fail CI builds or send alerts">Quarantined</span>}

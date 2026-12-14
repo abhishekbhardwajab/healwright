@@ -31,7 +31,7 @@ import { normalizeAction, normalizeActions, normalizeName, normalizeVariables } 
 import { newId, describeAction, type Action, type Execution, type ExecutionOptions, type TestCase } from '../model/actions.js';
 import { decideRetry, retryDelayFor, isRetryOn, MAX_RETRIES, MAX_RETRY_DELAY_MS, type RetryPolicy } from '../triage/retry.js';
 import { sanitizeQuarantine } from '../model/quarantine.js';
-import { browserInfo, browserInstalled, browserLabel, closeBrowser, isBrowserName, liveBrowserAvailable } from '../recorder/browser.js';
+import { BROWSER_CHANNELS, browserInfo, browserInstalled, browserLabel, channelInfo, channelInstallHint, channelInstalled, channelLabel, closeBrowser, isBrowserChannel, isBrowserName, liveBrowserAvailable, playwrightVersion } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { AiUnavailableError } from '../ai/types.js';
 import { aiFromEnv } from '../ai/claude.js';
@@ -41,7 +41,8 @@ import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from
 import { Access, HttpError, notFound } from '../team/access.js';
 import { GridHub, gridOptionsFromEnv } from '../grid/hub.js';
 import { relaysFromEnv } from '../grid/nodes.js';
-import { mountGridApi, mountGridWebDriver } from '../grid/routes.js';
+import { handlePlaywrightUpgrade, mountGridApi, mountGridWebDriver } from '../grid/routes.js';
+import { PLAYWRIGHT_PATH, PlaywrightGateway, PlaywrightServers, playwrightServersFromEnv } from '../grid/playwright.js';
 import { FileGridStore, type GridSessionStore } from '../grid/store.js';
 import type { GridOptions } from '../grid/types.js';
 import { AUTH_MODES, LocalAuthProvider, NoAuthProvider, ProxyAuthProvider, SsoAuthProvider, type AuthMode, type AuthProvider, type Principal, type ProxyAuthOptions } from '../team/auth.js';
@@ -67,8 +68,14 @@ import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
 import { SessionCache } from '../flows/sessions.js';
 import { NETWORK_PRESETS, NetworkRuleError, checkNetworkRules } from '../network/rules.js';
 import { mountBugRoutes } from './bugs.js';
+import { mountDefectRoutes } from './defects.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
+import { mountScriptRoutes } from './scripts.js';
+import { ScriptService } from '../scripts/service.js';
+import { DockerExecutor, LocalProcessExecutor, type DockerExecutorOptions, type ScriptExecutor } from '../scripts/executor.js';
+import { FileSuiteSourceStore, type SuiteSourceStore } from '../scripts/sources.js';
+import { issueToken } from '../team/auth.js';
 import { createHttpClient } from '../integrations/http.js';
 import { BUILTIN_PROVIDERS } from '../integrations/providers/index.js';
 import type { IntegrationProvider } from '../integrations/types.js';
@@ -169,7 +176,54 @@ export interface ServerConfig {
    * The WebDriver grid at /wd/hub (Selenium, WebdriverIO, Appium clients in
    * any language). Default from GRID_* env (see docs/GRID.md); false turns it off.
    */
-  grid?: (GridOptions & { store?: GridSessionStore }) | false;
+  grid?: (GridOptions & { store?: GridSessionStore; playwrightServers?: Record<string, string> }) | false;
+  /** Script suites (existing tests in any language, on demand and on a schedule). Default: off (see scriptsFromEnv). */
+  scripts?: ScriptsConfig | false;
+}
+
+/** Script suites: existing tests in any language, run here and on a schedule. See docs/SCRIPTS.md. */
+export interface ScriptsConfig {
+  /** "docker" (a container per run), "local" (a child process on this machine), or your own executor. */
+  executor: 'docker' | 'local' | ScriptExecutor;
+  docker?: DockerExecutorOptions;
+  /** Where uploaded suite files are kept. Default: <dataDir>/suites. */
+  sources?: SuiteSourceStore;
+  /** Suite runs at once. Default SCRIPTS_MAX_RUNNING, else 2. */
+  maxRunning?: number;
+  /** Scheduler tick in ms; 0 turns schedules off (tests). Default 20 s. */
+  tickMs?: number;
+  /** Grid address as runs see it. Default: http://127.0.0.1:<port>/wd/hub for local runs; none for docker unless SCRIPTS_GRID_URL is set. */
+  gridUrl?: string;
+  /** Host variables runs also see (e.g. a proxy). */
+  passEnv?: string[];
+  /** Private git hosts runs may clone from. */
+  gitAllowedHosts?: string[];
+  maxUploadBytes?: number;
+  maxTimeoutMinutes?: number;
+}
+
+/** Script suites from SCRIPTS_* env. Off unless asked for, except for one person on their own machine. */
+export function scriptsFromEnv(opts: { loopback: boolean; authMode: string }): ScriptsConfig | false {
+  const mode = (process.env.SCRIPTS ?? (opts.loopback && opts.authMode === 'none' ? 'local' : 'off')).toLowerCase();
+  if (mode === 'off' || mode === 'false') return false;
+  if (mode !== 'docker' && mode !== 'local') throw new Error('SCRIPTS must be docker, local or off');
+  if (mode === 'local' && (!opts.loopback || opts.authMode !== 'none') && process.env.SCRIPTS_ALLOW_LOCAL !== 'true') {
+    throw new Error('SCRIPTS=local runs suite commands on this machine without isolation. On a shared studio use SCRIPTS=docker, or set SCRIPTS_ALLOW_LOCAL=true if every workspace owner is trusted with this machine.');
+  }
+  const list = (v?: string) => v?.split(',').map((x) => x.trim()).filter(Boolean);
+  return {
+    executor: mode,
+    docker: {
+      bin: process.env.SCRIPTS_DOCKER_BIN, memory: process.env.SCRIPTS_DOCKER_MEMORY, cpus: process.env.SCRIPTS_DOCKER_CPUS,
+      network: process.env.SCRIPTS_DOCKER_NETWORK, user: process.env.SCRIPTS_DOCKER_USER, addHosts: list(process.env.SCRIPTS_DOCKER_ADD_HOSTS),
+    },
+    maxRunning: Number(process.env.SCRIPTS_MAX_RUNNING) > 0 ? Number(process.env.SCRIPTS_MAX_RUNNING) : undefined,
+    gridUrl: process.env.SCRIPTS_GRID_URL,
+    passEnv: list(process.env.SCRIPTS_PASS_ENV),
+    gitAllowedHosts: list(process.env.SCRIPTS_GIT_ALLOWED_HOSTS),
+    maxUploadBytes: Number(process.env.SCRIPTS_MAX_UPLOAD_MB) > 0 ? Number(process.env.SCRIPTS_MAX_UPLOAD_MB) * 1048576 : undefined,
+    maxTimeoutMinutes: Number(process.env.SCRIPTS_MAX_TIMEOUT_MINUTES) > 0 ? Number(process.env.SCRIPTS_MAX_TIMEOUT_MINUTES) : undefined,
+  };
 }
 
 export interface LogsConfig {
@@ -384,6 +438,8 @@ export async function startServer(cfg: ServerConfig) {
   });
   const gridDeps = gridHub && gridStore ? { hub: gridHub, store: gridStore, tenant: tenantId, auth, access, limiter, limitKey } : undefined;
   if (gridDeps) mountGridWebDriver(app, gridDeps);
+  const gateway = gridHub ? new PlaywrightGateway({ hub: gridHub, servers: new PlaywrightServers({ ...playwrightServersFromEnv(), ...(cfg.grid ? cfg.grid.playwrightServers ?? {} : {}) }), network }) : undefined;
+  if (gridHub && gateway) gridHub.playwrightVersions = () => gateway.versions();
 
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
@@ -402,6 +458,12 @@ export async function startServer(cfg: ServerConfig) {
     const upgrade = String(req.headers.upgrade ?? '').toLowerCase();
     if (upgrade === 'websocket' && (req.url ?? '').split('?')[0] === '/ws') {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+      return;
+    }
+    if (upgrade === 'websocket' && (req.url ?? '').split('?')[0] === PLAYWRIGHT_PATH) {
+      if (!hostOk(req as unknown as express.Request)) { socket.destroy(); return; }
+      if (gridDeps && gateway) handlePlaywrightUpgrade({ ...gridDeps, gateway }, req, socket, head);
+      else PlaywrightGateway.refuse(socket, 404, 'The grid is off on this server');
       return;
     }
     // Clients such as Java's HTTP client offer an HTTP/2 upgrade ("Upgrade: h2c") on
@@ -520,6 +582,27 @@ export async function startServer(cfg: ServerConfig) {
   mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; },
     learn: logService ? (ws, findings, step, key, url, by) => logService.learnFromIssue(ws, findings, step, key, url, by, 'bug-report') : undefined });
+  let scripts: ScriptService | undefined;
+  let listenPort = 0;
+  if (cfg.scripts) {
+    const sc = cfg.scripts;
+    const executor: ScriptExecutor = typeof sc.executor === 'object' ? sc.executor : sc.executor === 'docker' ? new DockerExecutor(sc.docker) : new LocalProcessExecutor();
+    const sources = sc.sources ?? new FileSuiteSourceStore(path.join(cfg.dataDir, 'suites'));
+    scripts = new ScriptService({
+      store, tenant: tenantId, keys: secretKeys, executor, sources, runsDir: path.join(cfg.dataDir, 'script-runs'), alerts, publicUrl: ic?.publicUrl,
+      maxRunning: sc.maxRunning, tickMs: sc.tickMs, passEnv: sc.passEnv, git: { allowedHosts: sc.gitAllowedHosts }, maxTimeoutMinutes: sc.maxTimeoutMinutes,
+      broadcast: (ws, msg) => broadcastTo(ws, msg),
+      gridUrl: () => (!gridHub ? undefined : sc.gridUrl ?? (executor.id === 'local' || sc.docker?.network === 'host' ? `http://127.0.0.1:${listenPort}/wd/hub` : undefined)),
+      gridCredential: (userId, ttl) => {
+        if (auth.mode === 'none') return cfg.token ? { token: cfg.token, revoke: () => {} } : undefined;
+        const t = issueToken(store, userId, 'api', 'Script suite run (temporary)', ttl);
+        return { token: t.secret, revoke: () => { store.deleteToken(t.id); } };
+      },
+    });
+    mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
+  }
+  mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, ai, artifactsDir,
+    finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (logService) mountLogRoutes(app, { store, access, wrap, who, logs: logService, http: logHttp!, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
@@ -888,6 +971,12 @@ export async function startServer(cfg: ServerConfig) {
       if (options.browser !== 'chromium' && liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${browserLabel(options.browser)}.`);
       if (!browserInstalled(options.browser)) throw new Error(`${browserLabel(options.browser)} is not installed on the studio's machine. Install it with "npx playwright install --with-deps ${options.browser}".`);
     }
+    if (options.channel !== undefined) {
+      if (!isBrowserChannel(options.channel)) throw new Error(`channel must be one of ${BROWSER_CHANNELS.join(', ')}`);
+      if ((options.browser ?? 'chromium') !== 'chromium') throw new Error('A browser channel (Chrome, Edge) needs the Chromium engine');
+      if (liveSessionId) throw new Error(`Replaying inside the recording session uses its Chromium browser; turn off "run in the recording session" to run in ${channelLabel(options.channel)}.`);
+      if (!channelInstalled(options.channel)) throw new Error(`${channelInstallHint(options.channel)} (on the studio's machine)`);
+    }
     const live = liveSessionId ? session(req, liveSessionId) : undefined;
     const vault = new SecretVault();
     const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
@@ -1129,7 +1218,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false } })));
   app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
     if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
@@ -1216,8 +1305,10 @@ export async function startServer(cfg: ServerConfig) {
 
   await new Promise<void>((r) => server.listen(cfg.port, cfg.host ?? '127.0.0.1', r));
   const port = (server.address() as { port: number }).port;
+  listenPort = port;
   return {
     port,
+    scripts,
     store,
     sessions,
     access,
@@ -1226,7 +1317,9 @@ export async function startServer(cfg: ServerConfig) {
     grid: gridHub,
     async close() {
       closing = true;
+      await scripts?.close();
       await gridHub?.close();
+      gateway?.close();
       for (const s of sessions.values()) await s.stop();
       // Let in-flight alert deliveries finish (bounded: they retry for up to ~15 s).
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);
@@ -1302,7 +1395,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   // A promise nobody awaited that fails (a browser closed mid-step, a socket gone) must not take the
   // whole studio down with every running test: log it and keep serving.
   process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined }).then((s) => {
+  let scripts: ScriptsConfig | false;
+  try { scripts = scriptsFromEnv({ loopback: isLoopback, authMode }); } catch (e) { console.error((e as Error).message); process.exit(1); }
+  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
@@ -1313,6 +1408,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       if (authMode === 'sso' && !sso.policy?.admins?.length && !s.store.listUsers().some((u) => u.admin && u.id !== 'local')) console.warn('No administrator yet: set AUTH_ADMINS=<your email> so the first sign-in can become admin.');
     }
     console.log(`Demo site: http://${shown}:${s.port}/fixtures/index.html`);
+    if (s.scripts) console.log(`Script suites: on (${s.scripts.describeExecutor()})`);
     if (s.grid) console.log(`WebDriver grid: http://${shown}:${s.port}/wd/hub (${s.grid.browsers().map((b) => `${b.browserName} ${b.version ?? ''}`.trim()).join(', ') || 'no local browsers: install chromedriver'}${s.grid.relays.length ? `; relays: ${s.grid.relays.map((r) => r.name).join(', ')}` : ''})`);
   });
   const shutdown = async () => { await closeBrowser(); process.exit(0); };

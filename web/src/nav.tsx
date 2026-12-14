@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * Page routing and the left-hand navigation.
@@ -9,10 +10,10 @@ import { useEffect, useState } from 'react';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'logs';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'logs'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs'];
 /** Pages listed under "Workspace" in the sidebar. */
-const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'logs'];
+const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
@@ -44,6 +45,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   tests: { label: 'Tests', icon: '🗂️', title: 'Tests', blurb: 'Every test in this workspace, with its last result' },
   studio: { label: 'Recorder', icon: '⏺️', title: 'Recorder', blurb: 'Record in a browser, edit steps, replay' },
   runs: { label: 'Runs', icon: '▶️', title: 'Runs', blurb: 'Recent runs from the studio and CI' },
+  scripts: { label: 'Script suites', icon: '🧪', title: 'Script suites', blurb: 'Run the tests you already have, in any language, on a schedule, with results sent to Slack, Teams or email' },
   bugs: { label: 'Bug reports', icon: '🐞', title: 'Bug reports', blurb: 'Ready-to-file bug reports from failed runs' },
   dashboard: { label: 'Dashboard', icon: '📊', title: 'Dashboard', blurb: 'Pass rates, flaky tests and self-heal history' },
   ci: { label: 'Run in CI', icon: '🔁', title: 'Run in CI', blurb: 'Run tests on every push and send results back here' },
@@ -52,6 +54,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   grid: { label: 'Grid', icon: '🕸', title: 'Grid', blurb: 'Run Selenium, WebdriverIO and Appium tests from any language here, with logs, screenshots and video' },
   network: { label: 'Network', icon: '🛰', title: 'Network', blurb: 'Block, fake or slow down what the page talks to' },
   logs: { label: 'Server logs', icon: '🪵', title: 'Server logs', blurb: 'Errors from Splunk, Grafana Loki, Datadog or Elasticsearch next to the step they happened in, and what the team decided about each one' },
+  defects: { label: 'Defect style', icon: '✍️', title: 'Team defect style', blurb: 'Learn how your team writes bugs in Jira, and file new ones the same way' },
   exceptions: { label: 'Exceptions', icon: '⚡', title: 'Exception handling', blurb: 'What happens when a step fails: retry, recover, continue or fail, per step, test or workspace' },
 };
 
@@ -66,7 +69,7 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
   items?: Partial<Record<Page, { badge?: string; hidden?: boolean }>>;
   recording: boolean;
 }) {
-  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'bugs', 'dashboard'];
+  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'bugs', 'dashboard'];
   const link = (it: NavItem, active: boolean) => (
     <button key={it.testid} data-testid={it.testid} title={it.hint} aria-current={active ? 'page' : undefined}
       onClick={() => (it.page ? go(it.page) : it.onClick?.())}
@@ -111,17 +114,56 @@ export function PageHeader({ page, children, title }: { page: Page; children?: R
 /** A small dropdown menu of secondary actions ("More"). */
 export function MenuButton({ label, children, testid, disabled }: { label: React.ReactNode; children: (close: () => void) => React.ReactNode; testid?: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    // Scrolling the page or a panel would leave the menu floating away from its button.
+    const onScroll = (e: Event) => { if (!menu.current?.contains(e.target as Node)) close(); };
     const t = setTimeout(() => window.addEventListener('click', close), 0);
-    return () => { clearTimeout(t); window.removeEventListener('click', close); };
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('click', close);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  // The menu is drawn in a layer over the whole page (a portal), so a panel that
+  // scrolls or clips its content cannot cut it off. It lines up with the button
+  // and flips left or up when there is no room, staying inside the window.
+  useLayoutEffect(() => {
+    if (!open) { setPos(null); return; }
+    const b = btn.current?.getBoundingClientRect();
+    const m = menu.current;
+    if (!b || !m) return;
+    const gap = 4, edge = 8;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = m.offsetWidth, h = m.scrollHeight;
+    const left = b.left + w <= vw - edge ? b.left : Math.max(edge, b.right - w);
+    const below = vh - b.bottom - gap - edge, above = b.top - gap - edge;
+    const down = h <= below || below >= above;
+    const maxHeight = Math.max(80, down ? below : above);
+    const top = down ? b.bottom + gap : Math.max(edge, b.top - gap - Math.min(h, maxHeight));
+    setPos({ left: Math.min(left, Math.max(edge, vw - w - edge)), top, maxHeight });
   }, [open]);
   return (
     <div className="relative">
-      <button data-testid={testid} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
+      <button ref={btn} data-testid={testid} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
         className="text-xs px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-50 whitespace-nowrap">{label}</button>
-      {open && <div role="menu" className="absolute right-0 mt-1 min-w-48 bg-white border border-slate-200 rounded shadow-lg z-40 py-1" onClick={(e) => e.stopPropagation()}>{children(() => setOpen(false))}</div>}
+      {open && createPortal(
+        <div ref={menu} role="menu" data-testid={testid ? `${testid}-menu` : undefined}
+          className="fixed min-w-48 max-w-[calc(100vw-16px)] overflow-auto bg-white border border-slate-200 rounded shadow-lg z-50 py-1"
+          style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { left: 0, top: 0, visibility: 'hidden' }}
+          onClick={(e) => e.stopPropagation()}>{children(() => setOpen(false))}</div>,
+        document.body,
+      )}
     </div>
   );
 }

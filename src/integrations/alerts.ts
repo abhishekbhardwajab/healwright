@@ -7,7 +7,9 @@ import type { RunBatch, RunRecord } from '../insights/types.js';
 import type { HttpClient } from './http.js';
 import { plural } from './format.js';
 import { openSecrets } from './secrets.js';
-import type { Alert, AlertHeal, AlertKind, AlertTest, AlertVisual, Delivery, DeliveryResult, Integration, IntegrationProvider, PublicIntegration } from './types.js';
+import { buildBugReport } from '../bugs/report.js';
+import { templateDraft } from '../defects/draft.js';
+import type { Alert, AlertHeal, AlertKind, AlertTest, AlertVisual, StyledIssue, Delivery, DeliveryResult, Integration, IntegrationProvider, PublicIntegration } from './types.js';
 
 const MIN = 60_000;
 const DAY = 86_400_000;
@@ -111,8 +113,8 @@ export class AlertService {
   }
 
   /** New runs landed in a workspace (a studio run finished, or a CI results upload). Returns at once. */
-  onRuns(workspaceId: string, runs: RunRecord[], batch?: RunBatch) {
-    const integrations = this.o.store.listIntegrations(workspaceId).filter((i) => i.enabled && this.providers.has(i.kind));
+  onRuns(workspaceId: string, runs: RunRecord[], batch?: RunBatch, opts: { exclude?: Set<string> } = {}) {
+    const integrations = this.o.store.listIntegrations(workspaceId).filter((i) => i.enabled && this.providers.has(i.kind) && !opts.exclude?.has(i.id));
     if (!integrations.length || (!runs.length && !batch)) return;
     let c: Classified;
     try { c = this.classify(workspaceId, runs); } catch (e) { this.warn(`alerts: could not classify runs: ${(e as Error).message}`); return; }
@@ -123,6 +125,27 @@ export class AlertService {
       if (source === 'ci' && !branchMatches(i.filters.branches, ci?.branch)) continue;
       this.enqueue(i.id, () => this.process(i.id, c, { source, ci, batch }));
     }
+  }
+
+  /**
+   * Sends a script suite run report to one integration (the suite chose it, or
+   * the integration subscribes to every suite's results). Queued behind the
+   * integration's other deliveries; resolves with the delivery.
+   */
+  async sendSuiteRun(integrationId: string, suite: NonNullable<Alert['suite']>, extra: { ci?: RunRecord['ci']; runUrl?: string }): Promise<Delivery | undefined> {
+    let out: Delivery | undefined;
+    await this.enqueue(integrationId, async () => {
+      const i = this.o.store.getIntegration(integrationId);
+      const p = i && this.providers.get(i.kind);
+      if (!i || !i.enabled || !p || !p.supportedEvents.includes('suite.run')) return;
+      const icon = suite.status === 'passed' ? '✅' : suite.status === 'failed' ? '❌' : '⚠️';
+      const what = suite.status === 'passed' ? 'passed' : suite.status === 'failed' ? 'failed' : suite.status === 'timeout' ? 'timed out' : suite.status === 'cancelled' ? 'was cancelled' : 'could not run';
+      const counts = suite.totals.total ? ` (${suite.totals.passed + suite.totals.flaky}/${suite.totals.total - suite.totals.skipped} passed)` : '';
+      const alert = this.alert(i, 'suite.run', { source: 'ci', ci: extra.ci }, { tests: [], heals: [], suite, title: `${icon} ${suite.suiteName} ${what}${counts}` });
+      alert.links.suiteRun = extra.runUrl;
+      out = await this.deliver(i, alert);
+    });
+    return out;
   }
 
   /** Resolves when every queued delivery has finished (tests, shutdown). */
@@ -255,6 +278,7 @@ export class AlertService {
       http: this.o.http,
       state: { get: (k: string) => this.o.store.getAlertState(i.id, `p:${k}`), set: (k: string, v: Parameters<Store['setAlertState']>[2]) => this.o.store.setAlertState(i.id, `p:${k}`, v) },
       issueFiled: alert.test ? undefined : (t: AlertTest, key: string, url?: string) => { try { this.o.onIssueFiled?.(i.workspaceId, t, key, url); } catch { /* learning is best-effort */ } },
+      styledIssue: (t: AlertTest) => this.styledIssue(i, t),
     };
     while (attempts < attemptsAllowed) {
       attempts++;
@@ -266,10 +290,30 @@ export class AlertService {
     return this.record(i, alert, r, attempts);
   }
 
+  /** The issue for a failing test in the workspace's learned defect style, if it has one and uses it for alerts. */
+  private styledIssue(i: Integration, t: AlertTest): StyledIssue | undefined {
+    if (i.kind !== 'jira') return undefined;
+    const p = this.o.store.getDefectStyle(i.workspaceId);
+    if (!p || p.version === 0 || !p.fingerprints.length || p.overrides.useForAlerts === false) return undefined;
+    const run = this.o.store.getRun(t.runId);
+    const saved = this.o.store.getTest(t.testId);
+    const test = saved && saved.projectId === i.workspaceId ? saved : { id: t.testId, name: t.testName, actions: [], viewport: { width: 1280, height: 800 } };
+    const base = this.o.publicUrl?.replace(/\/+$/, '');
+    const link = base ? `${base}/?workspace=${encodeURIComponent(i.workspaceId)}&page=bugs&run=${encodeURIComponent(t.runId)}` : undefined;
+    const report = buildBugReport({
+      test, run, workspaceName: this.o.store.getWorkspace(i.workspaceId)?.name, link,
+      history: this.o.store.listRuns({ workspaceId: i.workspaceId, testId: t.testId, limit: 50 }).filter((r) => r.id !== t.runId),
+      stepNames: run?.steps.map((s) => s.name),
+    });
+    // No review step for alerts: the screenshot is linked, not attached.
+    const d = templateDraft({ report, style: p.style, styleVersion: p.version, defaultComponents: p.overrides.defaultComponents, attachScreenshot: false, shotUrl: base ? (x) => `${base}/artifacts/${x}` : undefined, link, id: `alert-${t.runId}`, workspaceId: i.workspaceId });
+    return { summary: d.summary, description: d.description, fields: d.fields, severityField: p.source.integrationId === i.id ? p.source.severityField?.id : undefined };
+  }
+
   private record(i: Integration, alert: Alert, r: DeliveryResult, attempts: number): Delivery {
     const d: Delivery = {
       id: alert.id, integrationId: i.id, workspaceId: i.workspaceId, at: Date.now(), kind: alert.kind, ok: r.ok, attempts,
-      status: r.status, detail: r.detail?.slice(0, 300), tests: alert.tests.length || alert.heals.length, test: alert.test || undefined,
+      status: r.status, detail: r.detail?.slice(0, 300), tests: alert.tests.length || alert.heals.length || alert.suite?.totals.total || 0, test: alert.test || undefined,
     };
     this.o.store.appendDelivery(d);
     const cur = this.o.store.getIntegration(i.id);

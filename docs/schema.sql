@@ -391,12 +391,92 @@ CREATE INDEX ON planner_documents (tenant_id, project_id, created_at DESC);
 CREATE INDEX ON planner_domain_packs (tenant_id, project_id);
 CREATE INDEX ON test_plans (tenant_id, project_id, created_at DESC);
 
+-- Team defect style (learned from the team's Jira defects and from reviewers' corrections)
+CREATE TABLE defect_styles (
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,                        -- workspace
+  version     integer NOT NULL,
+  source      jsonb NOT NULL,                       -- integration, project key, JQL, severity field, counts
+  fingerprints jsonb NOT NULL,                      -- issue shapes (titles, headings, fields), never full descriptions
+  ai_conventions jsonb NOT NULL,
+  overrides   jsonb NOT NULL,
+  corrections jsonb NOT NULL,
+  style       jsonb NOT NULL,                       -- computed profile
+  updated_at  timestamptz NOT NULL,
+  PRIMARY KEY (tenant_id, project_id)
+);
+CREATE TABLE defect_drafts (
+  id          text PRIMARY KEY,
+  tenant_id   uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id  uuid NOT NULL,
+  run_id      text NOT NULL,
+  draft       jsonb NOT NULL,                       -- summary, description, fields, notes, writer, filed
+  created_at  timestamptz NOT NULL
+);
+CREATE INDEX ON defect_drafts (tenant_id, project_id, created_at DESC);
+
 CREATE INDEX ON test_cases (tenant_id, project_id);
 CREATE INDEX ON comments (tenant_id, test_id, created_at);
 CREATE INDEX ON activity_events (tenant_id, project_id, at DESC);
 CREATE INDEX ON activity_events (tenant_id, test_id, at DESC);
 CREATE INDEX ON test_executions (tenant_id, test_id, started_at DESC);
 CREATE INDEX ON execution_logs (execution_id, ts);
+
+-- Script suites: existing tests in any language, run on demand or on a schedule (docs/SCRIPTS.md).
+-- Uploaded files live in object storage keyed by (tenant_id, suite id); run output logs likewise.
+CREATE TABLE script_suites (
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id    uuid NOT NULL,
+  name          text NOT NULL,
+  runtime       text NOT NULL,
+  source        jsonb NOT NULL,                      -- {kind: upload|git|none, ...}
+  config        jsonb NOT NULL,                      -- setup, command, results, env, image, useGrid, timeoutMinutes, notify
+  secret_env    jsonb,                               -- sealed with the tenant key, bound to the suite id
+  enabled       boolean NOT NULL DEFAULT true,
+  created_by    text NOT NULL,
+  created_at    timestamptz NOT NULL,
+  updated_by    text NOT NULL,
+  updated_at    timestamptz NOT NULL
+);
+CREATE TABLE script_schedules (
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  suite_id      text NOT NULL REFERENCES script_suites(id) ON DELETE CASCADE,
+  cron          text NOT NULL,
+  timezone      text NOT NULL DEFAULT 'UTC',
+  enabled       boolean NOT NULL DEFAULT true,
+  env           jsonb,
+  next_run_at   timestamptz,                         -- schedulers claim due rows with FOR UPDATE SKIP LOCKED
+  last_run_at   timestamptz,
+  last_skip     jsonb
+);
+CREATE TABLE script_runs (
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id    uuid NOT NULL,
+  suite_id      text NOT NULL REFERENCES script_suites(id) ON DELETE CASCADE,
+  trigger       text NOT NULL,                       -- manual | schedule | api
+  schedule_id   text,
+  actor_id      text NOT NULL,
+  status        text NOT NULL,                       -- queued | running | passed | failed | error | timeout | cancelled
+  queued_at     timestamptz NOT NULL,
+  started_at    timestamptz,
+  finished_at   timestamptz,
+  exit_code     int,
+  reason        text,
+  commit_sha    text,
+  executor      text NOT NULL,
+  totals        jsonb,
+  tests         jsonb NOT NULL DEFAULT '[]',
+  log_tail      text,
+  batch_id      text,                                -- run_batches row the results went into
+  notified      jsonb
+);
+CREATE INDEX ON script_suites (tenant_id, project_id);
+CREATE INDEX ON script_schedules (next_run_at) WHERE enabled;
+CREATE INDEX ON script_runs (tenant_id, project_id, queued_at DESC);
+CREATE INDEX ON script_runs (suite_id, queued_at DESC);
 
 -- Tenant isolation
 ALTER TABLE test_cases ENABLE ROW LEVEL SECURITY;
