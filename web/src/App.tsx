@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
 import { api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type ChannelInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
+import { StepPlayback, type PlaybackFrame } from './StepPlayback';
+import { describeAction } from '@model/actions';
 import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
@@ -258,6 +260,19 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     if (extra.onlyStep === undefined) setPanel('results');
   })();
   const exec = currentExec ? executions[currentExec] : undefined;
+  // Step-by-step playback in the browser area when no browser is open: the last
+  // run's screenshots (following along while it runs), else the recording's.
+  const [shot, setShot] = useState<number | null>(null);
+  const [playbackHidden, setPlaybackHidden] = useState(false);
+  const runOfDraft = exec && exec.testId === draft.id ? exec : undefined;
+  const playback = useMemo((): { source: 'run' | 'recording'; frames: PlaybackFrame[] } => {
+    const title = (i: number, id?: string) => { const a = (id && draft.actions.find((x) => x.id === id)) || draft.actions[i]; return a ? a.name || describeAction(a) : `Step ${i + 1}`; };
+    const run = (runOfDraft?.steps ?? []).filter((r) => r.screenshot).map((r) => ({ index: r.index, shot: r.screenshot!, title: title(r.index, r.actionId), status: r.status }));
+    if (run.length) return { source: 'run', frames: run };
+    return { source: 'recording', frames: draft.actions.flatMap((a, i) => (a.metadata.screenshot ? [{ index: i, shot: a.metadata.screenshot, title: title(i) }] : [])) };
+  }, [runOfDraft, draft.actions]);
+  // A new run, or another test: follow the newest step again and show the playback.
+  useEffect(() => { setShot(null); setPlaybackHidden(false); }, [runOfDraft?.id, draft.id]);
 
   // ----- AI -----
   const decideHeal = (p: HealProposal, accept: boolean) => guard(async () => {
@@ -473,6 +488,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           )}
           {draft.platform === 'windows' && !recording ? (
             <DesktopAppCard draft={draft} canEdit={canEdit} onChange={(app) => setDraft({ ...draft, app })} />
+          ) : !sessionId && !playbackHidden && playback.frames.length > 0 ? (
+            <StepPlayback frames={playback.frames} source={playback.source} live={playback.source === 'run' && runOfDraft?.status === 'running'}
+              selected={shot} onSelect={setShot} onClose={() => setPlaybackHidden(true)} />
           ) : <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} touch={sessionTouch} registerFrameSink={registerFrameSink} />}
           <div className="text-[11px] text-slate-500 flex gap-3">
             <span>Status: <b data-testid="rec-status">{recording ? (mode === 'record' ? 'Recording' : mode === 'paused' ? 'Paused' : mode === 'assert' ? 'Picking element' : mode) : 'Idle'}</b>{recording && sessionLive ? ' in live window' : ''}</span>
@@ -504,6 +522,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   commentCounts={commentCounts}
                   onComment={draft.id ? (id) => openComments(id) : undefined}
                   onReplay={(o) => run(o)}
+                  onShowShot={(i) => { setShot(i); setPlaybackHidden(false); }}
+                  shownShot={!sessionId && !playbackHidden && playback.frames.length ? (shot ?? playback.frames[playback.frames.length - 1].index) : null}
                   onAssertOn={(i) => { const a = draft.actions[i]; setPick({ target: a.target!, snapshot: {}, pageAlias: a.pageAlias, url: a.metadata.url, insertAt: i + 1 }); }}
                 />
                 {draft.actions.length === 0 && <EmptySteps canEdit={canEdit} recording={recording} />}
