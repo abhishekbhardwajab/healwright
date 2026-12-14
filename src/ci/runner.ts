@@ -317,7 +317,7 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
     options: {
       baseUrl: o.baseUrl ?? o.environment?.baseUrl, ...(o.environment ? { environment: o.environment.name } : {}),
       workers: o.workers, retries: o.retries, retryOn: o.retryOn, ...(o.retryDelayMs ? { retryDelayMs: o.retryDelayMs } : {}), ...(o.stepRetries !== undefined ? { stepRetries: o.stepRetries } : {}), quarantine: o.quarantine,
-      aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers,
+      aiHealing: o.aiHealing, failOnFlaky: !!o.failOnFlaky, seed: o.seed, browsers, ...(o.channel ? { channel: o.channel } : {}),
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: { mode: o.accessibility.mode ?? 'pages', standard: o.accessibility.standard ?? 'wcag22aa', ...(o.accessibility.failOn ? { failOn: o.accessibility.failOn } : {}), ...(o.accessibility.ignoreRules?.length ? { ignoreRules: o.accessibility.ignoreRules } : {}) } } : {}),
     },
     totals: {
