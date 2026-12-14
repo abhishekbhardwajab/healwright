@@ -204,6 +204,21 @@ export interface ProviderContext {
     get(key: string): AlertState | undefined;
     set(key: string, v: AlertState | undefined): void;
   };
+  /**
+   * The workspace's learned defect style, when it has one and the team uses it
+   * for alerts: the issue to file for a failing test, written the team's way.
+   * Unset or undefined = the provider's own format.
+   */
+  styledIssue?(t: AlertTest): StyledIssue | undefined;
+}
+
+/** A defect written in the team's style (see src/defects). */
+export interface StyledIssue {
+  summary: string;
+  description: string;
+  fields: { issueType: string; priority?: string; severity?: string; labels: string[]; components: string[]; environment?: string };
+  /** Jira field id for severity, when the team's project has one. */
+  severityField?: string;
 }
 
 /**

@@ -14,6 +14,7 @@ import { FlowsPage } from './flows';
 import { NetworkPage } from './network';
 import { ExceptionsPage } from './exceptions';
 import { BugsPage } from './bugs';
+import { DefectStylePage } from './defects';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
 import { MenuButton, MenuItem, PAGE_INFO, Sidebar, useRoute } from './nav';
@@ -401,6 +402,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
             onOpenTest={openTest} />
         )}
+        {page === 'defects' && current && <DefectStylePage workspace={current} onGoBugs={() => go('bugs')} />}
         {page === 'exceptions' && current && (
           <ExceptionsPage workspace={current} tests={tests} currentTestId={draft.id}
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, exceptions: t.exceptions, actions: t.actions, updatedAt: t.updatedAt }); }}

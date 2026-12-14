@@ -20,6 +20,8 @@ Each report has:
 
 Then **Copy as Markdown** (GitHub, GitLab, Azure DevOps, Linear, or Jira's Markdown paste), **Download .md**, or **File in <Jira integration>**: the issue is created with Jira wiki formatting through a Jira integration set up under 🔔 Alerts (editors can file). Alerts for that test then comment on the issue instead of opening a new one. Screenshots are linked (with `PUBLIC_URL`), not attached.
 
+To file bugs the way your team writes them (title pattern, sections, priority, severity, labels, components), learn the team's style first: see [DEFECT_STYLE.md](DEFECT_STYLE.md).
+
 ## In CI
 
 `healwright run` writes `bugs/<test>.md` in the report folder for every failed test, with the screenshot linked relative to the report. Keep the report folder as a build artifact and the reports are one click away from the failed job.
