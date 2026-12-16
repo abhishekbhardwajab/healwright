@@ -42,6 +42,7 @@ export function visualText(v: StepVisualRecord): string {
 /** Where the run happened, in one line: "CI · github-actions · main @ abc1234". */
 export function contextLine(a: Alert): string {
   if (a.suite) return [a.workspace.name, 'Script suite', a.suite.suiteName, ...(a.ci?.branch ? [a.ci.branch] : [])].join(' · ');
+  if (a.monitor) return [a.workspace.name, 'Synthetic monitor', a.monitor.monitorName].join(' · ');
   const parts = [a.workspace.name, a.source === 'ci' ? 'CI' : 'Studio'];
   if (a.ci?.provider) parts.push(a.ci.provider);
   if (a.ci?.branch) parts.push(a.ci.commit ? `${a.ci.branch} @ ${a.ci.commit.slice(0, 7)}` : a.ci.branch);
@@ -52,6 +53,7 @@ export function contextLine(a: Alert): string {
 /** Body lines shared by chat providers (plain text, unescaped). */
 export function bodyLines(a: Alert): string[] {
   if (a.kind === 'suite.run' && a.suite) return suiteLines(a.suite);
+  if (a.kind === 'monitor.run' && a.monitor) return monitorLines(a.monitor);
   if (a.kind === 'ci.summary' && a.totals) {
     const t = a.totals;
     return [`${t.total} tests: ${t.passed} passed, ${t.failed} failed, ${t.flaky} flaky${t.healedSteps ? `, ${plural(t.healedSteps, 'step')} self-healed` : ''}`];
@@ -118,5 +120,21 @@ export function suiteLines(s: NonNullable<Alert['suite']>): string[] {
   lines.push(`${trig}${s.framework ? ` · ${s.framework}` : ''}${s.commit ? ` · commit ${s.commit.slice(0, 7)}` : ''}`);
   for (const f of s.failures.slice(0, MAX_LISTED)) lines.push(`✗ ${clip(f.name, 160)}${f.error ? ` · ${clip(f.error.split('\n')[0], 160)}` : ''}`);
   if (t.failed > MAX_LISTED && s.failures.length >= MAX_LISTED) lines.push(`and ${t.failed - MAX_LISTED} more failures`);
+  return lines;
+}
+
+const msText = (n: number) => (n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(2)} s`);
+
+/** Lines for a synthetic monitor run: one per location with pass count and p95 times. */
+export function monitorLines(m: NonNullable<Alert['monitor']>): string[] {
+  const lines = [`${clip(m.target, 160)} · ${m.iterations} iterations per location`];
+  for (const l of m.locations.slice(0, MAX_LISTED)) {
+    const icon = l.status === 'passed' ? '✓' : l.status === 'failed' ? '✗' : '⚠';
+    const times = [l.loadP95 !== undefined ? `load p95 ${msText(l.loadP95)}` : '', l.finishP95 !== undefined ? `finish p95 ${msText(l.finishP95)}` : ''].filter(Boolean).join(', ');
+    lines.push(`${icon} ${clip(l.name, 60)}: ${l.passed}/${l.count} passed${times ? ` · ${times}` : ''}${l.reason ? ` · ${clip(l.reason, 160)}` : ''}`);
+  }
+  if (m.locations.length > MAX_LISTED) lines.push(`and ${m.locations.length - MAX_LISTED} more locations`);
+  if (m.previous) lines.push(`Previous run: ${m.previous}`);
+  lines.push(m.trigger === 'schedule' ? 'Scheduled run' : m.trigger === 'api' ? 'Started from the API' : 'Started by hand');
   return lines;
 }

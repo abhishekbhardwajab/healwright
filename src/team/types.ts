@@ -96,7 +96,7 @@ export interface ActivityEvent {
   actorId: string;
   /** Dotted verb, e.g. "test.updated", "member.added", "auth.login_failed". */
   action: string;
-  targetType?: 'test' | 'workspace' | 'member' | 'comment' | 'execution' | 'user' | 'token' | 'grid-session' | 'suite';
+  targetType?: 'test' | 'workspace' | 'member' | 'comment' | 'execution' | 'user' | 'token' | 'grid-session' | 'suite' | 'monitor' | 'monitor-location';
   targetId?: string;
   /** Test id the event concerns, for per-test history. */
   testId?: string;

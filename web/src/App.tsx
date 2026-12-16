@@ -27,6 +27,7 @@ import { GetStartedPage, setupSteps, useSetupProgress } from './pages/start';
 import { CiPage } from './pages/ci';
 import { GridPage } from './pages/grid';
 import { ScriptsPage } from './pages/scripts';
+import { MonitorsPage } from './pages/monitors';
 import { PlannerPage } from './pages/planner';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
@@ -102,6 +103,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity' | 'doctor'>('steps');
   const [gridOn, setGridOn] = useState(true);
   const [scriptsOn, setScriptsOn] = useState(false);
+  const [monitorsOn, setMonitorsOn] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
@@ -159,7 +161,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     }
     else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
     else if (m.t === 'members') void refreshMe();
-    else if ((m.t === 'runsChanged' || m.t === 'scriptRun') && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
+    else if ((m.t === 'runsChanged' || m.t === 'scriptRun' || m.t === 'monitorRun' || m.t === 'monitorLocation') && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
     else if (m.t === 'environmentsChanged' && m.workspaceId === teamRef.current.workspaceId) setEnvVersion((v) => v + 1);
   }), []);
   useEffect(() => () => ws.close(), [ws]);
@@ -178,7 +180,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setAiStatus(s.ai); setGridOn(s.grid?.enabled !== false); setScriptsOn(!!s.scripts?.enabled); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); setChannels(s.channels ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.status().then((s) => { setAiStatus(s.ai); setGridOn(s.grid?.enabled !== false); setScriptsOn(!!s.scripts?.enabled); setMonitorsOn(!!s.monitors?.enabled); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); setChannels(s.channels ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
     api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
@@ -381,6 +383,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, flows: { hidden: !current }, network: { hidden: !current },
           grid: { hidden: !current || !gridOn },
           scripts: { hidden: !current || !scriptsOn },
+          monitors: { hidden: !current || !monitorsOn },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -411,6 +414,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'runs' && current && <RunsPage workspace={current} refreshKey={runsVersion} onOpenTest={(rid) => { const id = rid.replace(/#\d+$/, ''); return tests.some((t) => t.id === id) ? openTest(id) : setError('That test is not in this workspace (it may have been deleted, or it ran in CI from a file)'); }} />}
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
         {page === 'scripts' && current && <ScriptsPage workspace={current} refreshKey={runsVersion} onAlerts={() => setDialog('alerts')} />}
+        {page === 'monitors' && current && <MonitorsPage workspace={current} tests={tests} refreshKey={runsVersion} onAlerts={() => setDialog('alerts')} />}
         {page === 'grid' && current && <GridPage me={me} workspace={current} canEdit={canEdit} onTokens={() => setDialog('tokens')} />}
         {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
         {page === 'flows' && current && (
