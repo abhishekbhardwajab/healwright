@@ -106,7 +106,7 @@ export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string }; monitors?: { enabled: boolean; local?: boolean } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -184,7 +184,7 @@ export const insightsApi = {
 };
 
 // --- alerts & integrations -------------------------------------------------------------
-export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary' | 'visual.changed' | 'suite.run';
+export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary' | 'visual.changed' | 'suite.run' | 'monitor.run';
 export interface FieldSpec { key: string; label: string; secret?: boolean; required?: boolean; type?: 'text' | 'url' | 'select'; options?: string[]; default?: string; placeholder?: string; help?: string }
 export interface ProviderInfo { kind: string; label: string; description: string; fields: FieldSpec[]; supportedEvents: AlertKind[]; defaultEvents: AlertKind[] }
 export interface Integration {
@@ -408,4 +408,32 @@ export const scriptsApi = {
     if (!res.ok) throw new Error(res.statusText);
     return res.text();
   },
+};
+
+// --- synthetic monitors -------------------------------------------------------------------------
+export type { Monitor, MonitorRun, MonitorLocationRun, MonitorIteration, MonitorStats, MonitorTarget, MonitorLoad, MonitorThresholds, MonitorNotifyWhen, Percentiles } from '@monitor/types';
+import type { Monitor as MonitorT, MonitorRun as MonitorRunT, MonitorLocationRun as MonitorLocationRunT } from '@monitor/types';
+export interface MonitorLocationInfo {
+  id: string; name: string; region?: string; kind: 'local' | 'agent'; online: boolean; enabled: boolean; tokenHint?: string; createdAt?: number;
+  maxConcurrency: number; queued?: number; running?: number;
+  agent?: { version?: string; hostname?: string; platform?: string; browser?: boolean; lastSeenAt: number; maxConcurrency?: number };
+}
+export type MonitorRunSummary = Omit<MonitorRunT, 'locations'> & { locations: Array<Omit<MonitorLocationRunT, 'iterations'> & { done: number }> };
+export type MonitorInput = Partial<Pick<MonitorT, 'name' | 'description' | 'target' | 'load' | 'thresholds' | 'locations' | 'environmentId' | 'notify' | 'enabled'>> & { schedules?: Array<{ id?: string; cron: string; timezone: string; enabled?: boolean }> };
+const mPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
+export const monitorsApi = {
+  info: () => call<{ local: boolean; limits: { iterations: number; concurrency: number; intervalMs: number; timeoutMs: number; locations: number }; running: number; waiting: number }>('GET', '/api/monitors/info'),
+  list: (ws: string) => call<MonitorT[]>('GET', `${mPath(ws)}/monitors`),
+  create: (ws: string, body: MonitorInput) => call<MonitorT>('POST', `${mPath(ws)}/monitors`, body),
+  update: (ws: string, id: string, body: MonitorInput) => call<MonitorT>('PATCH', `${mPath(ws)}/monitors/${id}`, body),
+  remove: (ws: string, id: string) => call('DELETE', `${mPath(ws)}/monitors/${id}`),
+  run: (ws: string, id: string) => call<MonitorRunT>('POST', `${mPath(ws)}/monitors/${id}/runs`, {}),
+  runs: (ws: string, monitorId?: string, limit = 50) => call<MonitorRunSummary[]>('GET', `${mPath(ws)}/monitor-runs?limit=${limit}${monitorId ? `&monitorId=${encodeURIComponent(monitorId)}` : ''}`),
+  getRun: (ws: string, id: string) => call<MonitorRunT>('GET', `${mPath(ws)}/monitor-runs/${id}`),
+  cancel: (ws: string, id: string) => call('POST', `${mPath(ws)}/monitor-runs/${id}/cancel`, {}),
+  locations: (ws: string) => call<MonitorLocationInfo[]>('GET', `${mPath(ws)}/monitor-locations`),
+  addLocation: (ws: string, body: { name: string; region?: string }) => call<{ location: MonitorLocationInfo; token: string }>('POST', `${mPath(ws)}/monitor-locations`, body),
+  updateLocation: (ws: string, id: string, body: { name?: string; region?: string; enabled?: boolean }) => call('PATCH', `${mPath(ws)}/monitor-locations/${id}`, body),
+  rotateToken: (ws: string, id: string) => call<{ token: string }>('POST', `${mPath(ws)}/monitor-locations/${id}/token`, {}),
+  removeLocation: (ws: string, id: string) => call('DELETE', `${mPath(ws)}/monitor-locations/${id}`),
 };

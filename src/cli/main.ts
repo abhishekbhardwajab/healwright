@@ -38,6 +38,7 @@ import { createHttpClient } from '../integrations/http.js';
 const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
 const DEFAULT_LOGS_FILE = 'healwright.logs.json';
 import { runScriptsCmd, suiteCmd } from './suites.js';
+import { agentCmd, monitorCmd } from './monitor.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -61,6 +62,11 @@ Usage:
                            Mark known-flaky tests: they still run, but their failures do not fail the build
   healwright suite <list|run|upload> --server <url>   Script suites: your existing tests in any language,
                            run on a studio and on a schedule (healwright suite --help)
+  healwright monitor <url | test.json> [-n 100] [-c 10]
+                           Run one action many times and print status, load and finish times
+                           (min/avg/p95/max); also monitor list|run on a studio (healwright monitor --help)
+  healwright agent --server <url> --token <hwa_…>
+                           A regional runner for synthetic monitors (healwright agent --help)
   healwright run-scripts [folder] [--suite <name>] [--file <path>]
                            Run the test scripts open in your IDE on a studio, with a suite's settings,
                            and stream the output here (healwright run-scripts --help)
@@ -226,6 +232,8 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'quarantine') return await quarantineCmd(rest, io);
     if (cmd === 'suite' || cmd === 'suites') return await suiteCmd(rest, io);
     if (cmd === 'run-scripts') return await runScriptsCmd(rest, io);
+    if (cmd === 'monitor' || cmd === 'monitors') return await monitorCmd(rest, io);
+    if (cmd === 'agent') return await agentCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {

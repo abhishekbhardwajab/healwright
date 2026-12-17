@@ -148,6 +148,23 @@ export class AlertService {
     return out;
   }
 
+  /** Sends a synthetic monitor run to one integration the monitor chose. Resolves with the delivery. */
+  async sendMonitorRun(integrationId: string, monitor: NonNullable<Alert['monitor']>, extra: { runUrl?: string }): Promise<Delivery | undefined> {
+    let out: Delivery | undefined;
+    await this.enqueue(integrationId, async () => {
+      const i = this.o.store.getIntegration(integrationId);
+      const p = i && this.providers.get(i.kind);
+      if (!i || !i.enabled || !p || !p.supportedEvents.includes('monitor.run')) return;
+      const icon = monitor.status === 'passed' ? '✅' : monitor.status === 'failed' ? '❌' : '⚠️';
+      const bad = monitor.locations.filter((l) => l.status !== 'passed').map((l) => l.name);
+      const what = monitor.status === 'passed' ? (monitor.previous ? 'is healthy again' : 'passed') : monitor.status === 'failed' ? `failed${bad.length ? ` in ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? '…' : ''}` : ''}` : monitor.status === 'cancelled' ? 'was cancelled' : 'could not run';
+      const alert = this.alert(i, 'monitor.run', { source: 'studio' }, { tests: [], heals: [], monitor, title: `${icon} ${monitor.monitorName} ${what}` });
+      alert.links.monitorRun = extra.runUrl;
+      out = await this.deliver(i, alert);
+    });
+    return out;
+  }
+
   /** Resolves when every queued delivery has finished (tests, shutdown). */
   async idle() { while (this.pending.size) await Promise.allSettled([...this.pending]); }
 

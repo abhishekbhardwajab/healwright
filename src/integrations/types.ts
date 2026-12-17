@@ -34,9 +34,11 @@ export type AlertKind =
   /** Visual snapshot steps whose screenshot no longer matches the approved baseline. */
   | 'visual.changed'
   /** A script suite (existing tests in any language) finished a run. */
-  | 'suite.run';
+  | 'suite.run'
+  /** A synthetic monitor broke a threshold, could not run, or is healthy again. */
+  | 'monitor.run';
 
-export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run'];
+export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run'];
 export const isAlertKind = (k: unknown): k is AlertKind => ALERT_KINDS.includes(k as AlertKind);
 
 export const ALERT_LABELS: Record<AlertKind, string> = {
@@ -48,6 +50,7 @@ export const ALERT_LABELS: Record<AlertKind, string> = {
   'ci.summary': 'CI run summary',
   'visual.changed': 'Visual changes',
   'suite.run': 'Script suite results',
+  'monitor.run': 'Synthetic monitor results',
 };
 
 export interface AlertTest {
@@ -112,7 +115,9 @@ export interface Alert {
   totals?: RunBatch['totals'];
   /** suite.run only. */
   suite?: AlertSuiteRun;
-  links: { dashboard?: string; run?: string; /** suite.run: the run in the studio. */ suiteRun?: string };
+  /** monitor.run only. */
+  monitor?: AlertMonitorRun;
+  links: { dashboard?: string; run?: string; /** suite.run: the run in the studio. */ suiteRun?: string; /** monitor.run: the run in the studio. */ monitorRun?: string };
   /** Sent from "Send test message"; providers that create things (Jira) must not. */
   test?: boolean;
 }
@@ -137,6 +142,20 @@ export interface AlertSuiteRun {
   /** Failed tests, first ones only. */
   failures: Array<{ name: string; error?: string }>;
   /** Status changed from the previous run ("was passing"). */
+  previous?: string;
+}
+
+/** monitor.run only: a synthetic monitor run, per location. */
+export interface AlertMonitorRun {
+  monitorId: string;
+  monitorName: string;
+  runId: string;
+  status: 'passed' | 'failed' | 'error' | 'cancelled';
+  trigger: 'manual' | 'schedule' | 'api';
+  target: string;
+  iterations: number;
+  locations: Array<{ name: string; status: string; passed: number; count: number; loadP95?: number; finishP95?: number; reason?: string }>;
+  /** Status of the run before ("was passing"). */
   previous?: string;
 }
 

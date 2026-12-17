@@ -72,6 +72,9 @@ import { mountDefectRoutes } from './defects.js';
 import { mountPlannerRoutes } from './planner.js';
 import { AlertService } from '../integrations/alerts.js';
 import { mountScriptRoutes } from './scripts.js';
+import { AGENT_PATH, mountMonitorRoutes } from './monitors.js';
+import { MonitorService } from '../monitor/service.js';
+import { resolveEnvironment } from '../envs/secrets.js';
 import { ScriptService } from '../scripts/service.js';
 import { DockerExecutor, LocalProcessExecutor, type DockerExecutorOptions, type ScriptExecutor } from '../scripts/executor.js';
 import { FileSuiteSourceStore, type SuiteSourceStore } from '../scripts/sources.js';
@@ -179,6 +182,33 @@ export interface ServerConfig {
   grid?: (GridOptions & { store?: GridSessionStore; playwrightServers?: Record<string, string> }) | false;
   /** Script suites (existing tests in any language, on demand and on a schedule). Default: off (see scriptsFromEnv). */
   scripts?: ScriptsConfig | false;
+  /** Synthetic monitors (one action N times, from several locations at once). Default from MONITOR_* env; false turns them off. See docs/MONITORING.md. */
+  monitors?: MonitorsConfig | false;
+}
+
+/** Synthetic monitors. See docs/MONITORING.md. */
+export interface MonitorsConfig {
+  /** false: the studio does not run monitors itself, only agents do (MONITOR_LOCAL=off). Default true. */
+  local?: boolean;
+  /** Studio-location jobs at once; more wait in a queue. Default MONITOR_MAX_LOCAL, else 2. */
+  maxLocalRunning?: number;
+  /** Iterations the studio's own location runs at once per job. Default MONITOR_LOCAL_CONCURRENCY, else the monitor limit. */
+  maxLocalConcurrency?: number;
+  /** An agent that does not take a job within this long is reported offline. Default 60 s. */
+  pickupTimeoutMs?: number;
+  /** Lead time so all locations start at the same moment. Default 3 s. */
+  startLeadMs?: number;
+  /** Longest an agent's poll is held open. Default 25 s. */
+  pollMs?: number;
+  /** Scheduler tick; 0 = off. Default 20 s. */
+  tickMs?: number;
+}
+
+export function monitorsFromEnv(env: NodeJS.ProcessEnv = process.env): MonitorsConfig | false {
+  if ((env.MONITORS ?? '').toLowerCase() === 'off') return false;
+  const n = Number(env.MONITOR_MAX_LOCAL);
+  const c = Number(env.MONITOR_LOCAL_CONCURRENCY);
+  return { local: (env.MONITOR_LOCAL ?? '').toLowerCase() !== 'off', ...(Number.isInteger(n) && n > 0 ? { maxLocalRunning: n } : {}), ...(Number.isInteger(c) && c > 0 ? { maxLocalConcurrency: c } : {}) };
 }
 
 /** Script suites: existing tests in any language, run here and on a schedule. See docs/SCRIPTS.md. */
@@ -367,6 +397,15 @@ export async function startServer(cfg: ServerConfig) {
   }) : undefined;
   const edits = new Map<string, EditProposal>();
   const network = cfg.browserNetwork ?? browserNetworkFromEnv();
+  // Synthetic monitors: the studio is one location, agents (`healwright agent`) are the others.
+  const monitorCfg = cfg.monitors === false ? undefined : cfg.monitors ?? monitorsFromEnv();
+  const monitorService = monitorCfg ? new MonitorService({
+    store, network, localLocation: monitorCfg.local !== false, maxLocalRunning: monitorCfg.maxLocalRunning, maxLocalConcurrency: monitorCfg.maxLocalConcurrency, pickupTimeoutMs: monitorCfg.pickupTimeoutMs,
+    startLeadMs: monitorCfg.startLeadMs, tickMs: monitorCfg.tickMs, alerts, publicUrl: ic?.publicUrl, workDir: path.join(cfg.dataDir, 'monitor-runs'),
+    environment: (ws, id) => { const e = store.getEnvironment(id); return e && e.workspaceId === ws ? resolveEnvironment(secretKeys, tenantId, e) : undefined; },
+    resolveTest: (t) => resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }),
+    broadcast: (ws, msg) => broadcastTo(ws, msg),
+  }) : undefined;
   /** Saved sign-ins of shared steps marked "reuse session" (memory only). */
   const flowSessions = new SessionCache();
   /** The test with its shared steps filled in. Flows come only from the test's own workspace. */
@@ -490,7 +529,7 @@ export async function startServer(cfg: ServerConfig) {
   // --- authentication -----------------------------------------------------------------
   // Every /api route needs a signed-in caller except the sign-in endpoints themselves.
   const PUBLIC_API = new Set(['/api/auth/me', '/api/auth/login', '/api/auth/setup', '/api/auth/accept-invite', '/api/auth/logout']);
-  const isPublic = (p: string) => PUBLIC_API.has(p) || (ssoOn && (p === '/api/auth/sso/token' || /^\/api\/auth\/sso\/[^/]+\/(start|callback)$/.test(p)));
+  const isPublic = (p: string) => PUBLIC_API.has(p) || (!!monitorService && AGENT_PATH.test(p)) || (ssoOn && (p === '/api/auth/sso/token' || /^\/api\/auth\/sso\/[^/]+\/(start|callback)$/.test(p)));
   type Authed = express.Request & { principal?: Principal };
   app.use('/api', (req, res, next) => {
     const p = auth.authenticate(req);
@@ -601,6 +640,7 @@ export async function startServer(cfg: ServerConfig) {
     });
     mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
   }
+  if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
   mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, ai, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (logService) mountLogRoutes(app, { store, access, wrap, who, logs: logService, http: logHttp!, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
@@ -1218,7 +1258,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false } })));
   app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
     if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
@@ -1309,6 +1349,7 @@ export async function startServer(cfg: ServerConfig) {
   return {
     port,
     scripts,
+    monitors: monitorService,
     store,
     sessions,
     access,
@@ -1318,6 +1359,7 @@ export async function startServer(cfg: ServerConfig) {
     async close() {
       closing = true;
       await scripts?.close();
+      await monitorService?.close();
       await gridHub?.close();
       gateway?.close();
       for (const s of sessions.values()) await s.stop();
@@ -1409,6 +1451,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     }
     console.log(`Demo site: http://${shown}:${s.port}/fixtures/index.html`);
     if (s.scripts) console.log(`Script suites: on (${s.scripts.describeExecutor()})`);
+    if (s.monitors) console.log(`Synthetic monitors: on (${s.monitors.localEnabled ? 'the studio runs them, plus any agents' : 'agents only'})`);
     if (s.grid) console.log(`WebDriver grid: http://${shown}:${s.port}/wd/hub (${s.grid.browsers().map((b) => `${b.browserName} ${b.version ?? ''}`.trim()).join(', ') || 'no local browsers: install chromedriver'}${s.grid.relays.length ? `; relays: ${s.grid.relays.map((r) => r.name).join(', ')}` : ''})`);
   });
   const shutdown = async () => { await closeBrowser(); process.exit(0); };

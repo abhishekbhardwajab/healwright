@@ -11,6 +11,7 @@ import type { Environment } from '../envs/types.js';
 import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js';
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
+import { MONITOR_LIMITS, type Monitor, type MonitorLocation, type MonitorRun } from '../monitor/types.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
 
 /**
@@ -18,7 +19,30 @@ import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } f
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore {}
+
+/**
+ * Synthetic monitors, their runs, and the regional runner agents (locations)
+ * of each workspace. A database adapter keys all three by (tenant, workspace)
+ * and indexes locations by token hash.
+ */
+export interface MonitorStore {
+  listMonitors(workspaceId?: string): Monitor[];
+  getMonitor(id: string): Monitor | undefined;
+  saveMonitor(m: Monitor): Monitor;
+  /** Also drops the monitor's runs. */
+  deleteMonitor(id: string): boolean;
+  /** Keeps the newest MONITOR_LIMITS.runsPerMonitor runs per monitor. */
+  saveMonitorRun(r: MonitorRun): MonitorRun;
+  getMonitorRun(id: string): MonitorRun | undefined;
+  /** Newest first. */
+  listMonitorRuns(q: { workspaceId: string; monitorId?: string; limit?: number }): MonitorRun[];
+  listMonitorLocations(workspaceId?: string): MonitorLocation[];
+  getMonitorLocation(id: string): MonitorLocation | undefined;
+  findMonitorLocationByToken(tokenHash: string): MonitorLocation | undefined;
+  saveMonitorLocation(l: MonitorLocation): MonitorLocation;
+  deleteMonitorLocation(id: string): boolean;
+}
 
 /** Connected logging tools and the team's known errors, per workspace. A database adapter keys known errors by (tenant, workspace, fingerprint). */
 export interface LogStore {
@@ -231,9 +255,12 @@ interface Db {
   /** key: workspaceId */
   defectStyles: Record<string, DefectStyleProfile>;
   defectDrafts: Record<string, DefectDraft>;
+  monitors: Record<string, Monitor>;
+  monitorRuns: Record<string, MonitorRun>;
+  monitorLocations: Record<string, MonitorLocation>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -379,6 +406,8 @@ export class JsonFileStore implements Store {
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
     delete this.db.exceptionPolicies[id];
     for (const s of this.listSuites(id)) this.deleteSuite(s.id);
+    for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
+    for (const l of this.listMonitorLocations(id)) delete this.db.monitorLocations[l.id];
     delete this.db.defectStyles[id];
     for (const d of this.listDefectDrafts(id, Infinity)) delete this.db.defectDrafts[d.id];
     this.flush();
@@ -603,6 +632,40 @@ export class JsonFileStore implements Store {
     return Object.values(this.db.scriptRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
       .sort((a, b) => b.queuedAt - a.queuedAt).slice(0, q.limit ?? 100);
   }
+
+  listMonitors(workspaceId?: string) { return Object.values(this.db.monitors).filter((m) => !workspaceId || m.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getMonitor(id: string) { return this.db.monitors[id]; }
+  saveMonitor(m: Monitor) { this.db.monitors[m.id] = m; this.flush(); return m; }
+  deleteMonitor(id: string) {
+    const had = !!this.db.monitors[id];
+    delete this.db.monitors[id];
+    for (const [k, r] of Object.entries(this.db.monitorRuns)) if (r.monitorId === id) delete this.db.monitorRuns[k];
+    this.flush();
+    return had;
+  }
+  saveMonitorRun(r: MonitorRun) {
+    const isNew = !this.db.monitorRuns[r.id];
+    this.db.monitorRuns[r.id] = r;
+    if (isNew) {
+      const mine = Object.values(this.db.monitorRuns).filter((x) => x.monitorId === r.monitorId);
+      if (mine.length > MONITOR_LIMITS.runsPerMonitor) {
+        mine.sort((a, b) => a.queuedAt - b.queuedAt);
+        for (const old of mine.slice(0, mine.length - MONITOR_LIMITS.runsPerMonitor)) delete this.db.monitorRuns[old.id];
+      }
+    }
+    this.flush();
+    return r;
+  }
+  getMonitorRun(id: string) { return this.db.monitorRuns[id]; }
+  listMonitorRuns(q: { workspaceId: string; monitorId?: string; limit?: number }) {
+    return Object.values(this.db.monitorRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.monitorId || r.monitorId === q.monitorId))
+      .sort((a, b) => b.queuedAt - a.queuedAt).slice(0, q.limit ?? 100);
+  }
+  listMonitorLocations(workspaceId?: string) { return Object.values(this.db.monitorLocations).filter((l) => !workspaceId || l.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getMonitorLocation(id: string) { return this.db.monitorLocations[id]; }
+  findMonitorLocationByToken(tokenHash: string) { return Object.values(this.db.monitorLocations).find((l) => l.tokenHash === tokenHash); }
+  saveMonitorLocation(l: MonitorLocation) { this.db.monitorLocations[l.id] = l; this.flush(); return l; }
+  deleteMonitorLocation(id: string) { const had = !!this.db.monitorLocations[id]; delete this.db.monitorLocations[id]; this.flush(); return had; }
 }
 
 /**

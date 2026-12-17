@@ -478,6 +478,59 @@ CREATE INDEX ON script_schedules (next_run_at) WHERE enabled;
 CREATE INDEX ON script_runs (tenant_id, project_id, queued_at DESC);
 CREATE INDEX ON script_runs (suite_id, queued_at DESC);
 
+-- Synthetic monitors: one action run N times from several locations at once (docs/MONITORING.md).
+CREATE TABLE monitor_locations (                     -- regional runner agents; "local" (the studio) is built in
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id    uuid NOT NULL,
+  name          text NOT NULL,
+  region        text,
+  token_hash    text NOT NULL UNIQUE,                -- sha256 of the agent token (shown once)
+  token_hint    text NOT NULL,
+  enabled       boolean NOT NULL DEFAULT true,
+  agent         jsonb,                               -- version, hostname, platform, browser, last_seen_at
+  created_by    text NOT NULL,
+  created_at    timestamptz NOT NULL
+);
+CREATE TABLE monitors (
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id    uuid NOT NULL,
+  name          text NOT NULL,
+  target        jsonb NOT NULL,                      -- {kind: http|page|test, ...}
+  load          jsonb NOT NULL,                      -- iterations, concurrency, intervalMs, timeoutMs
+  thresholds    jsonb NOT NULL,                      -- loadP95Ms, finishP95Ms, maxFailurePct
+  locations     text[] NOT NULL,
+  environment_id text,
+  schedules     jsonb NOT NULL DEFAULT '[]',         -- a database scheduler claims due ones with FOR UPDATE SKIP LOCKED
+  notify        jsonb NOT NULL DEFAULT '[]',
+  enabled       boolean NOT NULL DEFAULT true,
+  last_run      jsonb,
+  created_by    text NOT NULL,
+  created_at    timestamptz NOT NULL,
+  updated_by    text NOT NULL,
+  updated_at    timestamptz NOT NULL
+);
+CREATE TABLE monitor_runs (
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id    uuid NOT NULL,
+  monitor_id    text NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+  trigger       text NOT NULL,                       -- manual | schedule | api
+  actor_id      text NOT NULL,
+  status        text NOT NULL,                       -- queued | running | passed | failed | error | cancelled
+  queued_at     timestamptz NOT NULL,
+  start_at      timestamptz NOT NULL,                -- shared start time for every location
+  finished_at   timestamptz,
+  target        jsonb NOT NULL,
+  locations     jsonb NOT NULL,                      -- per location: status, iterations, stats, breaches
+  stats         jsonb
+);
+CREATE INDEX ON monitors (tenant_id, project_id);
+CREATE INDEX ON monitor_locations (tenant_id, project_id);
+CREATE INDEX ON monitor_runs (tenant_id, project_id, queued_at DESC);
+CREATE INDEX ON monitor_runs (monitor_id, queued_at DESC);
+
 -- Tenant isolation
 ALTER TABLE test_cases ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON test_cases USING (tenant_id = current_setting('app.tenant_id')::uuid);

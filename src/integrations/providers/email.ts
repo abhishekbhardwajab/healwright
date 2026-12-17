@@ -22,6 +22,7 @@ export function renderEmail(a: Alert): { subject: string; text: string; html: st
   const ctx = contextLine(a);
   const links = [
     a.links.suiteRun && ['Open run in healwright', a.links.suiteRun],
+    a.links.monitorRun && ['Open monitor run in healwright', a.links.monitorRun],
     a.links.dashboard && ['Open dashboard', a.links.dashboard],
     a.links.run && ['View CI run', a.links.run],
   ].filter(Boolean) as Array<[string, string]>;
@@ -52,7 +53,7 @@ export const emailProvider: IntegrationProvider = {
     { key: 'username', label: 'User name', placeholder: 'qa-bot@your-company.com', help: 'Leave empty for relays that do not need a sign-in. SendGrid: apikey. Amazon SES: the SMTP user name.' },
     { key: 'password', label: 'Password or app password', secret: true, help: 'Use an app password or SMTP API key, not a personal password.' },
   ],
-  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run'],
+  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run'],
   defaultEvents: ['suite.run', 'test.failed'],
 
   validate(config, secrets, http) {
