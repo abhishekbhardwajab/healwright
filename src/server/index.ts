@@ -632,9 +632,11 @@ export async function startServer(cfg: ServerConfig) {
       maxRunning: sc.maxRunning, tickMs: sc.tickMs, passEnv: sc.passEnv, git: { allowedHosts: sc.gitAllowedHosts }, maxTimeoutMinutes: sc.maxTimeoutMinutes,
       broadcast: (ws, msg) => broadcastTo(ws, msg),
       gridUrl: () => (!gridHub ? undefined : sc.gridUrl ?? (executor.id === 'local' || sc.docker?.network === 'host' ? `http://127.0.0.1:${listenPort}/wd/hub` : undefined)),
-      gridCredential: (userId, ttl) => {
+      gridCredential: (userId, ttl, workspaceId) => {
         if (auth.mode === 'none') return cfg.token ? { token: cfg.token, revoke: () => {} } : undefined;
-        const t = issueToken(store, userId, 'api', 'Script suite run (temporary)', ttl);
+        // Grid-only and bound to the suite's workspace: the suite's code (a repository anyone may push to)
+        // gets a way to open browsers, not the API access of the person who started or scheduled the run.
+        const t = issueToken(store, userId, 'api', 'Script suite run (temporary, grid only)', ttl, { kind: 'grid', workspaceId });
         return { token: t.secret, revoke: () => { store.deleteToken(t.id); } };
       },
     });
@@ -732,6 +734,8 @@ export async function startServer(cfg: ServerConfig) {
     const s = session(req, req.params.id);
     const { name: rawName, testId } = (req.body ?? {}) as { name?: unknown; testId?: unknown };
     const existing = typeof testId === 'string' && testId ? test(req, testId, 'editor') : undefined;
+    // The recording's remembered passwords go into the saved test's vault: never into another workspace's test.
+    if (existing && existing.projectId !== sessionMeta.get(s.id)!.workspaceId) throw new HttpError(400, 'That test is in another workspace; record it from its own workspace');
     const name = rawName === undefined || rawName === null || rawName === '' ? undefined : normalizeName(rawName, 'Recorded flow');
     const now = Date.now();
     // The test now runs where it was recorded (device, native app).
@@ -1322,16 +1326,41 @@ export async function startServer(cfg: ServerConfig) {
   app.get('/api/executions/:id', wrap((req) => execution(req, req.params.id, 'viewer')));
   app.get('/api/tests/:id/executions', wrap((req) => store.listExecutions(test(req, req.params.id, 'viewer').id)));
 
+  /**
+   * The workspaces a file under artifacts/ belongs to: a run's folder (artifacts/<executionId>/…), or a
+   * recording screenshot (artifacts/<recordingId>-<stepId>.jpg) of a live recording or of a saved test.
+   */
+  const shotOwners = new Map<string, { at: number; ws: string[] }>();
+  const artifactWorkspaces = (parts: string[]): string[] => {
+    const first = parts[0];
+    const e = runs.get(first)?.execution ?? store.getExecution(first);
+    if (e) { const w = store.getTest(e.testId)?.projectId ?? e.workspaceId; return w ? [w] : []; }
+    if (parts.length !== 1 || !/^rec-[\w-]+\.(jpe?g|png)$/i.test(first)) return [];
+    for (const [id, meta] of sessionMeta) if (first.startsWith(`${id}-`)) return [meta.workspaceId];
+    const hit = shotOwners.get(first);
+    if (hit && Date.now() - hit.at < 60_000) return hit.ws;
+    const ws = [...new Set(store.listTests().filter((t) => t.actions.some((a) => a.metadata?.screenshot === first)).map((t) => t.projectId))];
+    if (shotOwners.size > 5000) shotOwners.clear();
+    if (ws.length) shotOwners.set(first, { at: Date.now(), ws }); // unknown files are looked up again (a test may be saved any moment)
+    return ws;
+  };
+
   // --- static -------------------------------------------------------------------------
   // Run screenshots live under artifacts/<executionId>/ and are visible to whoever can see that run.
   // Single-user mode keeps them open, as before (the UI loads them with plain <img> tags).
   if (auth.mode !== 'none') {
+    // Deny by default: a file is served only when we know whose it is and the caller can see that workspace.
+    // The path is decoded first, as the file server will: "exec-1%2Fstep-1.png" is exec-1/step-1.png.
     app.use('/artifacts', (req, res, next) => {
       const p = auth.authenticate(req);
       if (!p) return res.status(401).end();
-      const first = req.path.split('/')[1] ?? '';
-      const e = runs.get(first)?.execution ?? store.getExecution(first);
-      if (e && !access.can(p, store.getTest(e.testId)?.projectId ?? e.workspaceId, 'viewer')) return res.status(404).end();
+      let rel: string;
+      try { rel = decodeURIComponent(req.path); } catch { return res.status(400).end(); }
+      if (rel.includes('\0')) return res.status(404).end();
+      const parts = rel.split(/[\\/]+/).filter(Boolean);
+      if (!parts.length || parts.some((x) => x === '..' || x === '.')) return res.status(404).end();
+      const ws = artifactWorkspaces(parts);
+      if (!ws.some((w) => access.can(p, w, 'viewer'))) return res.status(404).end();
       next();
     });
   }

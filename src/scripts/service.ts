@@ -43,7 +43,7 @@ export interface ScriptServiceOptions {
   /** Grid address handed to runs with useGrid (what the run can reach: host.docker.internal for docker). */
   gridUrl?: () => string | undefined;
   /** A short-lived credential for the grid on behalf of a user; revoke() after the run. */
-  gridCredential?: (userId: string, ttlMs: number) => { token: string; revoke: () => void } | undefined;
+  gridCredential?: (userId: string, ttlMs: number, workspaceId: string) => { token: string; revoke: () => void } | undefined;
   /** Live updates to the UI. */
   broadcast?: (workspaceId: string, msg: object) => void;
   /** Scheduler tick. Default 20 s; 0 turns the scheduler off (tests drive it with tick()). */
@@ -310,7 +310,7 @@ export class ScriptService {
       const gridUrl = this.o.gridUrl?.();
       if (suite.useGrid && !gridUrl) note('This suite asks for the WebDriver grid, but the grid is off or not reachable from runs (see SCRIPTS_GRID_URL)');
       if (suite.useGrid && gridUrl) {
-        grid = this.o.gridCredential?.(run.actorId, suite.timeoutMinutes * 60_000 + 5 * 60_000);
+        grid = this.o.gridCredential?.(run.actorId, suite.timeoutMinutes * 60_000 + 5 * 60_000, suite.workspaceId);
         const u = new URL(gridUrl);
         if (grid) { u.username = 'healwright'; u.password = grid.token; secrets = { ...secrets, __grid: grid.token }; }
         const hub = u.toString().replace(/\/$/, '');
@@ -496,7 +496,7 @@ export class ScriptService {
 function readInside(root: string, rel: string): string {
   const full = path.join(root, ...rel.split('/'));
   if (!path.resolve(full).startsWith(path.resolve(root) + path.sep)) throw new Error('outside the run folder');
-  const fd = openSync(full, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0));
+  const fd = openSync(full, fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0)); // a pipe swapped in must not block the server
   try {
     const st = fstatSync(fd);
     if (!st.isFile()) throw new Error('not a file');

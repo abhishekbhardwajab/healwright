@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants as fsc, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -142,6 +142,14 @@ export interface DockerExecutorOptions {
 
 /** Wrapper that runs setup then the command inside the container and records which phase ended the run. */
 const WRAPPER = `#!/bin/sh
+# The run's variables come in a file, never through the docker command's own environment
+# (there, a variable like LD_PRELOAD or DOCKER_HOST would act on the host).
+if [ -f /work/.healwright/env ]; then
+  set -a
+  . /work/.healwright/env
+  set +a
+  rm -f /work/.healwright/env
+fi
 if [ -n "$HW_SETUP" ]; then
   printf '$ %s\\n' "$HW_SETUP"
   sh -c "$HW_SETUP"
@@ -153,6 +161,17 @@ printf '$ %s\\n' "$HW_COMMAND"
 exec sh -c "$HW_COMMAND"
 `;
 
+/** Host settings the docker CLI itself may need (where the daemon is, its TLS files and config). */
+const DOCKER_CLI_VARS = ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_CONFIG', 'DOCKER_CERT_PATH', 'DOCKER_TLS_VERIFY', 'HOME', 'XDG_RUNTIME_DIR'];
+
+/** Variables as a POSIX shell file (`NAME='value'`), read by the container's wrapper and then deleted. */
+export function envFile(env: Record<string, string>): string {
+  return Object.entries(env)
+    .filter(([k]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(k))
+    .map(([k, v]) => `${k}='${String(v).replace(/\0/g, '').replace(/'/g, `'\\''`)}'\n`)
+    .join('');
+}
+
 export class DockerExecutor implements ScriptExecutor {
   readonly id = 'docker';
   constructor(private o: DockerExecutorOptions = {}) {}
@@ -161,7 +180,10 @@ export class DockerExecutor implements ScriptExecutor {
     return `Docker container per run (${this.o.memory ?? '2g'} memory, ${this.o.cpus ?? '2'} CPUs, network: ${this.o.network ?? 'bridge'})`;
   }
 
-  /** The `docker run` arguments; values of variables are passed through the CLI's environment, never on the command line. */
+  /**
+   * The `docker run` arguments. Values of variables are never on the command line, and never in the
+   * docker CLI's own environment either: they go in a file the container reads (see `envFile`).
+   */
   args(req: ExecRequest, name: string): string[] {
     const a = [
       'run', '--rm', '--name', name, '--init',
@@ -176,7 +198,6 @@ export class DockerExecutor implements ScriptExecutor {
     if (this.o.readOnlyRoot) a.push('--read-only');
     if (this.o.user) a.push('--user', this.o.user);
     for (const h of this.o.addHosts ?? []) a.push('--add-host', h);
-    for (const k of Object.keys(req.env)) a.push('-e', k);
     a.push('-e', 'HW_SETUP', '-e', 'HW_COMMAND', '--entrypoint', '/bin/sh', req.image ?? 'ubuntu:24.04', '/work/.healwright/run.sh');
     return a;
   }
@@ -187,10 +208,14 @@ export class DockerExecutor implements ScriptExecutor {
     mkdirSync(meta, { recursive: true });
     writeFileSync(path.join(meta, 'run.sh'), WRAPPER);
     chmodSync(path.join(meta, 'run.sh'), 0o755);
+    writeFileSync(path.join(meta, 'env'), envFile(req.env), { mode: 0o644 });
     // The container may run as another user: let it write results into the work folder.
     try { chmodSync(req.workDir, 0o777); chmodSync(meta, 0o777); } catch { /* best effort */ }
     const name = `healwright-${req.runId.replace(/[^a-zA-Z0-9_.-]/g, '')}`.slice(0, 60);
-    const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', ...(process.env.DOCKER_HOST ? { DOCKER_HOST: process.env.DOCKER_HOST } : {}), ...req.env, HW_SETUP: req.setup ?? '', HW_COMMAND: req.command };
+    // Only the server's own settings reach the docker CLI. Suite and run variables do not: LD_PRELOAD,
+    // PATH or DOCKER_HOST there would run code on the host or send the run (and its secrets) elsewhere.
+    const env: Record<string, string> = { PATH: process.env.PATH ?? '/usr/bin:/bin', HW_SETUP: req.setup ?? '', HW_COMMAND: req.command };
+    for (const k of DOCKER_CLI_VARS) { const v = process.env[k]; if (v !== undefined) env[k] = v; }
     return new Promise((resolve) => {
       const child = spawn(bin, this.args(req, name), { env, stdio: ['ignore', 'pipe', 'pipe'] });
       let timedOut = false, cancelled = false, startError: string | undefined;
@@ -206,7 +231,14 @@ export class DockerExecutor implements ScriptExecutor {
         clearTimeout(timer);
         req.signal.removeEventListener('abort', onAbort);
         let phase: 'setup' | 'command' = 'setup';
-        try { phase = readFileSync(path.join(meta, 'phase'), 'utf8').trim() === 'command' ? 'command' : 'setup'; } catch { /* never got to the wrapper */ }
+        try {
+          // Written inside the container: the run's code can replace it with a link (to /dev/zero, a host file…).
+          const fd = openSync(path.join(meta, 'phase'), fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
+          try {
+            const buf = Buffer.alloc(32);
+            if (fstatSync(fd).isFile()) phase = buf.subarray(0, readSync(fd, buf, 0, 32, 0)).toString('utf8').trim() === 'command' ? 'command' : 'setup';
+          } finally { closeSync(fd); }
+        } catch { /* never got to the wrapper */ }
         // 125: docker itself failed (bad image, daemon down) before the container ran.
         if (!startError && code === 125 && phase === 'setup') startError = `Docker could not start the container: ${stderrHead.trim().split('\n').slice(-2).join(' ').slice(0, 300)}`;
         resolve({ exitCode: timedOut || cancelled ? null : code, phase, timedOut, cancelled, ...(startError ? { startError } : {}) });
