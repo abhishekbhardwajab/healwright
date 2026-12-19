@@ -2,7 +2,7 @@ import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual, type Scry
 import type { IncomingMessage } from 'node:http';
 import { newId } from '../model/actions.js';
 import type { TeamStore } from '../store/Store.js';
-import type { User } from './types.js';
+import type { AuthToken, User } from './types.js';
 
 /**
  * Sign-in is pluggable. An AuthProvider turns a request (HTTP or the WebSocket
@@ -28,11 +28,18 @@ export interface Principal {
   user: User;
   via: 'local-user' | 'session' | 'api-token' | 'proxy';
   tokenId?: string;
+  /** Set when the caller signed in with a limited token (see AuthToken.scope). */
+  scope?: AuthToken['scope'];
+}
+
+export interface AuthOptions {
+  /** Also accept tokens limited to this job. Without it, limited tokens are refused (deny by default). */
+  scope?: 'grid';
 }
 
 export interface AuthProvider {
   readonly mode: AuthMode;
-  authenticate(req: IncomingMessage): Principal | null;
+  authenticate(req: IncomingMessage, opts?: AuthOptions): Principal | null;
 }
 
 export const SESSION_COOKIE = 'hw_session';
@@ -124,30 +131,32 @@ export function readBearer(req: IncomingMessage): string | undefined {
 }
 
 /** Looks up a session cookie or a personal API token in the store. Shared by the local and proxy providers. */
-export function tokenPrincipal(store: TeamStore, req: IncomingMessage): Principal | null {
+export function tokenPrincipal(store: TeamStore, req: IncomingMessage, opts: AuthOptions = {}): Principal | null {
   const bearer = readBearer(req);
   const cookie = readCookie(req, SESSION_COOKIE);
   for (const [secret, kind] of [[bearer, 'api'], [cookie, 'session']] as const) {
     if (!secret) continue;
     const t = store.findToken(sha256(secret));
     if (!t || t.kind !== kind) continue;
+    // A limited token works only where its job is (the grid); everywhere else it is no sign-in at all.
+    if (t.scope && t.scope.kind !== opts.scope) continue;
     if (t.expiresAt && t.expiresAt < Date.now()) { store.deleteToken(t.id); continue; }
     const user = store.getUser(t.userId);
     if (!user || user.disabled) continue;
     // Touch at most once a minute so the store is not rewritten on every request.
     if (!t.lastUsedAt || Date.now() - t.lastUsedAt > 60_000) { t.lastUsedAt = Date.now(); store.saveToken(t); }
-    return { user, via: kind === 'api' ? 'api-token' : 'session', tokenId: t.id };
+    return { user, via: kind === 'api' ? 'api-token' : 'session', tokenId: t.id, ...(t.scope ? { scope: t.scope } : {}) };
   }
   return null;
 }
 
-export function issueToken(store: TeamStore, userId: string, kind: 'session' | 'api', name?: string, ttlMs?: number): { secret: string; id: string; expiresAt?: number } {
+export function issueToken(store: TeamStore, userId: string, kind: 'session' | 'api', name?: string, ttlMs?: number, scope?: AuthToken['scope']): { secret: string; id: string; expiresAt?: number } {
   const secret = randomSecret(kind === 'api' ? 'hwt_' : '');
   const id = newId(kind === 'api' ? 'tok' : 'sess');
   const now = Date.now();
   const ttl = ttlMs ?? (kind === 'session' ? SESSION_TTL_MS : undefined);
   const expiresAt = ttl ? now + ttl : undefined;
-  store.saveToken({ id, userId, kind, tokenHash: sha256(secret), name, createdAt: now, expiresAt });
+  store.saveToken({ id, userId, kind, tokenHash: sha256(secret), name, createdAt: now, expiresAt, ...(scope ? { scope } : {}) });
   return { secret, id, expiresAt };
 }
 
@@ -174,14 +183,14 @@ export class NoAuthProvider implements AuthProvider {
 export class LocalAuthProvider implements AuthProvider {
   readonly mode = 'local' as const;
   constructor(private store: TeamStore) {}
-  authenticate(req: IncomingMessage) { return tokenPrincipal(this.store, req); }
+  authenticate(req: IncomingMessage, opts?: AuthOptions) { return tokenPrincipal(this.store, req, opts); }
 }
 
 /** Built-in single sign-on: sessions and API tokens only; people get a session through /api/auth/sso/... (see SsoService). */
 export class SsoAuthProvider implements AuthProvider {
   readonly mode = 'sso' as const;
   constructor(private store: TeamStore) {}
-  authenticate(req: IncomingMessage) { return tokenPrincipal(this.store, req); }
+  authenticate(req: IncomingMessage, opts?: AuthOptions) { return tokenPrincipal(this.store, req, opts); }
 }
 
 export interface ProxyAuthOptions {
@@ -199,8 +208,8 @@ export class ProxyAuthProvider implements AuthProvider {
   readonly mode = 'proxy' as const;
   constructor(private store: TeamStore, private opts: ProxyAuthOptions = {}) {}
 
-  authenticate(req: IncomingMessage): Principal | null {
-    const fromToken = tokenPrincipal(this.store, req);
+  authenticate(req: IncomingMessage, opts?: AuthOptions): Principal | null {
+    const fromToken = tokenPrincipal(this.store, req, opts);
     if (fromToken) return fromToken;
     if (this.opts.secret) {
       const got = String(req.headers['x-auth-proxy-secret'] ?? '');

@@ -1,5 +1,29 @@
 # Security reviews
 
+## Review 4 (2026-12-19): data reaching the wrong people
+
+Grey-box review and pen test of `main` (4f43a6d) after script suites, IDE runs, server logs, defect style, exceptions and synthetic monitoring (PRs #43 to #51), focused on anything that lets one person read another workspace's data or the server itself. Every finding below was confirmed with a working attack against a running studio before the fix. Regression tests: `tests/security-review4.spec.ts`.
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| R1 | **Critical** | **Any editor ran code on the studio's host, outside the Docker sandbox.** A run's variables (from an editor's "Run now" or local run, or from the suite) were put in the environment of the `docker` command itself. `LD_PRELOAD=/path/lib.so` made the docker CLI load a library: code ran as the server's user (root in the test container), with every workspace's data and the data key in reach. `DOCKER_HOST=tcp://attacker:2375` sent the whole container request, the suite's secret variables included, to another machine. | Variables go to the container in a file it reads and deletes at start; the docker CLI gets only the server's own settings (`PATH`, `DOCKER_HOST`/`DOCKER_CONFIG`… of the server). |
+| R2 | **High** | **Editors read secrets they are not given.** An editor's "Run now" could add any variable to a run that gets the suite's secret variables (`BASH_ENV`, `NODE_OPTIONS`, `PYTHONSTARTUP`… make the owner's command run the editor's code, which can send the secrets anywhere). Docs say only owners get the secrets. | Editors may change the values of the suite's own variables but not add new ones (403); owners can. |
+| R3 | **High** | **With `SCRIPTS=local`, editors ran their own files on the studio's machine.** `SCRIPTS_ALLOW_LOCAL=true` trusts workspace owners with the machine, but local runs (IDE files, `?command=`) were open to editors. | Without containers, local-file runs need the owner role. |
+| R4 | **High** | **A suite run's grid credential was a full API token.** `HEALWRIGHT_TOKEN` / the password in `SELENIUM_REMOTE_URL` was a normal API token of the person who started the run, or of the suite's last editor for scheduled runs. Code in the suite, or in the git repository it checks out (people outside the studio can push there), could use it on the whole API: every workspace that person (often an admin) can see. | The token is grid-only and bound to the suite's workspace (`scope`): the API, the WebSocket and `/artifacts` refuse it; the grid opens sessions only in that workspace. Tokens without a scope are unchanged. |
+| R5 | **High** | **Run screenshots of any workspace.** The `/artifacts` check took the first path segment as the run id, but the file server decodes `%2F`: `/artifacts/exec-123%2Fstep-1.png` skipped the check and served another workspace's screenshot to anyone signed in. Run ids are hard to guess, but people removed from a workspace, alert and Jira recipients, and anyone with a shared link have them. | The path is decoded before the check, and the check is deny-by-default: a file is served only when its run (or recording) is known and the caller can see that workspace. |
+| R6 | Medium | **Recording screenshots were open to everyone signed in**, and so were files of deleted runs. | Recording shots are served to viewers of the live recording's workspace, or of a test that uses them; files nobody owns are not served. |
+| R7 | Medium | **A script run could freeze the whole studio.** The container writes a phase marker that the server read after the run; a run that swapped it for a named pipe blocked the server's event loop for good (every workspace down), and `/dev/zero` used up its memory. | The marker is opened without following links and without blocking, and read only when it is a regular file; result files are opened the same way. |
+| R8 | Low | **Saving a recording into another workspace's test** copied the recording's remembered passwords into that workspace, which "share as copy" deliberately avoids. | A recording saves into tests of its own workspace only. |
+
+Checked and held up: workspace role checks on every new route (scripts, monitors and their agent API, server logs and known errors, defect style and drafts, exceptions, planner, environments, bug reports, insights, grid sessions and files), monitor agents only see jobs of their own location, CI uploads cannot overwrite another workspace's runs (batch ids include the workspace), log and alert credentials are never sent to a new host, suite uploads and git checkouts cannot plant links, cross-site requests and WebSockets are refused, scoped flow sign-ins are per workspace.
+
+### Residual risks (Review 4)
+
+- **Single-user mode with `STUDIO_TOKEN` on a network address** still serves `/artifacts` without the token (the UI loads screenshots with plain `<img>` tags). Run ids are hard to guess, but use `AUTH_MODE=local` or `sso` for anything shared.
+- **Files uploaded during a recording** (file pickers) are kept under `uploads/<recording id>/`, and any test's upload step may use any file there. Recording ids are hard to guess; moving uploads under a per-workspace folder is a follow-up.
+- **Editors and secrets** (unchanged): an editor can run a test or a monitor against an environment and send its secrets to a page they control; protected environments make this an explicit choice, not a wall.
+- Ids (`newId`) use `Math.random`; they are never the only protection, but a crypto source would make leaked-link cases even harder.
+
 ## Review 3 (2026-12-12): launch hardening (grid, exporters, mobile, network rules)
 
 Grey-box review of `main` after the grid, exporters, planner, mobile, Windows, environments, test data and network mock work (PRs #13 to #35). Every finding below was confirmed with a working attack before the fix. Regression tests: `tests/security-launch.spec.ts`.

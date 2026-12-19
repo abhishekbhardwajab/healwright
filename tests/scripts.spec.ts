@@ -718,7 +718,10 @@ test.describe('script suites through the API', () => {
   });
 
   test('editors run local files without the suite\'s secrets, viewers cannot, the log can be followed', async () => {
-    const { server, base } = await boot('ide-roles', { auth: 'local', scripts: { executor: 'local', tickMs: 0 } });
+    // Stands in for a container executor (Docker): editors' local files only run in a sandbox.
+    const local = new LocalProcessExecutor();
+    const sandbox = { id: 'sandbox', describe: () => 'test sandbox', run: (r: Parameters<LocalProcessExecutor['run']>[0]) => local.run(r) };
+    const { server, base } = await boot('ide-roles', { auth: 'local', scripts: { executor: sandbox, tickMs: 0 } });
     const admin = new Client(base);
     await admin.post('/api/auth/setup', { name: 'Ada', email: 'ada@example.com', password: PW });
     const people: Record<string, Client> = {};

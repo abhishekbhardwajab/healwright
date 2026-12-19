@@ -48,6 +48,12 @@ export interface AuthToken {
   createdAt: number;
   expiresAt?: number;
   lastUsedAt?: number;
+  /**
+   * A token limited to one job. "grid": it only opens WebDriver / Playwright grid
+   * sessions in `workspaceId` (the temporary credential a script suite run gets);
+   * the studio API, the WebSocket and run files refuse it.
+   */
+  scope?: { kind: 'grid'; workspaceId: string };
 }
 
 /** One-time code that lets a new person pick a password for an account an admin created. */

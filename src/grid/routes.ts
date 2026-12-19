@@ -45,7 +45,13 @@ export function gridToken(req: IncomingMessage): string | undefined {
 /** The workspace a new grid session goes to: the one asked for (id or name), else the caller's default. Needs editor there. */
 export function sessionWorkspace(access: Access, p: Principal, asked?: string): string {
   let workspaceId: string;
-  if (asked) {
+  // A grid-only token (a script suite run's credential) opens sessions in its own workspace and nowhere else.
+  const bound = p.scope?.kind === 'grid' ? p.scope.workspaceId : undefined;
+  if (bound) {
+    const w = access.workspacesFor(p).find((x) => x.id === bound);
+    if (!w || (asked && asked !== w.id && asked.toLowerCase() !== w.name.toLowerCase())) throw new HttpError(403, 'This credential only opens sessions in the workspace of the suite that got it');
+    workspaceId = w.id;
+  } else if (asked) {
     const w = access.workspacesFor(p).find((x) => x.id === asked || x.name.toLowerCase() === asked.toLowerCase());
     if (!w) throw new HttpError(404, `No workspace "${asked}" for you`);
     workspaceId = w.id;
@@ -69,7 +75,7 @@ export function handlePlaywrightUpgrade(d: GridRouteDeps & { gateway: Playwright
   const token = gridToken(req) ?? url.searchParams.get('token') ?? undefined;
   if (token) req.headers.authorization = `Bearer ${token}`;
   else delete req.headers.authorization;
-  const p = d.auth.authenticate(req);
+  const p = d.auth.authenticate(req, { scope: 'grid' });
   if (!p) return PlaywrightGateway.refuse(socket, 401, 'Sign in: pass your API token as headers={"Authorization": "Bearer <token>"} in connect(), or add ?token=<token> to the address.');
   let hw: { workspace?: unknown } = {};
   try { hw = JSON.parse(String(req.headers['x-healwright-options'] ?? '{}')); } catch { /* none */ }
@@ -99,7 +105,7 @@ export function mountGridWebDriver(app: express.Express, d: GridRouteDeps) {
     const token = gridToken(req);
     if (token) req.headers.authorization = `Bearer ${token}`;
     else delete req.headers.authorization;
-    const p = d.auth.authenticate(req);
+    const p = d.auth.authenticate(req, { scope: 'grid' });
     if (p) return p;
     if (d.limiter) d.limiter.take('api', d.limitKey(req)); // failed sign-ins count against the caller
     res.setHeader('WWW-Authenticate', 'Basic realm="healwright grid"');
@@ -142,7 +148,7 @@ export function mountGridWebDriver(app: express.Express, d: GridRouteDeps) {
     if (!p) return;
     const id = req.params.id;
     const s = d.hub.get(id) ?? d.store.get(d.tenant, id);
-    if (!s || !d.access.can(p, s.workspaceId, 'editor')) return send(res, wdError(404, 'invalid session id', `No session ${id}`));
+    if (!s || !d.access.can(p, s.workspaceId, 'editor') || (p.scope && p.scope.workspaceId !== s.workspaceId)) return send(res, wdError(404, 'invalid session id', `No session ${id}`));
     const sub = req.path.replace(/^\/session\/[^/]+/, '').replace(/\/+$/, '');
     const q = req.originalUrl.indexOf('?');
     send(res, await d.hub.command(id, req.method, sub, body(req), q >= 0 ? req.originalUrl.slice(q) : ''));
