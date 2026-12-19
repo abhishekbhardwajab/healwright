@@ -59,7 +59,10 @@ const servers: Server[] = [];
 test.afterEach(async () => { for (const s of servers.splice(0)) await s.close(); });
 
 test.describe('R1 Docker runs keep their variables away from the host', () => {
+  // The docker stand-in is a POSIX shell script (and mkfifo / /dev/zero are POSIX); the Docker executor targets Linux hosts.
+  const posixOnly = () => test.skip(process.platform === 'win32', 'needs a POSIX shell script as the docker stand-in');
   test('variables never reach the docker command, its environment or its arguments', async () => {
+    posixOnly();
     const d = dir('docker-env');
     // A stand-in for the docker CLI that writes down what it was given.
     const fake = path.join(d, 'docker');
@@ -81,6 +84,7 @@ test.describe('R1 Docker runs keep their variables away from the host', () => {
   });
 
   test('a run cannot make the server read a device or host file through its phase marker', async () => {
+    posixOnly();
     const d = dir('docker-phase');
     const work = path.join(d, 'work');
     mkdirSync(work);
