@@ -642,3 +642,47 @@ CREATE TABLE workspace_ai (
   updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
   PRIMARY KEY (tenant_id, project_id)
 );
+
+-- Release readiness (src/readiness): definition of done, releases, hash-chained audit trail.
+CREATE TABLE readiness_templates (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  criteria       jsonb NOT NULL,
+  signoffs       jsonb NOT NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, project_id)
+);
+CREATE TABLE releases (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  name           text NOT NULL,
+  status         text NOT NULL,                     -- open | approved | rejected | released | cancelled
+  target_date    date,
+  body           jsonb NOT NULL,                    -- criteria, slots, signoffs, waivers, attestations, snapshot
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX releases_ws ON releases (tenant_id, project_id, created_at DESC);
+-- Append-only: grant INSERT/SELECT only to the app role. Append in a transaction that locks the
+-- workspace's last row (SELECT … ORDER BY seq DESC LIMIT 1 FOR UPDATE) to read prev_hash.
+CREATE TABLE audit_entries (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  seq            bigint NOT NULL,
+  at             timestamptz NOT NULL,
+  actor_id       text NOT NULL,
+  actor_name     text NOT NULL,
+  action         text NOT NULL,
+  target_type    text NOT NULL,
+  target_id      text NOT NULL,
+  summary        text NOT NULL,
+  details        jsonb,
+  prev_hash      text NOT NULL,
+  hash           text NOT NULL,
+  PRIMARY KEY (tenant_id, project_id, seq)
+);
+CREATE INDEX audit_target ON audit_entries (tenant_id, project_id, target_id, seq);

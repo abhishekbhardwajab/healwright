@@ -77,6 +77,7 @@ import { mountScriptRoutes } from './scripts.js';
 import { AGENT_PATH, mountMonitorRoutes } from './monitors.js';
 import { MonitorService } from '../monitor/service.js';
 import { mountAgentRoutes } from './agents.js';
+import { mountReadinessRoutes } from './readiness.js';
 import { AgentTestService } from '../agentqa/service.js';
 import { makeJudge } from '../agentqa/judge.js';
 import { resolveEnvironment } from '../envs/secrets.js';
@@ -679,6 +680,7 @@ export async function startServer(cfg: ServerConfig) {
     mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
   }
   if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId, judgeName: (ws) => makeJudge(aiFor(ws)).name });
+  mountReadinessRoutes(app, { store, access, wrap, who });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
   mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });

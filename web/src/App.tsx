@@ -30,6 +30,7 @@ import { GridPage } from './pages/grid';
 import { ScriptsPage } from './pages/scripts';
 import { MonitorsPage } from './pages/monitors';
 import { AgentsPage } from './pages/agents';
+import { ReadinessPage } from './pages/readiness';
 import { PlannerPage } from './pages/planner';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
@@ -392,6 +393,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           scripts: { hidden: !current || !scriptsOn },
           monitors: { hidden: !current || !monitorsOn },
           agents: { hidden: !current || !agentsOn },
+          readiness: { hidden: !current },
         }}
         extra={[
           ...(current && canEdit ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
@@ -423,6 +425,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'ci' && current && <CiPage me={me} workspace={current} onTokens={() => setDialog('tokens')} onExportAll={() => go('tests')} />}
         {page === 'scripts' && current && <ScriptsPage workspace={current} refreshKey={runsVersion} onAlerts={() => setDialog('alerts')} />}
         {page === 'agents' && current && <AgentsPage workspace={current} />}
+        {page === 'readiness' && current && <ReadinessPage workspace={current} />}
         {page === 'monitors' && current && <MonitorsPage workspace={current} tests={tests} refreshKey={runsVersion} onAlerts={() => setDialog('alerts')} />}
         {page === 'grid' && current && <GridPage me={me} workspace={current} canEdit={canEdit} onTokens={() => setDialog('tokens')} />}
         {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
