@@ -311,6 +311,8 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
     try {
       const s = suiteOf(req, 'editor');
       if (s.localRuns === false) throw new HttpError(403, 'The suite owner has turned off runs from local files for this suite');
+      // Without a container, someone's files run as the studio's own user on its machine: an owner's call (SCRIPTS_ALLOW_LOCAL trusts owners only).
+      if (scripts.executorId === 'local' && access.roleIn(who(req), s.workspaceId) !== 'owner') throw new HttpError(403, 'This studio runs suites on its own machine (no containers), so only a workspace owner can run local files');
       if (!s.enabled) throw new HttpError(400, 'This suite is turned off');
       next();
     } catch (e) { res.status(e instanceof HttpError ? e.status : 400).json({ error: (e as Error).message }); }
@@ -349,6 +351,12 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
     const p = who(req);
     const s = suiteOf(req, 'editor');
     const env = envMap(req.body?.env, 'Variables');
+    // This run gets the suite's secrets. A new variable (BASH_ENV, NODE_OPTIONS, LD_PRELOAD…) can make
+    // the owner's command run other code, so editors may only change the values of the suite's own variables.
+    if (access.roleIn(p, s.workspaceId) !== 'owner') {
+      const extra = Object.keys(env).filter((k) => !(k in (s.env ?? {})));
+      if (extra.length) throw new HttpError(403, `Only a workspace owner can add variables to a run (${extra.slice(0, 5).join(', ')}); editors can change the values of the suite's own variables`);
+    }
     const run = asHttp(() => scripts.enqueue(s, { trigger: p.via === 'api-token' ? 'api' : 'manual', actorId: p.user.id, env }));
     access.log(p, { workspaceId: s.workspaceId, action: 'suite.run_started', targetType: 'suite', targetId: s.id, details: { name: s.name, runId: run.id } });
     return run;

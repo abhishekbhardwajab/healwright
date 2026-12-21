@@ -68,8 +68,11 @@ new RemoteWebDriver(URI.create(System.getenv("SELENIUM_REMOTE_URL")).toURL(), ne
 webdriver.Remote(command_executor=os.environ["SELENIUM_REMOTE_URL"], options=webdriver.ChromeOptions())
 ```
 
-The credential is a temporary API token for the person who started the run (or
+The credential is a temporary token for the person who started the run (or
 the suite's last editor, for scheduled runs) and is deleted when the run ends.
+It only opens grid sessions, and only in the suite's workspace: the studio API,
+its WebSocket and run files refuse it, so code in the suite (or in the
+repository it checks out) cannot use it to read other workspaces.
 
 ## Variables and secrets
 
@@ -115,7 +118,13 @@ suites that start their own browsers, or `selenium/standalone-chrome`.
 - **Who can do what.** Viewers see suites, runs and output. Editors can run a
   suite and stop a run. Only **owners** add or change suites, upload files,
   and set commands, schedules, secrets and destinations, because a suite's
-  command is code that runs on the platform.
+  command is code that runs on the platform. When an editor starts a run, they
+  can change the values of the suite's own variables but not add new ones: a
+  run gets the suite's secrets, and a variable such as `BASH_ENV`,
+  `NODE_OPTIONS` or `LD_PRELOAD` would make the owner's command run other code.
+- **Docker runs** get their variables from a file the container reads (and
+  deletes) at start, never through the environment of the `docker` command on
+  the host, where `LD_PRELOAD`, `PATH` or `DOCKER_HOST` would act on the host.
 - **Uploads** are unpacked in memory and refused if any entry is an absolute
   path, goes outside the folder (`..`), is a link or device, or if the archive
   expands past the size limits (zip bombs). `node_modules`, `.git` and similar
@@ -262,7 +271,9 @@ Ready-made IDE set-ups are in [`examples/ide`](../examples/ide):
 
 Rules for runs from local files:
 
-- **Roles.** Editors and owners can start them; viewers cannot. An owner can
+- **Roles.** Editors and owners can start them; viewers cannot. With
+  `SCRIPTS=local` (no containers) only owners can, because the files run as
+  the studio's own user on its machine. An owner can
   turn them off per suite (Edit suite > "Developers may run these settings on
   the files open in their IDE", or `localRuns: false`).
 - **Secrets.** The suite's secret variables go only to runs an owner starts.
@@ -286,8 +297,8 @@ Rules for runs from local files:
 | POST | `/api/workspaces/:id/suites` | owner | Create |
 | GET / PATCH / DELETE | `/api/workspaces/:id/suites/:sid` | viewer / owner / owner | Read (with file list), change, delete |
 | PUT | `/api/workspaces/:id/suites/:sid/files?name=x.zip` | owner | Upload the archive as the raw body |
-| POST | `/api/workspaces/:id/suites/:sid/runs` | editor | Run now; `{env}` adds variables |
-| POST | `/api/workspaces/:id/suites/:sid/local-runs?command=&setup=&label=&env=NAME=value&history=1&notify=1&secrets=0` | editor | Run the archive in the body (local files) once with the suite's settings |
+| POST | `/api/workspaces/:id/suites/:sid/runs` | editor | Run now; `{env}` changes the suite's variables (owners may add new ones) |
+| POST | `/api/workspaces/:id/suites/:sid/local-runs?command=&setup=&label=&env=NAME=value&history=1&notify=1&secrets=0` | editor (owner with `SCRIPTS=local`) | Run the archive in the body (local files) once with the suite's settings |
 | GET | `/api/workspaces/:id/script-runs?suiteId=&limit=` | viewer | Runs, newest first |
 | GET | `/api/workspaces/:id/script-runs/:rid` | viewer | One run with tests and output tail |
 | GET | `/api/workspaces/:id/script-runs/:rid/log?offset=N` | viewer | Full output (text); with `offset`, only the bytes after N, and `x-log-size` / `x-run-active` headers for following a run |
