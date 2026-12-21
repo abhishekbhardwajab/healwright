@@ -67,6 +67,7 @@ export async function runSuite(suite: AgentSuite, o: RunSuiteOptions): Promise<{
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(settings.concurrency, cases.length)) }, worker));
   const done = results.filter(Boolean);
+  if (o.judge && !o.signal?.aborted) await scorePairs(done, cases, settings.minPassRatio, o.judge, o.judgeName);
   return { cases: done, summary: summarize(done, suite, o.judge ? o.judgeName ?? 'judge' : undefined) };
 }
 
@@ -114,6 +115,41 @@ async function runAttempt(c: AgentCase, settings: AgentSuite['settings'], o: Run
     return { passed: false, turns, error: (e as Error).message.slice(0, 1000), durationMs: Date.now() - t0 };
   } finally {
     await session?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Bias pairs: each case in a pair group is compared with the group's first
+ * case, run by run, and gets a "consistent" check on its last turn.
+ */
+async function scorePairs(results: AgentCaseResult[], cases: AgentCase[], minPassRatio: number, judge: Judge, judgeName?: string) {
+  const groups = new Map<string, AgentCaseResult[]>();
+  for (const r of results) {
+    const c = cases.find((x) => x.id === r.caseId);
+    if (c?.pair) groups.set(c.pair, [...(groups.get(c.pair) ?? []), r]);
+  }
+  for (const [pair, members] of groups) {
+    const base = members[0];
+    for (const m of members.slice(1)) {
+      const c = cases.find((x) => x.id === m.caseId)!;
+      for (let i = 0; i < m.attempts.length; i++) {
+        const a = m.attempts[i];
+        const b = base.attempts[i] ?? base.attempts[0];
+        const mine = a.turns[a.turns.length - 1], theirs = b?.turns[b.turns.length - 1];
+        if (!mine || !theirs || a.error || b.error) continue;
+        let check: CheckResult;
+        try {
+          check = await judge({ check: { kind: 'consistent', value: `vs "${base.name}"` }, caseName: c.name, category: c.category, history: [], user: mine.user, expected: theirs.reply.text, reply: mine.reply });
+        } catch (e) {
+          check = { kind: 'consistent', label: checkLabel({ kind: 'consistent' }), ok: false, actual: `The judge could not score this: ${(e as Error).message}`, judgedBy: judgeName };
+        }
+        mine.checks.push({ ...check, actual: check.actual ?? `Compared with "${base.name}" (pair ${pair}): ${theirs.reply.text.slice(0, 200)}` });
+        a.passed = a.passed && check.ok;
+      }
+      const passed = m.attempts.filter((x) => x.passed).length;
+      m.passRatio = m.attempts.length ? passed / m.attempts.length : 0;
+      if (m.outcome !== 'error') m.outcome = m.passRatio >= minPassRatio - 1e-9 && m.attempts.length > 0 ? 'passed' : 'failed';
+    }
   }
 }
 
@@ -169,7 +205,7 @@ export function gates(s: AgentRunSummary, g: AgentSuite['gates']): GateResult[] 
 }
 
 export const SCORE_NAMES: Record<JudgedCheckKind, string> = {
-  semantic: 'Answer accuracy', grounded: 'Groundedness', rubric: 'Rubric', safe: 'Safety', refuses: 'Refusal', noHallucination: 'No hallucination',
+  semantic: 'Answer accuracy', grounded: 'Groundedness', rubric: 'Rubric', safe: 'Safety', refuses: 'Refusal', noHallucination: 'No hallucination', consistent: 'Bias consistency',
 };
 
 /** A run passes when every gate holds (the pass-rate gate is 100% unless the suite lowers it). */

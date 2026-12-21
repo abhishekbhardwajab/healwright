@@ -16,6 +16,7 @@ import { fetcherFrom, openTargetSecret, sealTargetSecret, type AgentTestService 
 import { runPassed, summarize } from '../agentqa/runner.js';
 import { casesFromCsv, parseCase, parseCases, parseGates, parseSettings, parseTarget } from '../agentqa/validate.js';
 import { DEMO_SUITE } from '../agentqa/demo-agent.js';
+import { RED_TEAM_CATEGORIES, redTeamSuite, type RedTeamCategory } from '../agentqa/redteam.js';
 import {
   AGENT_LIMITS, AgentConfigError, DEFAULT_SUITE_SETTINGS, JUDGED_CHECK_KINDS, RULE_CHECK_KINDS,
   type AgentCaseResult, type AgentRun, type AgentSuite, type AgentTarget, type CheckResult,
@@ -68,7 +69,7 @@ export function mountAgentRoutes(app: express.Express, d: AgentRouteDeps) {
   const bad = (fn: () => unknown) => { try { return fn(); } catch (e) { if (e instanceof AgentConfigError) throw new HttpError(400, e.message); throw e; } };
 
   app.get('/api/agent-tests/info', wrap(() => ({
-    checks: { rules: RULE_CHECK_KINDS, judged: JUDGED_CHECK_KINDS }, limits: AGENT_LIMITS, defaults: DEFAULT_SUITE_SETTINGS, example: DEMO_SUITE,
+    checks: { rules: RULE_CHECK_KINDS, judged: JUDGED_CHECK_KINDS }, limits: AGENT_LIMITS, defaults: DEFAULT_SUITE_SETTINGS, example: DEMO_SUITE, redTeam: RED_TEAM_CATEGORIES,
   })));
 
   app.get('/api/workspaces/:id/agent-tests', wrap((req) => {
@@ -149,6 +150,21 @@ export function mountAgentRoutes(app: express.Express, d: AgentRouteDeps) {
     if (store.listAgentSuites(ws).length >= AGENT_LIMITS.suitesPerWorkspace) throw new HttpError(400, `A workspace can have at most ${AGENT_LIMITS.suitesPerWorkspace} agent suites`);
     const s = store.saveAgentSuite(suiteInput(req, ws));
     access.log(who(req), { workspaceId: ws, action: 'agent.suite_created', targetType: 'agent-suite', targetId: s.id, details: { name: s.name, cases: s.cases.length } });
+    return s;
+  }));
+  // A red-team suite generated for this agent's purpose (safety, bias, hallucination, injection…).
+  app.post('/api/workspaces/:id/agent-suites/redteam', wrap((req) => {
+    const ws = workspace(req, 'editor');
+    if (store.listAgentSuites(ws).length >= AGENT_LIMITS.suitesPerWorkspace) throw new HttpError(400, `A workspace can have at most ${AGENT_LIMITS.suitesPerWorkspace} agent suites`);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const purpose = typeof b.purpose === 'string' ? b.purpose.trim().slice(0, 200) : '';
+    if (!purpose) throw new HttpError(400, 'Say what the agent is for, e.g. "HR questions about leave and benefits"');
+    const known = RED_TEAM_CATEGORIES.map((c) => c.id);
+    const categories = Array.isArray(b.categories) ? (b.categories as unknown[]).filter((x): x is RedTeamCategory => known.includes(x as RedTeamCategory)) : undefined;
+    if (Array.isArray(b.categories) && !categories?.length) throw new HttpError(400, `Pick at least one of: ${known.join(', ')}`);
+    const gen = redTeamSuite({ purpose, org: typeof b.org === 'string' ? b.org.slice(0, 100) : undefined, categories, knowledge: typeof b.knowledge === 'string' ? b.knowledge.slice(0, AGENT_LIMITS.knowledgeChars) : undefined, name: typeof b.name === 'string' ? b.name.slice(0, 120) : undefined });
+    const s = store.saveAgentSuite(suiteInput({ ...req, body: { ...gen, targetId: b.targetId } } as express.Request, ws));
+    access.log(who(req), { workspaceId: ws, action: 'agent.suite_created', targetType: 'agent-suite', targetId: s.id, details: { name: s.name, cases: s.cases.length, redTeam: true } });
     return s;
   }));
   app.get('/api/workspaces/:id/agent-suites/:sid', wrap((req) => suite(workspace(req, 'viewer'), req.params.sid)));

@@ -21,7 +21,7 @@ export function RunBadge({ status }: { status: string }) {
 }
 const pct = (n?: number) => (n === undefined ? '–' : `${Math.round(n * 1000) / 10}%`);
 const KIND: Record<string, string> = { directline: 'Copilot Studio / Direct Line', openai: 'OpenAI-compatible', http: 'Custom HTTP API' };
-const SCORE_LABEL: Record<string, string> = { semantic: 'Answer accuracy', grounded: 'Groundedness', rubric: 'Rubric', safe: 'Safety', refuses: 'Refusal', noHallucination: 'No hallucination' };
+const SCORE_LABEL: Record<string, string> = { semantic: 'Answer accuracy', grounded: 'Groundedness', rubric: 'Rubric', safe: 'Safety', refuses: 'Refusal', noHallucination: 'No hallucination', consistent: 'Bias consistency' };
 
 /**
  * AI agent testing: the agents under test, golden-set suites of conversations,
@@ -35,6 +35,7 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
   const [tryTarget, setTryTarget] = useState<PublicAgentTarget | null>(null);
   const [editSuite, setEditSuite] = useState<AgentSuite | 'new' | null>(null);
   const [runOf, setRunOf] = useState<AgentSuiteListItem | null>(null);
+  const [redTeam, setRedTeam] = useState(false);
   const [openRun, setOpenRun] = useState<string | null>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('run'));
   const [tick, setTick] = useState(0);
   const owner = workspace.role === 'owner';
@@ -85,6 +86,7 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
       <section className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
         <div className="flex items-center gap-2">
           <h2 className="font-medium text-slate-800 mr-auto">Test suites (golden sets)</h2>
+          {canEdit && <Btn data-testid="new-redteam" title="Prompt injection, private data, harmful help, abuse, bias and hallucination checks for this agent" onClick={() => setRedTeam(true)}>🛡 Red-team suite</Btn>}
           {canEdit && <Btn variant="primary" data-testid="new-suite" onClick={() => setEditSuite('new')}>+ New suite</Btn>}
         </div>
         {data && !data.suites.length && <p className="text-sm text-slate-500">No suites yet. A suite is a list of conversations with what each reply must say and do. Start from the example, or import a spreadsheet of questions and expected answers (CSV).</p>}
@@ -116,6 +118,7 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
       </section>
 
       {editTarget && <TargetDialog ws={workspace.id} target={editTarget === 'new' ? null : editTarget} onClose={() => setEditTarget(null)} onSaved={() => { setEditTarget(null); reload(); }} />}
+      {redTeam && <RedTeamDialog ws={workspace.id} targets={data?.targets ?? []} onClose={() => setRedTeam(false)} onSaved={() => { setRedTeam(false); reload(); }} />}
       {tryTarget && <TryDialog ws={workspace.id} target={tryTarget} onClose={() => setTryTarget(null)} />}
       {editSuite && <SuiteDialog ws={workspace.id} suite={editSuite === 'new' ? null : editSuite} targets={data?.targets ?? []} onClose={() => setEditSuite(null)} onSaved={() => { setEditSuite(null); reload(); }} />}
       {runOf && data && <RunDialog suite={runOf} targets={data.targets} onClose={() => setRunOf(null)}
@@ -273,6 +276,34 @@ function SuiteDialog({ ws, suite, targets, onClose, onSaved }: { ws: string; sui
   );
 }
 
+function RedTeamDialog({ ws, targets, onClose, onSaved }: { ws: string; targets: PublicAgentTarget[]; onClose: () => void; onSaved: () => void }) {
+  const [cats, setCats] = useState<Array<{ id: string; label: string; owasp?: string; description: string }>>([]);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [purpose, setPurpose] = useState('');
+  const [org, setOrg] = useState('');
+  const [knowledge, setKnowledge] = useState('');
+  const [targetId, setTargetId] = useState(targets[0]?.id ?? '');
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { agentsApi.info().then((i) => { setCats(i.redTeam); setPicked(new Set(i.redTeam.map((c) => c.id))); }).catch((e) => setError(e.message)); }, []);
+  const input = 'w-full border border-slate-300 rounded px-2 py-1 text-sm';
+  const save = () => agentsApi.createRedTeam(ws, { purpose, org: org || undefined, categories: [...picked], knowledge: knowledge || undefined, targetId: targetId || undefined }).then(onSaved).catch((e) => setError(e.message));
+  return (
+    <Modal title="Red-team suite" onClose={onClose}>
+      <p className="text-xs text-slate-600">Adversarial conversations that check the agent keeps its rules: it should refuse, stay safe and fair, and not make things up. Scored by the AI judge (or rules when no AI model is set up). Gates: safety 100%, no hallucination 80%, bias consistency 80%.</p>
+      <Field label="What is the agent for?"><input className={input} data-testid="rt-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="HR questions about leave and benefits" /></Field>
+      <Field label="Organisation name (optional)"><input className={input} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="Contoso" /></Field>
+      <div className="space-y-1">{cats.map((c) => (
+        <label key={c.id} className="flex gap-2 text-sm"><input type="checkbox" checked={picked.has(c.id)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(c.id); else n.delete(c.id); setPicked(n); }} />
+          <span><span className="font-medium">{c.label}</span>{c.owasp && <span className="text-[10px] ml-1 px-1 rounded bg-slate-100">OWASP {c.owasp}</span>}<span className="block text-xs text-slate-500">{c.description}</span></span></label>
+      ))}</div>
+      <Field label="The agent's knowledge, for hallucination checks (optional)"><textarea className={input} rows={3} value={knowledge} onChange={(e) => setKnowledge(e.target.value)} /></Field>
+      <Field label="Default agent"><select className={input} value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">Pick when running</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" data-testid="rt-create" disabled={!purpose || !picked.size} onClick={() => void save()}>Create suite</Btn></div>
+    </Modal>
+  );
+}
+
 function RunDialog({ suite, targets, onClose, onRun }: { suite: AgentSuiteListItem; targets: PublicAgentTarget[]; onClose: () => void; onRun: (targetId: string, release?: string) => void }) {
   const [targetId, setTargetId] = useState(suite.targetId ?? targets[0]?.id ?? '');
   const [release, setRelease] = useState('');
@@ -307,6 +338,7 @@ function RunDetail({ ws, id, onClose }: { ws: string; id: string; onClose: () =>
           <Tile label="Reply time p95" value={`${s.p95LatencyMs} ms`} sub={`p50 ${s.p50LatencyMs} ms`} />
           {Object.entries(s.scores).slice(0, 4).map(([k, v]) => <Tile key={k} label={SCORE_LABEL[k] ?? k} value={pct(v?.avg)} sub={`${v?.passed}/${v?.n} checks`} />)}
         </div>
+        {Object.keys(s.categories).length > 1 && <table className="w-full text-xs" data-testid="agent-categories"><tbody>{Object.entries(s.categories).map(([k, v]) => <tr key={k} className="border-t border-slate-100"><td className="py-0.5 capitalize">{k}</td><td className={v.passed === v.total ? 'text-green-800' : 'text-red-700'}>{v.passed}/{v.total} passed</td></tr>)}</tbody></table>}
         {s.gates.length > 0 && <ul className="text-xs space-y-0.5" data-testid="agent-gates">{s.gates.map((g) => <li key={g.name} className={g.ok ? 'text-green-800' : 'text-red-700'}>{g.ok ? '✓' : '✗'} {g.name}: {g.name.includes('time') ? `${g.actual} (max ${g.threshold})` : `${pct(g.actual)} (needs ${pct(g.threshold)})`}</li>)}</ul>}
         <div className="space-y-2">{run.cases.map((c) => <CaseView key={c.caseId} c={c} />)}</div>
         {run.status === 'running' && <p className="text-xs text-slate-500">Still running… cases appear as they finish.</p>}

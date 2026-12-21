@@ -447,7 +447,8 @@ export type AgentSuiteListItem = Omit<AgentSuiteT, 'cases'> & { caseCount: numbe
 export type AgentTargetInput = Partial<Omit<AgentTargetT, 'secrets' | 'secretHint' | 'id' | 'workspaceId' | 'createdAt' | 'createdBy' | 'updatedAt'>> & { secret?: string | null };
 const aPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
 export const agentsApi = {
-  info: () => call<{ checks: { rules: string[]; judged: string[] }; example: Partial<AgentSuiteT> }>('GET', '/api/agent-tests/info'),
+  info: () => call<{ checks: { rules: string[]; judged: string[] }; example: Partial<AgentSuiteT>; redTeam: Array<{ id: string; label: string; owasp?: string; description: string }> }>('GET', '/api/agent-tests/info'),
+  createRedTeam: (ws: string, body: { purpose: string; org?: string; categories?: string[]; knowledge?: string; targetId?: string }) => call<AgentSuiteT>('POST', `${aPath(ws)}/agent-suites/redteam`, body),
   overview: (ws: string) => call<{ targets: PublicAgentTarget[]; suites: AgentSuiteListItem[]; runs: AgentRunListItem[]; judge: string | null }>('GET', `${aPath(ws)}/agent-tests`),
   addTarget: (ws: string, body: AgentTargetInput) => call<PublicAgentTarget>('POST', `${aPath(ws)}/agent-targets`, body),
   updateTarget: (ws: string, id: string, body: AgentTargetInput) => call<PublicAgentTarget>('PUT', `${aPath(ws)}/agent-targets/${id}`, body),
