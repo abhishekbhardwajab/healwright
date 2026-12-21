@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { parseCsv } from '../data/csv.js';
 import { unsafeRegexReason } from '../net/safeRegex.js';
+import { parseRule } from '../faults/server.js';
+import { FaultConfigError } from '../faults/types.js';
 import {
   AGENT_LIMITS, AGENT_TARGET_KINDS, AgentConfigError, DEFAULT_SUITE_SETTINGS, JUDGED_CHECK_KINDS, RULE_CHECK_KINDS,
   type AgentCase, type AgentCheck, type AgentCheckKind, type AgentGates, type AgentSuiteSettings, type AgentTarget, type AgentTurn, type JudgedCheckKind,
@@ -74,6 +76,11 @@ function parseTurn(raw: unknown, where: string): AgentTurn {
   const t: AgentTurn = { user, checks: (checks as unknown[]).map((c, i) => parseCheck(c, `${where} check ${i + 1}`)) };
   const expected = text(o.expected, `${where} expected`, AGENT_LIMITS.messageChars);
   if (expected) t.expected = expected;
+  if (o.faults !== undefined && o.faults !== null) {
+    if (!Array.isArray(o.faults) || o.faults.length > 20) fail(`${where}: faults must be a list of at most 20 rules`);
+    try { t.faults = (o.faults as unknown[]).map((f, i) => parseRule(f, i)); }
+    catch (e) { if (e instanceof FaultConfigError) fail(`${where}: faults: ${e.message.replace(/^rules/, '')}`); throw e; }
+  }
   return t;
 }
 
@@ -115,7 +122,17 @@ export function parseSettings(raw: unknown): AgentSuiteSettings {
     concurrency: Math.round(num(o.concurrency, 'concurrency', 1, AGENT_LIMITS.concurrency) ?? DEFAULT_SUITE_SETTINGS.concurrency),
     turnTimeoutMs: Math.round(num(o.turnTimeoutMs, 'turnTimeoutMs', 1000, 300_000) ?? DEFAULT_SUITE_SETTINGS.turnTimeoutMs),
     quietMs: Math.round(num(o.quietMs, 'quietMs', 100, 30_000) ?? DEFAULT_SUITE_SETTINGS.quietMs),
+    ...(faultUrl(o.faultControlUrl) ? { faultControlUrl: faultUrl(o.faultControlUrl) } : {}),
   };
+}
+
+function faultUrl(v: unknown): string | undefined {
+  const s = text(v, 'faultControlUrl', 500);
+  if (!s) return undefined;
+  let u: URL;
+  try { u = new URL(s); } catch { return fail('faultControlUrl must be a URL like http://localhost:4010/_faults/<key>'); }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password || !/^\/_faults\/[\w-]{8,128}\/?$/.test(u.pathname)) fail('faultControlUrl must be a URL like http://localhost:4010/_faults/<key> (the fault server prints it)');
+  return s.replace(/\/$/, '');
 }
 
 export function parseGates(raw: unknown): AgentGates | undefined {

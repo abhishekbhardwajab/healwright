@@ -6,6 +6,7 @@ import {
   type AgentAttempt, type AgentCase, type AgentCaseResult, type AgentCheck, type AgentReply, type AgentRunSummary, type AgentSuite,
   type AgentTarget, type AgentTurnResult, type CheckResult, type GateResult, type JudgedCheckKind, type ScoreSummary,
 } from './types.js';
+import type { FaultRule } from '../faults/types.js';
 
 /**
  * Runs a suite's conversations against an agent and scores them.
@@ -57,6 +58,9 @@ export async function runSuite(suite: AgentSuite, o: RunSuiteOptions): Promise<{
   const settings = { ...DEFAULT_SUITE_SETTINGS, ...suite.settings };
   const cases = suite.cases.filter((c) => !c.disabled && (!o.only?.length || o.only.includes(c.id) || o.only.includes(c.name)));
   const results: AgentCaseResult[] = new Array(cases.length);
+  // Faults are global on the fault server, so cases that inject them must not overlap.
+  const injects = cases.some(hasFaults);
+  const concurrency = injects ? 1 : settings.concurrency;
   let next = 0;
   const worker = async () => {
     while (next < cases.length && !o.signal?.aborted) {
@@ -65,7 +69,7 @@ export async function runSuite(suite: AgentSuite, o: RunSuiteOptions): Promise<{
       o.onCase?.(results[i]);
     }
   };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(settings.concurrency, cases.length)) }, worker));
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, cases.length)) }, worker));
   const done = results.filter(Boolean);
   if (o.judge && !o.signal?.aborted) await scorePairs(done, cases, settings.minPassRatio, o.judge, o.judgeName);
   return { cases: done, summary: summarize(done, suite, o.judge ? o.judgeName ?? 'judge' : undefined) };
@@ -92,13 +96,18 @@ async function runAttempt(c: AgentCase, settings: AgentSuite['settings'], o: Run
   const t0 = Date.now();
   const turns: AgentTurnResult[] = [];
   let session: AgentSession | undefined;
+  let faults: ReturnType<typeof faultControl> | undefined;
   try {
+    faults = hasFaults(c) ? faultControl(settings, o) : undefined;
+    await faults?.reset();
     session = await (o.open ?? openSession)(o.target, { turnTimeoutMs: settings.turnTimeoutMs, quietMs: settings.quietMs, fetcher: o.fetcher, secret: o.secret, pollMs: o.pollMs });
     const history: JudgeInput['history'] = [];
     for (const turn of c.turns) {
       if (o.signal?.aborted) break;
+      const ruleIds = turn.faults?.length ? await faults!.set(turn.faults.map((f, i) => ({ ...f, id: `t${turns.length + 1}-${i + 1}` }))) : [];
       const reply = await session.send(turn.user);
       const checks: CheckResult[] = [];
+      if (ruleIds.length) checks.push(...(await faults!.triggered(ruleIds, turn.faults!)));
       for (const check of turn.checks) {
         if (isRuleCheck(check)) checks.push(evaluateRule(check, reply));
         else if (o.judge) {
@@ -115,7 +124,36 @@ async function runAttempt(c: AgentCase, settings: AgentSuite['settings'], o: Run
     return { passed: false, turns, error: (e as Error).message.slice(0, 1000), durationMs: Date.now() - t0 };
   } finally {
     await session?.close().catch(() => undefined);
+    await faults?.reset().catch(() => undefined);
   }
+}
+
+const hasFaults = (c: AgentCase) => c.turns.some((t) => t.faults?.length);
+
+/** Talks to a fault server's control API (src/faults/server.ts). */
+function faultControl(settings: AgentSuite['settings'], o: RunSuiteOptions) {
+  const base = settings.faultControlUrl;
+  if (!base) throw new Error('This case injects faults: set settings.faultControlUrl to the fault server\'s control URL (healwright fault-server prints it)');
+  const call = async (pathname: string, body?: unknown) => {
+    const r = await o.fetcher(base + pathname, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), timeoutMs: 10_000 });
+    if (r.status !== 200) throw new Error(`The fault server answered ${r.status} on ${pathname || '/'}: ${r.text.slice(0, 200)}`);
+    return JSON.parse(r.text) as { rules: Array<{ id: string; hits: number; calls: number }> };
+  };
+  return {
+    reset: async () => { await call('/reset', {}); },
+    set: async (rules: FaultRule[]) => { await call('/set', { rules }); return rules.map((r) => r.id!); },
+    /** One check per fault: did the agent actually reach the broken tool? Otherwise the test proved nothing. */
+    triggered: async (ids: string[], rules: FaultRule[]): Promise<CheckResult[]> => {
+      const state = await call('');
+      return ids.map((id, i) => {
+        const r = state.rules.find((x) => x.id === id);
+        const label = `Fault injected: ${rules[i].fault} on ${rules[i].target}`;
+        return r && r.hits > 0
+          ? { kind: 'tool', label, ok: true, actual: `${r.hits} of ${r.calls} call${r.calls === 1 ? '' : 's'} got the fault`, judgedBy: 'rules' }
+          : { kind: 'tool', label, ok: false, actual: r?.calls ? `${r.calls} call${r.calls === 1 ? '' : 's'}, none matched the rule` : `the agent never called ${rules[i].target}, so the fault was not tested`, judgedBy: 'rules' };
+      });
+    },
+  };
 }
 
 /**
