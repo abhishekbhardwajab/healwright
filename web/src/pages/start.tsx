@@ -54,7 +54,8 @@ export function setupSteps(p: ReturnType<typeof useSetupProgress>, me: Me, works
     why: 'Viewers can read tests, runs and the dashboard and leave comments on steps; editors can record and run.',
     action: { label: 'Open members', run: () => open('team') } });
   steps.push({ id: 'ai', title: 'Turn on AI self-healing', done: ai, optional: true,
-    why: ai ? 'AI is on. Broken locators are repaired during replay, and you can edit a test by describing the change.' : 'Start the studio with ANTHROPIC_API_KEY set. Without it, healwright still heals with its own fallback locators.' });
+    why: ai ? 'AI is on. Broken locators are repaired during replay, and you can edit a test by describing the change.' : 'Pick your company\'s AI provider and model on the AI model page (Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock, or your own Ollama/vLLM). Without it, healwright still heals with its own fallback locators.',
+    action: ai ? undefined : { label: 'Choose a model', run: () => go('ai') } });
   return steps;
 }
 
@@ -117,7 +118,7 @@ export function GetStartedPage({ steps, ai, go }: { steps: SetupStep[]; ai: bool
             <dt className="font-medium">📊 Dashboard</dt><dd className="text-slate-600">Pass-rate trend, flaky ranking, slowest steps and self-heal history.</dd>
             <dt className="font-medium">🔁 Run in CI</dt><dd className="text-slate-600">Copy-paste setup for GitHub Actions, Jenkins and GitLab, and API tokens.</dd>
           </dl>
-          {!ai && <p className="text-xs text-slate-500">Tip: AI features are off. Start the studio with <code>ANTHROPIC_API_KEY</code> to turn on AI healing and "edit with a prompt".</p>}
+          {!ai && <p className="text-xs text-slate-500">Tip: AI features are off. Choose a provider and model on the <a className="underline" href="#/ai">AI model</a> page to turn on AI healing and "edit with a prompt".</p>}
         </section>
       </div>
     </div>

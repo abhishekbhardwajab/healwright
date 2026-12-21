@@ -422,9 +422,11 @@ To watch a replay, open **Run settings** and tick **Run in a live browser window
 
 Live mode needs a screen: it works when the studio runs on your own Mac, Windows or Linux desktop. On a Linux server without a display, start the studio with `xvfb-run npm start` (the window is then virtual). In Docker the option is greyed out.
 
-### AI self-healing and prompt editing (Claude)
+### AI self-healing and prompt editing (any model provider)
 
-Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a key both are off and the rest of the studio works as before.
+The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemini, Amazon Bedrock, or a model you host yourself behind an OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, LiteLLM). Start the studio with a provider key (for example `ANTHROPIC_API_KEY`, or `AI_PROVIDER=openai OPENAI_API_KEY=... AI_MODEL=...`), and workspace owners can pick their own provider, model and key on the **AI model** page. See [docs/AI-PROVIDERS.md](docs/AI-PROVIDERS.md). Without a model the AI features are off and the rest of the studio works as before.
+
+![AI model page](docs/screenshots/ai-model.png)
 
 - **Self-healing.** When every recorded locator for a step fails during a run, the studio sends Claude a snapshot of the page's interactive elements plus what was recorded about the element (role, name, text, old locators). If Claude picks an element with at least 70% confidence, the studio builds fresh locators for it, checks they match exactly that one element, and carries on. The Results panel then lists the fix (old vs new locator, confidence, reasoning) with **Accept** / **Reject** / **Accept all**. Accepting rewrites the step's locators and the generated code. Run settings → *AI self-healing* switches between *suggest* (default), *auto* (save safe fixes without review) and *off*. In *auto* mode a fix is saved only if it has at least 85% confidence and raised no warning (instruction-like text on the page, a hidden element, a changed element kind, a different site), and at most 3 per run; anything else waits in the Results panel for review with the reason shown.
 - **Prompt editing.** Open the **✨ AI** tab, describe the change ("use a variable for the username, drop the Remember me step, check the heading says Welcome"), and press **Propose change**. Claude returns step operations; the studio validates them and shows a code diff. Nothing is saved until you press **Accept change**. If you are recording, Claude also sees the elements on the live page.
@@ -448,8 +450,10 @@ Set `ANTHROPIC_API_KEY` before `npm start` to turn on two features. Without a ke
 | `BROWSER_ALLOWED_HOSTS` | unset | With `BROWSER_NETWORK=public`: internal hosts (`host` or `host:port`, comma-separated) you still test, e.g. a staging site |
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
-| `ANTHROPIC_API_KEY` | unset | Enables AI self-healing, prompt editing and AI-written test plans with Claude |
-| `AI_MODEL` | `claude-opus-5-5` | Claude model used for both features |
+| `AI_PROVIDER` | from credentials | `anthropic`, `openai`, `azure-openai`, `gemini`, `bedrock` or `openai-compatible` (`ollama`, `vllm`). See [docs/AI-PROVIDERS.md](docs/AI-PROVIDERS.md) for every provider's variables. |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_*`, `GEMINI_API_KEY`, `AI_BASE_URL`, `AI_API_KEY` | unset | Credentials and endpoint for the studio's default model |
+| `AI_MODEL` | `claude-opus-5-5` for Anthropic | Model id (Azure: deployment name). Required for every provider except Anthropic. |
+| `AI_WORKSPACE_SETTINGS`, `AI_ALLOWED_PROVIDERS`, `AI_ALLOWED_HOSTS` | on, all, none | What workspace owners may choose on the AI model page |
 | `AI_ENABLED` | auto | `false` turns AI off even when a key is set |
 | `AI_HEAL_MIN_CONFIDENCE` | `0.7` | Minimum model confidence for an AI heal to be used |
 | `AI_AUTO_HEAL_MIN_CONFIDENCE` | `0.85` | In *auto* mode, minimum confidence for a heal to be saved without review |

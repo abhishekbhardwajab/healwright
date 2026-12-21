@@ -10,10 +10,10 @@ import { createPortal } from 'react-dom';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai'];
 /** Pages listed under "Workspace" in the sidebar. */
-const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs'];
+const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs', 'ai'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
@@ -45,6 +45,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   tests: { label: 'Tests', icon: '🗂️', title: 'Tests', blurb: 'Every test in this workspace, with its last result' },
   studio: { label: 'Recorder', icon: '⏺️', title: 'Recorder', blurb: 'Record in a browser, edit steps, replay' },
   runs: { label: 'Runs', icon: '▶️', title: 'Runs', blurb: 'Recent runs from the studio and CI' },
+  ai: { label: 'AI model', icon: '🤖', title: 'AI model', blurb: 'Choose the AI provider and model this workspace uses: Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock or your own (Ollama, vLLM)' },
   monitors: { label: 'Monitors', icon: '📡', title: 'Synthetic monitors', blurb: 'Run one action as many times as you like, from several locations at once, with status, load and finish times' },
   scripts: { label: 'Script suites', icon: '🧪', title: 'Script suites', blurb: 'Run the tests you already have, in any language, on a schedule, with results sent to Slack, Teams or email' },
   bugs: { label: 'Bug reports', icon: '🐞', title: 'Bug reports', blurb: 'Ready-to-file bug reports from failed runs' },

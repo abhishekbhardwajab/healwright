@@ -51,7 +51,7 @@ inputs:
     required: false
     default: 'false'
   ai-healing:
-    description: off, suggest (heal the run and report the fix) or auto (also write safe fixes to the test files). Needs ANTHROPIC_API_KEY in env.
+    description: off, suggest (heal the run and report the fix) or auto (also write safe fixes to the test files). Needs an AI provider key in env (ANTHROPIC_API_KEY, OPENAI_API_KEY, AZURE_OPENAI_*, GEMINI_API_KEY, or AI_PROVIDER + AI_MODEL; see docs/AI-PROVIDERS.md).
     required: false
     default: 'off'
   update-tests:

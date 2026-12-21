@@ -580,3 +580,16 @@ CREATE TABLE known_log_errors (
   PRIMARY KEY (tenant_id, project_id, fingerprint)
 );
 CREATE INDEX known_log_errors_recent ON known_log_errors (tenant_id, project_id, last_seen DESC);
+
+-- AI provider and model per workspace (src/ai/workspace.ts). No row = the studio default.
+CREATE TABLE workspace_ai (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  mode           text NOT NULL,                     -- custom | off
+  settings       jsonb,                             -- {provider, model, baseUrl, apiVersion, region, jsonMode, vision}; no secrets
+  secrets        jsonb,                             -- sealed; per-tenant KMS key; bound to the workspace id
+  secret_hints   jsonb NOT NULL DEFAULT '{}',
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, project_id)
+);

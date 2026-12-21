@@ -227,11 +227,11 @@ test('prompt edit: AI endpoints answer 503 with a clear message when no model is
   const off = await bootServer('ai-off', null);
   try {
     const api = `http://localhost:${off.server.port}/api`;
-    expect(await (await request.get(`${api}/ai/status`)).json()).toEqual({ enabled: false, model: null });
+    expect(await (await request.get(`${api}/ai/status`)).json()).toMatchObject({ enabled: false, model: null });
     const t: TestCase = await (await request.post(`${api}/tests`, { data: { name: 'x', actions: [] } })).json();
     const res = await request.post(`${api}/tests/${t.id}/ai/edit`, { data: { instruction: 'anything' } });
     expect(res.status()).toBe(503);
-    expect((await res.json()).error).toContain('ANTHROPIC_API_KEY');
+    expect((await res.json()).error).toContain('AI is not set up');
   } finally { await off.server.close(); }
 });
 

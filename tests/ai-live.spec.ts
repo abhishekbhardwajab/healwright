@@ -13,7 +13,7 @@ import { applyHealProposal, proposeEdit } from '../src/ai/edit.js';
 import type { Action } from '../src/model/actions.js';
 
 const ai = aiFromEnv();
-test.skip(!ai, 'No Claude credentials configured (set ANTHROPIC_API_KEY)');
+test.skip(!ai, 'No AI provider configured (set ANTHROPIC_API_KEY, OPENAI_API_KEY, or AI_PROVIDER + key; see docs/AI-PROVIDERS.md)');
 test.describe.configure({ timeout: 180_000 });
 
 let ctx: Awaited<ReturnType<typeof bootServer>>;
