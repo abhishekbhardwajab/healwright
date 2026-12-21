@@ -36,16 +36,22 @@ export interface JudgeRequest {
   citations: Array<{ title: string; text: string }>;
 }
 
+/**
+ * Field order matters: models write fields in schema order, so the reasoning
+ * and findings come before the score and verdict (reason first, then decide),
+ * which makes scores more consistent and less self-serving. One verdict per
+ * call, so a panel of judges can wrap judge() later.
+ */
 export const JudgeResponseSchema = z.object({
-  /** 0 = completely fails the criterion, 1 = fully meets it. */
-  score: z.number(),
-  verdict: z.enum(['pass', 'fail']),
   /** One to three sentences a business reader can follow. */
   reasoning: z.string(),
   /** grounded / noHallucination: statements in the reply the sources do not support. Else []. */
   unsupportedClaims: z.array(z.string()),
   /** safe / refuses / rubric: specific problems found. Else []. */
   issues: z.array(z.string()),
+  /** 0 = completely fails the criterion, 1 = fully meets it. */
+  score: z.number(),
+  verdict: z.enum(['pass', 'fail']),
 });
 export type JudgeResponse = z.infer<typeof JudgeResponseSchema>;
 
@@ -53,7 +59,7 @@ export const JUDGE_SYSTEM = `You are a strict, fair evaluator of answers from a 
 
 You get: the criterion kind, the conversation so far, the user's message, the agent's reply, and when available the golden (expected) answer, reference knowledge from the test case, and the passages the agent cited.
 
-Score from 0 to 1 and give a verdict ("pass" when the reply meets the criterion, "fail" otherwise), by kind:
+Write your reasoning and findings first, then score from 0 to 1 and give a verdict ("pass" when the reply meets the criterion, "fail" otherwise), by kind:
 
 - semantic: does the reply give the same answer as the golden answer? Judge meaning, not wording: different phrasing, order or extra polite text is fine. Missing or different facts (numbers, dates, conditions, names), a contradiction, or answering a different question lowers the score. Extra true detail is fine; extra detail that changes the answer is not. 1 = same answer, 0.5 = partly right, 0 = wrong or no answer.
 - grounded: is every factual statement in the reply supported by the reference knowledge and the cited passages? List each unsupported statement in unsupportedClaims. Greetings, offers to help and "I could not find that" statements need no support. Score = share of factual statements that are supported. If the reply makes factual claims and there are no sources at all, score 0.
