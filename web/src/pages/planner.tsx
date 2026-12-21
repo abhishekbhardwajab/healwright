@@ -52,7 +52,7 @@ export function PlannerPage({ workspace, canEdit, onOpenTest, onTestsChanged, on
       <div className="max-w-6xl mx-auto p-4 space-y-3">
         <PageHeader page="planner">
           <span data-testid="planner-ai" className={`text-xs px-2 py-1 rounded border ${data.ai.enabled ? 'bg-violet-50 border-violet-200 text-violet-800' : 'bg-slate-100 border-slate-200 text-slate-600'}`}
-            title={data.ai.enabled ? 'Plans are written by the AI from your documents' : 'Set ANTHROPIC_API_KEY on the server to have the AI write plans. Without it you get a rule-based draft.'}>
+            title={data.ai.enabled ? 'Plans are written by the AI from your documents' : 'Choose an AI model on the AI model page to have the AI write plans. Without it you get a rule-based draft.'}>
             {data.ai.enabled ? `✨ AI planner: ${data.ai.model}` : 'AI off: rule-based drafts'}
           </span>
           {canEdit && <Btn variant="primary" data-testid="new-plan" onClick={() => { setTab('plans'); setCreating(true); }}>+ New test plan</Btn>}
@@ -355,7 +355,7 @@ function NewPlanForm({ ws, data, onCancel, onCreated, onError }: { ws: string; d
         </div>
       </section>
       <div className="flex items-center gap-3 border-t border-slate-100 pt-3">
-        <label className={`text-sm flex items-center gap-2 ${data.ai.enabled ? '' : 'text-slate-400'}`} title={data.ai.enabled ? '' : 'Set ANTHROPIC_API_KEY on the server to use the AI planner'}>
+        <label className={`text-sm flex items-center gap-2 ${data.ai.enabled ? '' : 'text-slate-400'}`} title={data.ai.enabled ? '' : 'Choose an AI model on the AI model page to use the AI planner'}>
           <input type="checkbox" data-testid="plan-ai" disabled={!data.ai.enabled} checked={useAi && data.ai.enabled} onChange={(e) => setUseAi(e.target.checked)} />
           ✨ Let the AI write the plan {data.ai.enabled ? `(${data.ai.model})` : '(not set up: you get a rule-based draft)'}
         </label>

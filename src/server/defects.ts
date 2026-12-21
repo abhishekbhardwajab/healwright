@@ -28,7 +28,8 @@ export interface DefectRouteDeps extends Pick<BugRouteDeps, 'publicUrl' | 'finis
   who: (req: express.Request) => Principal;
   keys: KeyProvider;
   tenant: string;
-  ai?: AiModel;
+  /** The AI model of a workspace (its own choice, or the studio default). */
+  aiFor: (workspaceId: string) => AiModel | undefined;
   /** Outbound client for Jira (unset when integrations are off: pasted examples still work). */
   http?: HttpClient;
   /** Where run screenshots live, for attaching them to filed defects. */
@@ -104,7 +105,7 @@ export function mountDefectRoutes(app: express.Express, d: DefectRouteDeps) {
     access.require(who(req), req.params.id, 'viewer');
     if (!store.getWorkspace(req.params.id)) throw notFound('workspace');
     const p = profileOf(req.params.id);
-    return { ...view(p), jira: d.http ? jiraOf(req.params.id).map((i) => ({ id: i.id, name: i.name, projectKey: (i.config as Record<string, string>).projectKey })) : [], ai: { enabled: !!d.ai?.learnDefectStyle, model: d.ai?.name ?? null } };
+    return { ...view(p), jira: d.http ? jiraOf(req.params.id).map((i) => ({ id: i.id, name: i.name, projectKey: (i.config as Record<string, string>).projectKey })) : [], ai: (() => { const m = d.aiFor(req.params.id); return { enabled: !!m?.learnDefectStyle, model: m?.name ?? null }; })() };
   }));
 
   /** Learn (or re-learn) from the team's Jira defects and/or pasted examples. Reviewers' corrections are kept. */
@@ -146,10 +147,11 @@ export function mountDefectRoutes(app: express.Express, d: DefectRouteDeps) {
     refresh(p);
 
     const notes: string[] = [];
-    if (b.useAi !== false && d.ai?.learnDefectStyle) {
+    const model = d.aiFor(req.params.id);
+    if (b.useAi !== false && model?.learnDefectStyle) {
       try {
         const st = p.style;
-        const r = await d.ai.learnDefectStyle({
+        const r = await model.learnDefectStyle({
           samples: samples.slice(0, 25).map((s) => ({ key: s.key, summary: s.summary.slice(0, 250), description: s.description.slice(0, 1500), priority: s.priority, severity: s.severity, labels: s.labels ?? [], components: s.components ?? [] })),
           found: { titlePattern: st.title.pattern, titleExamples: st.title.examples, sections: st.sections.map((x) => x.heading), headingFormat: st.headingFormat, stepList: st.stepList, priorities: st.priority.values.map((v) => v.name), labels: st.labels.common.map((l) => l.name), components: st.components.common.map((c) => c.name) },
         });
@@ -216,10 +218,11 @@ export function mountDefectRoutes(app: express.Express, d: DefectRouteDeps) {
     });
     let draft = base;
     const useAi = (req.body as { useAi?: boolean } | undefined)?.useAi !== false;
-    if (useAi && d.ai?.draftDefect && p.version > 0) {
+    const model = d.aiFor(l.ws);
+    if (useAi && model?.draftDefect && p.version > 0) {
       const allowed = allowedValues(p.style, p.fingerprints);
       try {
-        const ans = await d.ai.draftDefect({
+        const ans = await model.draftDefect({
           report: { testName: r.testName, title: r.title, summary: r.summary, steps: r.steps, failedStep: r.failedStep, expected: r.expected, actual: r.actual, error: r.error, environment: r.environment, evidence: { consoleErrors: r.evidence.consoleErrors, pageErrors: r.evidence.pageErrors, failedRequests: r.evidence.failedRequests, screenshot: !!r.evidence.screenshot }, history: r.history, failureKind: base.failureKind },
           style: { titlePattern: p.style.title.pattern, titlePrefix: p.style.title.prefix, titleCasing: p.style.title.casing, titleMaxLength: p.style.title.maxLength, titleExamples: p.style.title.examples, sections: p.style.sections.map((s) => ({ heading: s.heading, required: s.required })), stepList: p.style.stepList, conventions: p.style.conventions.map((c) => c.text), exemplars: p.exemplars.map((e) => ({ summary: e.summary, description: e.description })) },
           allowed,

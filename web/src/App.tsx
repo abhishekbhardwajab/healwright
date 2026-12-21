@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
-import { api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type ChannelInfo, type Comment, type EditProposal, type Me } from './api';
+import { aiApi, api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type ChannelInfo, type Comment, type EditProposal, type Me } from './api';
 import { BrowserView } from './BrowserView';
 import { StepPlayback, type PlaybackFrame } from './StepPlayback';
 import { describeAction } from '@model/actions';
@@ -12,6 +12,7 @@ import { GENERATORS } from '@data/generators';
 import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
 import { EnvRunPicker, EnvironmentsPage } from './environments';
+import { AiModelPage } from './ai';
 import { FlowsPage } from './flows';
 import { NetworkPage } from './network';
 import { ExceptionsPage } from './exceptions';
@@ -105,6 +106,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [scriptsOn, setScriptsOn] = useState(false);
   const [monitorsOn, setMonitorsOn] = useState(false);
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
+  const [aiVersion, setAiVersion] = useState(0);
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
   const [code, setCode] = useState<CodegenResult>({ code: '', language: 'playwright' });
@@ -162,6 +164,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     else if (m.t === 'testRemoved') { if (teamRef.current.draftId === m.testId && !sessionRef.current) setDraft(EMPTY); refreshTestsRef.current(); }
     else if (m.t === 'members') void refreshMe();
     else if ((m.t === 'runsChanged' || m.t === 'scriptRun' || m.t === 'monitorRun' || m.t === 'monitorLocation') && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
+    else if (m.t === 'aiChanged' && m.workspaceId === teamRef.current.workspaceId) setAiVersion((v) => v + 1);
     else if (m.t === 'environmentsChanged' && m.workspaceId === teamRef.current.workspaceId) setEnvVersion((v) => v + 1);
   }), []);
   useEffect(() => () => ws.close(), [ws]);
@@ -169,6 +172,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const refreshTests = useCallback(() => (current ? api.tests(current.id).then(setTests).catch((e) => setError(e.message)) : Promise.resolve(setTests([]))), [current?.id]);
   refreshTestsRef.current = () => void refreshTests();
   useEffect(() => { if (current) localStorage.setItem('workspace', current.id); }, [current?.id]);
+  // Each workspace may use its own AI provider and model.
+  useEffect(() => { if (current) aiApi.status(current.id).then(setAiStatus).catch(() => {}); }, [current?.id, aiVersion]);
   // Comments follow the open test; the activity feed follows the workspace (or the test).
   useEffect(() => {
     setComments([]); setCommentStep(null);
@@ -180,7 +185,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setAiStatus(s.ai); setGridOn(s.grid?.enabled !== false); setScriptsOn(!!s.scripts?.enabled); setMonitorsOn(!!s.monitors?.enabled); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); setChannels(s.channels ?? []); }).catch(() => api.aiStatus().then(setAiStatus).catch(() => {}));
+    api.status().then((s) => { setGridOn(s.grid?.enabled !== false); setScriptsOn(!!s.scripts?.enabled); setMonitorsOn(!!s.monitors?.enabled); setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); setChannels(s.channels ?? []); }).catch(() => {});
     api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
@@ -380,7 +385,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           start: { badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
           tests: { badge: current ? String(tests.length) : undefined, hidden: !current },
           planner: { hidden: !current },
-          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, flows: { hidden: !current }, network: { hidden: !current },
+          runs: { hidden: !current }, bugs: { hidden: !current }, dashboard: { hidden: !current }, ci: { hidden: !current }, environments: { hidden: !current }, ai: { hidden: !current }, flows: { hidden: !current }, network: { hidden: !current },
           grid: { hidden: !current || !gridOn },
           scripts: { hidden: !current || !scriptsOn },
           monitors: { hidden: !current || !monitorsOn },
@@ -417,6 +422,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'monitors' && current && <MonitorsPage workspace={current} tests={tests} refreshKey={runsVersion} onAlerts={() => setDialog('alerts')} />}
         {page === 'grid' && current && <GridPage me={me} workspace={current} canEdit={canEdit} onTokens={() => setDialog('tokens')} />}
         {page === 'environments' && current && <EnvironmentsPage workspace={current} tests={tests} />}
+        {page === 'ai' && current && <AiModelPage workspace={current} onChanged={() => setAiVersion((v) => v + 1)} />}
         {page === 'flows' && current && (
           <FlowsPage workspace={current} tests={tests} draft={draft} refreshKey={tests.length} onChanged={() => void refreshTests().then(() => { if (draft.id && !sessionId) void api.test(draft.id).then(setDraft).catch(() => {}); })}
             onOpenTest={openTest}

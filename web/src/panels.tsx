@@ -614,7 +614,7 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
   const bad = proposal?.operations.some((o) => o.error);
   if (!enabled) return (
     <div className="p-4 text-sm text-slate-600 space-y-2" data-testid="ai-panel">
-      <p><b>AI is not configured.</b> Set <code>ANTHROPIC_API_KEY</code> (and optionally <code>AI_MODEL</code>) and restart the studio to enable prompt editing and AI self-healing.</p>
+      <p><b>AI is not set up for this workspace.</b> A workspace owner can pick a provider and model (Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock, Ollama…) on the <a className="underline" href="#/ai">AI model</a> page, or the studio can be started with a provider key (see docs/AI-PROVIDERS.md).</p>
     </div>
   );
   return (
