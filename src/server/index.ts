@@ -74,6 +74,8 @@ import { AlertService } from '../integrations/alerts.js';
 import { mountScriptRoutes } from './scripts.js';
 import { AGENT_PATH, mountMonitorRoutes } from './monitors.js';
 import { MonitorService } from '../monitor/service.js';
+import { mountAgentRoutes } from './agents.js';
+import { AgentTestService } from '../agentqa/service.js';
 import { resolveEnvironment } from '../envs/secrets.js';
 import { ScriptService } from '../scripts/service.js';
 import { DockerExecutor, LocalProcessExecutor, type DockerExecutorOptions, type ScriptExecutor } from '../scripts/executor.js';
@@ -184,6 +186,18 @@ export interface ServerConfig {
   scripts?: ScriptsConfig | false;
   /** Synthetic monitors (one action N times, from several locations at once). Default from MONITOR_* env; false turns them off. See docs/MONITORING.md. */
   monitors?: MonitorsConfig | false;
+  /** AI agent testing (Copilot Studio over Direct Line, OpenAI-compatible and custom chat APIs). false turns it off. See docs/AGENT_TESTING.md. */
+  agentTests?: AgentTestsConfig | false;
+}
+
+/** AI agent testing. See docs/AGENT_TESTING.md. */
+export interface AgentTestsConfig {
+  /** Lower-case "host" or "host:port" agents may use on a private network (and over http). Default AGENT_ALLOWED_HOSTS, else INTEGRATION_ALLOWED_HOSTS. */
+  allowedHosts?: string[];
+  /** Runs at once. Default 4. */
+  maxRunning?: number;
+  /** Direct Line poll interval in ms (tests). */
+  pollMs?: number;
 }
 
 /** Synthetic monitors. See docs/MONITORING.md. */
@@ -406,6 +420,10 @@ export async function startServer(cfg: ServerConfig) {
     resolveTest: (t) => resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }),
     broadcast: (ws, msg) => broadcastTo(ws, msg),
   }) : undefined;
+  // AI agent testing: conversations with chat agents, checked turn by turn.
+  const agentCfg = cfg.agentTests === false || process.env.AGENT_TESTS === 'off' ? undefined : cfg.agentTests ?? {};
+  const agentHttp = agentCfg ? createHttpClient({ allowedHosts: agentCfg.allowedHosts ?? process.env.AGENT_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean) ?? ic?.allowedHosts, timeoutMs: 60_000 }) : undefined;
+  const agentService = agentCfg && agentHttp ? new AgentTestService({ store, keys: secretKeys, tenant: tenantId, http: agentHttp, maxRunning: agentCfg.maxRunning, pollMs: agentCfg.pollMs }) : undefined;
   /** Saved sign-ins of shared steps marked "reuse session" (memory only). */
   const flowSessions = new SessionCache();
   /** The test with its shared steps filled in. Flows come only from the test's own workspace. */
@@ -642,6 +660,7 @@ export async function startServer(cfg: ServerConfig) {
     });
     mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
   }
+  if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
   mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, ai, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
@@ -1262,7 +1281,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false }, agentTests: { enabled: !!agentService } })));
   app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
     if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
@@ -1389,6 +1408,7 @@ export async function startServer(cfg: ServerConfig) {
       closing = true;
       await scripts?.close();
       await monitorService?.close();
+      await agentService?.close();
       await gridHub?.close();
       gateway?.close();
       for (const s of sessions.values()) await s.stop();

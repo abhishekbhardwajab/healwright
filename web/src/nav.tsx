@@ -10,8 +10,8 @@ import { createPortal } from 'react-dom';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'agents';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'agents'];
 /** Pages listed under "Workspace" in the sidebar. */
 const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs'];
 
@@ -45,6 +45,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   tests: { label: 'Tests', icon: '🗂️', title: 'Tests', blurb: 'Every test in this workspace, with its last result' },
   studio: { label: 'Recorder', icon: '⏺️', title: 'Recorder', blurb: 'Record in a browser, edit steps, replay' },
   runs: { label: 'Runs', icon: '▶️', title: 'Runs', blurb: 'Recent runs from the studio and CI' },
+  agents: { label: 'AI agents', icon: '🤖', title: 'AI agent testing', blurb: 'Test chat agents (Copilot Studio, OpenAI-compatible, any chat API): what they answer, which topic fired, what they cited and which tools they called' },
   monitors: { label: 'Monitors', icon: '📡', title: 'Synthetic monitors', blurb: 'Run one action as many times as you like, from several locations at once, with status, load and finish times' },
   scripts: { label: 'Script suites', icon: '🧪', title: 'Script suites', blurb: 'Run the tests you already have, in any language, on a schedule, with results sent to Slack, Teams or email' },
   bugs: { label: 'Bug reports', icon: '🐞', title: 'Bug reports', blurb: 'Ready-to-file bug reports from failed runs' },
@@ -70,7 +71,7 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
   items?: Partial<Record<Page, { badge?: string; hidden?: boolean }>>;
   recording: boolean;
 }) {
-  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'monitors', 'bugs', 'dashboard'];
+  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'agents', 'monitors', 'bugs', 'dashboard'];
   const link = (it: NavItem, active: boolean) => (
     <button key={it.testid} data-testid={it.testid} title={it.hint} aria-current={active ? 'page' : undefined}
       onClick={() => (it.page ? go(it.page) : it.onClick?.())}

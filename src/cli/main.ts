@@ -1,3 +1,4 @@
+import { agentTestCmd } from './agents.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -67,6 +68,9 @@ Usage:
                            (min/avg/p95/max); also monitor list|run on a studio (healwright monitor --help)
   healwright agent --server <url> --token <hwa_…>
                            A regional runner for synthetic monitors (healwright agent --help)
+  healwright agent-test <suite.json | golden-set.csv> --directline-secret <s> | --openai-url <url> …
+                           Test a chat agent (Copilot Studio over Direct Line, OpenAI-compatible or any JSON
+                           chat API): replies, topics, variables, citations, tool calls (healwright agent-test --help)
   healwright run-scripts [folder] [--suite <name>] [--file <path>]
                            Run the test scripts open in your IDE on a studio, with a suite's settings,
                            and stream the output here (healwright run-scripts --help)
@@ -234,6 +238,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'run-scripts') return await runScriptsCmd(rest, io);
     if (cmd === 'monitor' || cmd === 'monitors') return await monitorCmd(rest, io);
     if (cmd === 'agent') return await agentCmd(rest, io);
+    if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
