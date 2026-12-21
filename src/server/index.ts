@@ -34,7 +34,9 @@ import { sanitizeQuarantine } from '../model/quarantine.js';
 import { BROWSER_CHANNELS, browserInfo, browserInstalled, browserLabel, channelInfo, channelInstallHint, channelInstalled, channelLabel, closeBrowser, isBrowserChannel, isBrowserName, liveBrowserAvailable, playwrightVersion } from '../recorder/browser.js';
 import type { AiModel } from '../ai/types.js';
 import { AiUnavailableError } from '../ai/types.js';
-import { aiFromEnv } from '../ai/claude.js';
+import { aiFromEnv } from '../ai/config.js';
+import { AiResolver, aiPolicyFromEnv, type AiPolicy } from '../ai/resolver.js';
+import { mountAiRoutes } from './ai.js';
 import { proposeEdit, applyHealProposal, type EditProposal } from '../ai/edit.js';
 import { snapshotFrame } from '../ai/heal.js';
 import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
@@ -162,8 +164,14 @@ export interface ServerConfig {
   rateLimitKey?: (req: IncomingMessage) => string;
   /** Limits on what "auto" healing may apply without review. Default from env (AI_AUTO_HEAL_*). */
   autoHeal?: AutoHealPolicy;
-  /** AI model for healing and prompt editing. undefined = from env (Claude if credentials exist); null = disabled. */
+  /**
+   * The studio's default AI model (healing, editing, planning, ...). undefined = from env
+   * (AI_PROVIDER/AI_MODEL, or whichever provider has credentials; see docs/AI-PROVIDERS.md); null = none.
+   * Workspaces may choose their own provider and model unless aiPolicy says otherwise.
+   */
   ai?: AiModel | null;
+  /** What workspaces may choose for AI. Default from env (AI_WORKSPACE_SETTINGS, AI_ALLOWED_PROVIDERS, AI_ALLOWED_HOSTS, AI_WORKSPACE_SHARED_CREDENTIALS). */
+  aiPolicy?: Partial<AiPolicy>;
   /** Dashboard: minutes saved per accepted heal. Default HEAL_MINUTES_SAVED, else 15. */
   minutesPerHeal?: number;
   /**
@@ -385,11 +393,20 @@ export async function startServer(cfg: ServerConfig) {
   let activeRuns = 0;
   const pumpRuns = () => { while (activeRuns < maxRunning && runQueue.length) runQueue.shift()!.begin(); };
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
-  const ai = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
   const windowsApps = cfg.windows?.allowedApps ?? allowedAppsFromEnv();
   const windowsDriverUrl = cfg.windows?.driverUrl ?? driverUrl();
   // Integration secrets are always sealed, even when db.json itself is not encrypted.
   const secretKeys = keys ?? new LocalKeyProvider(cfg.dataDir);
+  // AI: the studio default from the environment, and each workspace's own choice on top (see docs/AI-PROVIDERS.md).
+  const aiPolicy: AiPolicy = { ...aiPolicyFromEnv(), ...cfg.aiPolicy };
+  const aiResolver = new AiResolver({
+    store, keys: secretKeys, tenant: cfg.tenant ?? 'default', policy: aiPolicy,
+    fallback: cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined,
+    // Workspace endpoints: public https only, unless the operator allow-listed a private host (an Ollama box).
+    http: createHttpClient({ allowedHosts: aiPolicy.allowedHosts, timeoutMs: 10 * 60_000 }),
+    warn: (m) => console.warn(m),
+  });
+  const aiFor = (workspaceId: string | undefined) => aiResolver.forWorkspace(workspaceId);
   const ic = cfg.integrations === false ? undefined : cfg.integrations ?? {};
   const outbound = ic ? createHttpClient({ allowedHosts: ic.allowedHosts, timeoutMs: ic.timeoutMs }) : undefined;
   const alerts = ic && outbound ? new AlertService({
@@ -662,14 +679,14 @@ export async function startServer(cfg: ServerConfig) {
   }
   if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
-  mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, ai, artifactsDir,
+  mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (logService) mountLogRoutes(app, { store, access, wrap, who, logs: logService, http: logHttp!, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
     const pc = cfg.planner ?? {};
     const plannerHttp = pc.confluence === false ? undefined : createHttpClient({ allowedHosts: pc.allowedHosts ?? ic?.allowedHosts, timeoutMs: 20_000 });
-    mountPlannerRoutes(app, { store, access, wrap, who, ai, http: plannerHttp, broadcastTo });
+    mountPlannerRoutes(app, { store, access, wrap, who, aiFor, http: plannerHttp, broadcastTo });
   }
 
   // --- recording sessions -------------------------------------------------------
@@ -1054,11 +1071,13 @@ export async function startServer(cfg: ServerConfig) {
     // They sit above exception handling: step rules, built-ins and step retries all run inside each attempt first.
     const policy = retryPolicyFrom(options, !!live);
     if (t.platform === 'windows' && !windowsApps.length) throw new Error('Windows desktop runs are off on this server. Set WINDOWS_APPS to the apps it may launch (see docs/WINDOWS.md).');
+    // The workspace's own model (or the studio default), fixed for the whole run and its retries.
+    const runAi = aiFor(t.projectId);
     const runEngine = (attempt: number, prev?: Execution) => {
       // A fixed seed reproduces the first attempt; later attempts derive their own, so a retry does not clash with data the failed attempt created.
       const seed = attempt > 1 && options.seed ? `${options.seed}/retry${attempt}` : options.seed;
       const engine = createEngine(runTest, { ...options, ...(seed !== undefined ? { seed } : {}), variables }, {
-        artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai, fileRoots: [uploadsDir],
+        artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai: runAi, fileRoots: [uploadsDir],
         sessions: flowSessions, snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
         exceptions: exceptionPolicyForRun(store, t.projectId),
         // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
@@ -1088,7 +1107,7 @@ export async function startServer(cfg: ServerConfig) {
       for (const id of chain) stopRequested.delete(id);
       let cur = store.getTest(t.id);
       const autoApplied = new Set<string>();
-      if (ai && options.aiHealing === 'auto' && e.healProposals?.length && cur) {
+      if (runAi && options.aiHealing === 'auto' && e.healProposals?.length && cur) {
         // Only heals that pass the deterministic gate are applied; the rest stay pending for review.
         let applied = 0;
         for (const h of selectAutoApplicable(e.healProposals, cfg.autoHeal ?? autoHealPolicyFromEnv())) {
@@ -1281,11 +1300,20 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!ai, model: ai?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false }, agentTests: { enabled: !!agentService } })));
-  app.get('/api/ai/status', wrap(() => ({ enabled: !!ai, model: ai?.name ?? null })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!aiResolver.fallback, model: aiResolver.fallback?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false }, agentTests: { enabled: !!agentService } })));
+  // ?workspace=<id>: the model that workspace uses (its own choice or the studio default).
+  app.get('/api/ai/status', wrap((req) => {
+    const ws = typeof req.query.workspace === 'string' ? req.query.workspace : undefined;
+    if (ws) access.require(who(req), ws, 'viewer');
+    const d = aiResolver.describe(ws);
+    return { enabled: !!d.model, model: d.model?.name ?? null, source: d.source };
+  }));
+  mountAiRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', ai: aiResolver, broadcastTo });
+  const AI_OFF = 'AI is not set up for this workspace. A workspace owner can choose a provider on the AI model page, or the studio can be started with AI_PROVIDER and a key (see docs/AI-PROVIDERS.md).';
   app.post('/api/tests/:id/ai/edit', wrap(async (req) => {
-    if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
     const t = test(req, req.params.id, 'editor');
+    const ai = aiFor(t.projectId);
+    if (!ai) throw new AiUnavailableError(AI_OFF);
     const instruction = String(req.body.instruction ?? '').trim();
     if (!instruction) throw new Error('Describe the change you want');
     if (instruction.length > 4000) throw new Error('Instruction too long (max 4000 characters)');
@@ -1317,9 +1345,10 @@ export async function startServer(cfg: ServerConfig) {
 
   // --- accessibility: AI explanation of one violation -----------------------------------
   app.post('/api/executions/:id/a11y/:ruleId/explain', wrap(async (req) => {
-    if (!ai) throw new AiUnavailableError('AI is not configured. Set ANTHROPIC_API_KEY and restart the studio.');
-    if (!ai.adviseA11y) throw new AiUnavailableError(`${ai.name} cannot explain accessibility issues`);
     const e = execution(req, req.params.id, 'editor');
+    const ai = aiFor(store.getTest(e.testId)?.projectId ?? e.workspaceId);
+    if (!ai) throw new AiUnavailableError(AI_OFF);
+    if (!ai.adviseA11y) throw new AiUnavailableError(`${ai.name} cannot explain accessibility issues`);
     if (runs.has(e.id)) throw new Error('Wait for the run to finish');
     const v = e.accessibility?.violations.find((x) => x.id === req.params.ruleId);
     if (!v) throw notFound('accessibility violation');

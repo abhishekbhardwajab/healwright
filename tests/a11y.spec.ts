@@ -196,7 +196,7 @@ test('CLI --a11y-explain asks the model about the top violations only', async ()
   // without a model it warns and carries on
   const none = await cli(['run', path.join(dir, 'clean.json'), '--a11y', '--a11y-explain', '1', '--report-dir', path.join(CI_DIR, 'r5')], {}, null);
   expect(none.code).toBe(0);
-  expect(none.err).toMatch(/--a11y-explain needs ANTHROPIC_API_KEY/);
+  expect(none.err).toMatch(/--a11y-explain needs an AI provider/);
 });
 
 test('AI advice request is bounded and carries WCAG context; model errors do not break the report', async () => {

@@ -192,12 +192,13 @@ test.describe('planners', () => {
     expect(p.generator.kind).toBe('rules');
     expect(p.notes.join(' ')).toContain('rate limit');
     const p2 = await generatePlan(ctx(), { useAi: true, workspaceId: 'w', userId: 'u' });
-    expect(p2.notes.join(' ')).toContain('ANTHROPIC_API_KEY');
+    expect(p2.notes.join(' ')).toContain('AI is not set up');
   });
 
   test('Claude: documents wrapped as untrusted data, streamed, structured output, refusal handled', async () => {
     const calls: any[] = [];
-    let reply: any = { stop_reason: 'end_turn', parsed_output: { ok: 1 } };
+    const minimalPlan = { summary: 's', inScope: [], outOfScope: [], approach: 'a', entryCriteria: [], exitCriteria: [], risks: [], cases: [], questions: [] };
+    let reply: any = { stop_reason: 'end_turn', parsed_output: minimalPlan };
     const client = { beta: { messages: { stream: (params: any) => { calls.push(params); return { finalMessage: async () => reply }; }, parse: async () => { throw new Error('should stream'); } } } };
     const model = new ClaudeModel({ client: client as any, model: 'claude-opus-5-5' });
     const c = ctx();

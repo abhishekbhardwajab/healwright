@@ -25,7 +25,8 @@ export interface PlannerRouteDeps {
   access: Access;
   wrap: Wrap;
   who: (req: express.Request) => Principal;
-  ai?: AiModel;
+  /** The AI model of a workspace (its own choice, or the studio default). */
+  aiFor: (workspaceId: string) => AiModel | undefined;
   /** Outbound client for Confluence (SSRF-guarded). Undefined turns Confluence import off. */
   http?: HttpClient;
   broadcastTo: (workspaceId: string, msg: object) => void;
@@ -143,7 +144,7 @@ export function mountPlannerRoutes(app: express.Express, d: PlannerRouteDeps) {
       docs: store.listDocs(ws).map(docSummary),
       domains: packs(ws),
       plans: store.listPlans(ws).map(planSummary),
-      ai: { enabled: !!d.ai?.plan, model: d.ai?.plan ? d.ai.name : null },
+      ai: (() => { const m = d.aiFor(ws); return { enabled: !!m?.plan, model: m?.plan ? m.name : null }; })(),
       confluence: !!d.http,
     };
   }));
@@ -242,7 +243,7 @@ export function mountPlannerRoutes(app: express.Express, d: PlannerRouteDeps) {
     const name = str(b.name, 'name', 160) ?? (focus ? focus.slice(0, 80) : docs[0]?.title ? `Test plan: ${docs[0].title}` : 'Test plan');
     const out = await generatePlan(
       { docs, packs: all, name, existingTests: store.listTests(ws).map((t) => ({ id: t.id, name: t.name })), inputs: { docIds, domainIds, types: types as CaseType[], focus, release: str(b.release, 'release', 120), appUrl: appUrlOf(b.appUrl), maxCases } },
-      { ai: d.ai, useAi: b.useAi !== false, workspaceId: ws, userId: p.user.id },
+      { ai: d.aiFor(ws), useAi: b.useAi !== false, workspaceId: ws, userId: p.user.id },
     );
     store.savePlan(out);
     access.log(p, { workspaceId: ws, action: 'planner.plan_created', targetType: 'workspace', targetId: ws, details: { name: out.name, cases: out.cases.length, generator: out.generator.kind } });

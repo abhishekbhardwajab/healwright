@@ -310,7 +310,7 @@ export async function generatePlan(ctx: PlanContext, o: GenerateOptions): Promis
       notes.push(`The AI could not write this plan (${e.message}), so this is the rule-based draft. Generate again once the AI is available.`);
     }
   } else if (o.useAi) {
-    notes.push('AI is not set up on this server (set ANTHROPIC_API_KEY), so this is the rule-based draft.');
+    notes.push('AI is not set up for this workspace (choose a model on the AI model page, or start the studio with an AI provider key), so this is the rule-based draft.');
   }
   body ??= rulePlan(ctx, g);
   generator.ms = Date.now() - started;

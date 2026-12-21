@@ -83,7 +83,7 @@ repository it checks out) cannot use it to read other workspaces.
 - A schedule can add its own variables (e.g. a nightly run against
   production with `TARGET=prod`).
 - The run sees **nothing of the studio's own environment**: no `DATA_KEY`, no
-  `ANTHROPIC_API_KEY`, no cloud credentials. Only `PATH`, locale, proxy and
+  AI provider keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...), no cloud credentials. Only `PATH`, locale, proxy and
   CA-certificate settings are passed through on the local executor, plus
   anything an administrator lists in `SCRIPTS_PASS_ENV`.
 - healwright sets `CI=true`, `HEALWRIGHT=1`, `HEALWRIGHT_RUN_ID`,
