@@ -139,7 +139,7 @@ export function lintTest(t: TestCase): Finding[] {
   });
 
   // A check is an assertion, a visual snapshot, or an API step with at least one check of the response.
-  const isCheck = (a: Action) => a.type === 'assert' || a.type === 'snapshot' || (a.type === 'api' && a.asserts.length > 0);
+  const isCheck = (a: Action) => a.type === 'assert' || a.type === 'snapshot' || ((a.type === 'api' || a.type === 'mcp') && a.asserts.length > 0);
   const checks = live.filter(isCheck);
   if (live.length && !checks.length) {
     push('no-assertion', { message: 'The test never checks anything', why: 'A test that only clicks passes even when the page shows an error. Add at least one check of what the user should see.' });

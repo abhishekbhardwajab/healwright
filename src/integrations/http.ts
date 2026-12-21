@@ -51,7 +51,7 @@ export interface HttpStream {
   close(): void;
 }
 
-export interface HttpStreamRequest extends HttpRequest {
+export interface HttpStreamRequest extends Omit<HttpRequest, 'method'> {
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   /** Close the stream after this many bytes (default 8 MB). */
   maxBytes?: number;

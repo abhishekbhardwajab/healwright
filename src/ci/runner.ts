@@ -128,6 +128,7 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
     if (a.type === 'fill' && a.secretVariable) need(a.secretVariable);
     // API steps name secrets inline: ${secret.API_TOKEN}
     if (a.type === 'api') for (const m of JSON.stringify(a.request).matchAll(/\$\{secret\.(\w+)\}/g)) need(m[1]);
+    if (a.type === 'mcp') for (const m of (a.arguments ?? '').matchAll(/\$\{secret\.(\w+)\}/g)) need(m[1]);
   }
   return { vault, missing: [...missing].sort() };
 }

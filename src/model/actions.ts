@@ -106,6 +106,7 @@ export type ActionType =
   | 'closeTab'
   | 'useFlow'
   | 'api'
+  | 'mcp'
   | 'snapshot';
 
 export type AssertionKind =
@@ -348,6 +349,29 @@ export interface ApiAction extends ActionBase {
   extract?: ApiExtract[];
 }
 
+/**
+ * A tool call on one of the company's MCP servers (see src/mcp/types.ts):
+ * create test data, reset an order, read a record in a back office, check a
+ * feature flag. The server is named by its key on the workspace's MCP servers
+ * page (or in healwright.mcp.json for the CLI). Arguments are a JSON object
+ * whose string values take ${variables} and ${secret.NAME}. Checks and saved
+ * values work as in API steps, on the tool's result: "json" reads its
+ * structured content (or its text when that is JSON), "body" its text, "time"
+ * how long it took. A result the tool marks as an error fails the step unless
+ * expectError is set.
+ */
+export interface McpAction extends ActionBase {
+  type: 'mcp';
+  server: string;
+  tool: string;
+  /** JSON object as text. */
+  arguments?: string;
+  asserts: ApiAssertion[];
+  extract?: ApiExtract[];
+  /** The tool is expected to answer with an error (a negative test). */
+  expectError?: boolean;
+}
+
 export type Action =
   | NavigateAction
   | HistoryAction
@@ -367,6 +391,7 @@ export type Action =
   | TabAction
   | UseFlowAction
   | ApiAction
+  | McpAction
   | SnapshotAction;
 
 /** Where a test runs: a web page (default) or a native app driven over WebDriver. */
@@ -512,6 +537,8 @@ export interface StepResult {
   evidence?: StepEvidence[];
   /** API steps: what was sent and what came back (secrets masked, body clipped). */
   api?: ApiResult;
+  /** MCP tool steps: the call and its result (secrets masked, clipped). */
+  mcp?: McpStepResult;
   /** Outcome of a visual snapshot step. */
   visual?: VisualResult;
   /** Errors the exception chain handled for this step, in order (which rule, at which level, what it did). */
@@ -561,6 +588,22 @@ export interface ApiResult {
   contentType?: string;
   checks: Array<{ label: string; ok: boolean; actual?: string }>;
   /** Variables saved for later steps (values masked when they hold a secret). */
+  extracted?: Record<string, string>;
+}
+
+export interface McpStepResult {
+  /** Server key and display name. */
+  server: string;
+  serverName?: string;
+  tool: string;
+  /** Arguments sent, variables filled in (secrets masked). */
+  arguments: string;
+  isError?: boolean;
+  durationMs?: number;
+  /** First 4 KB of the result (JSON when the tool returned JSON). */
+  result?: string;
+  resultTruncated?: boolean;
+  checks: Array<{ label: string; ok: boolean; actual?: string }>;
   extracted?: Record<string, string>;
 }
 
@@ -757,6 +800,7 @@ export function describeAction(a: Action): string {
     case 'closeTab': return `Close tab ${a.pageAlias}`;
     case 'useFlow': return `Run shared steps "${a.flowName}"${a.params && Object.keys(a.params).length ? ` with ${Object.entries(a.params).map(([k, v]) => `${k}=${v}`).join(', ')}` : ''}`;
     case 'api': return `${a.request.method} ${shortUrl(a.request.url)}${a.asserts.length ? ` and check ${a.asserts.length === 1 ? apiAssertLabel(a.asserts[0]) : `${a.asserts.length} things`}` : ''}`;
+    case 'mcp': return `Call ${a.tool} on ${a.server}${a.asserts.length ? ` and check ${a.asserts.length === 1 ? apiAssertLabel(a.asserts[0]) : `${a.asserts.length} things`}` : ''}`;
     case 'snapshot': return `Visual snapshot of ${t || (a.fullPage ? 'the full page' : 'the page')}`;
   }
 }

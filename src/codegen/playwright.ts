@@ -282,6 +282,7 @@ function stepCode(a: Action, p: string, loc: (alias: string, t: ElementTarget) =
     case 'closeTab': return `await ${p}.close();`;
     case 'useFlow': return `// Shared steps "${a.flowName.replace(/\n/g, ' ')}" were not loaded: export the test from the studio to include them`;
     case 'api': return apiCode(a, p, fillValue);
+    case 'mcp': return `// MCP tool step: ${oneLineComment(`${a.tool} on ${a.server} ${a.arguments ?? '{}'}`)} (runs in healwright: "healwright run --mcp healwright.mcp.json")`;
     case 'snapshot': {
       // Playwright Test keeps its own baselines (<spec>-snapshots/), created by the first run with --update-snapshots.
       const opts = [
@@ -455,3 +456,6 @@ function varNameFor(t: ElementTarget): string {
 const safeKey = (k: string) => k.replace(/\W/g, '_').replace(/^(?=\d)/, '_');
 /** Test-data env vars are prefixed so they never collide with OS variables such as USER or PATH. */
 const envName = (k: string) => 'TEST_' + k.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/\W+/g, '_').toUpperCase();
+
+/** Text safe inside a // comment of generated code. */
+const oneLineComment = (s: string) => s.replace(/[\r\n\u2028\u2029]+/g, ' ').slice(0, 300);

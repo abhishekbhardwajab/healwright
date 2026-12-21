@@ -51,7 +51,7 @@ export function createEngine(test: TestCase, options: ExecutionOptions, deps: En
         if (deps.livePages) throw new Error('A recording session replays in its own browser; run the test to use a WebDriver server');
         return new WebDriverReplayEngine(test, options, {
           artifactsDir: deps.artifactsDir, vault: deps.vault, fileRoots: deps.fileRoots, env: deps.env, driver: deps.webDriver,
-          webdriverUrls: deps.webdriverUrls ?? allowedWebDriverUrls(deps.env), exceptions: deps.exceptions,
+          webdriverUrls: deps.webdriverUrls ?? allowedWebDriverUrls(deps.env), exceptions: deps.exceptions, mcp: deps.mcp,
         });
       }
       return new ReplayEngine(test, options, deps);

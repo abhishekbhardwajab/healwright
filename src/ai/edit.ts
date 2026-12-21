@@ -2,7 +2,7 @@ import { z } from 'zod/v4';
 import { createTwoFilesPatch } from 'diff';
 import { newId, describeAction, type Action, type HealProposal, type TestCase } from '../model/actions.js';
 import { generatePlaywrightTest } from '../codegen/playwright.js';
-import type { AiModel, EditOperation, EditResponse, SnapshotElement } from './types.js';
+import type { AiModel, EditOperation, EditRequest, EditResponse, SnapshotElement } from './types.js';
 
 // ---------------------------------------------------------------------------
 // Validation of model-authored steps. The model only proposes; nothing it
@@ -41,6 +41,11 @@ const ActionSchema = z.discriminatedUnion('type', [
     request: z.looseObject({ method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']), url: z.string().min(1), headers: z.record(z.string(), z.string()).optional(), body: z.string().optional(), bodyType: z.enum(['json', 'form', 'text']).optional(), withCookies: z.boolean().optional() }),
     asserts: z.array(z.looseObject({ kind: z.enum(['status', 'header', 'json', 'body', 'time']), path: z.string().optional(), op: z.enum(['equals', 'notEquals', 'contains', 'notContains', 'matches', 'exists', 'notExists', 'lessThan', 'greaterThan', 'length']), expected: z.string().optional() })).max(50),
     extract: z.array(z.looseObject({ variable: z.string().regex(/^[A-Za-z_][\w.]{0,63}$/), from: z.enum(['json', 'header', 'status', 'body']), path: z.string().optional() })).max(20).optional(),
+  }),
+  z.looseObject({
+    ...base, type: z.literal('mcp'), server: z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/), tool: z.string().min(1).max(128), arguments: z.string().max(200_000).optional(), expectError: z.boolean().optional(),
+    asserts: z.array(z.looseObject({ kind: z.enum(['json', 'body', 'time']), path: z.string().optional(), op: z.enum(['equals', 'notEquals', 'contains', 'notContains', 'matches', 'exists', 'notExists', 'lessThan', 'greaterThan', 'length']), expected: z.string().optional() })).max(50),
+    extract: z.array(z.looseObject({ variable: z.string().regex(/^[A-Za-z_][\w.]{0,63}$/), from: z.enum(['json', 'body']), path: z.string().optional() })).max(20).optional(),
   }),
   z.looseObject({
     ...base, type: z.literal('assert'), target: Target.optional(),
@@ -156,9 +161,9 @@ function markAuthored(t: any) {
   return { ...t, tagName: t.tagName ?? '*', selectors: (t.selectors ?? []).map((s: any) => ({ score: 70, ...s, verified: false, notes: [...(s.notes ?? []), 'AI-authored: not yet verified on the page'] })) };
 }
 
-export async function proposeEdit(ai: AiModel, test: TestCase, instruction: string, pageElements?: SnapshotElement[]): Promise<EditProposal> {
+export async function proposeEdit(ai: AiModel, test: TestCase, instruction: string, pageElements?: SnapshotElement[], mcpTools?: EditRequest['mcpTools']): Promise<EditProposal> {
   const codeBefore = generatePlaywrightTest(test);
-  const res: EditResponse = await ai.edit({ instruction, testName: test.name, variables: test.variables, steps: compactSteps(test.actions), code: codeBefore, pageElements });
+  const res: EditResponse = await ai.edit({ instruction, testName: test.name, variables: test.variables, steps: compactSteps(test.actions), code: codeBefore, pageElements, ...(mcpTools?.length ? { mcpTools } : {}) });
   const before = { name: test.name, actions: test.actions, variables: test.variables };
   const { next, applied } = applyOperations(before, res.operations);
   const codeAfter = generatePlaywrightTest(next);

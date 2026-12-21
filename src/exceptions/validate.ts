@@ -12,7 +12,7 @@ const KINDS = new Set<string>(ERROR_KINDS.map((k) => k.kind));
 const STEP_TYPES = new Set<string>([
   'navigate', 'goBack', 'goForward', 'reload', 'click', 'dblclick', 'rightClick', 'hover', 'fill', 'clear', 'press',
   'select', 'check', 'uncheck', 'setInputFiles', 'scroll', 'dragTo', 'tap', 'swipe', 'wait', 'assert', 'switchTab',
-  'closeTab', 'useFlow', 'api', 'snapshot',
+  'closeTab', 'useFlow', 'api', 'mcp', 'snapshot',
 ]);
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const given = (v: unknown, what: string, max?: number) => (v === undefined || v === null ? '' : text(v, what, max));
