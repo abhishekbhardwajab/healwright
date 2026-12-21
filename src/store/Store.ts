@@ -13,6 +13,8 @@ import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
 import { MONITOR_LIMITS, type Monitor, type MonitorLocation, type MonitorRun } from '../monitor/types.js';
 import type { WorkspaceAi } from '../ai/workspace.js';
+import type { McpServer } from '../mcp/types.js';
+import type { McpStore } from '../mcp/service.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
 
 /**
@@ -20,7 +22,7 @@ import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } f
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, McpStore {}
 
 /** Each workspace's AI provider and model (one record per workspace, keyed by tenant and workspace in a database). */
 export interface AiSettingsStore {
@@ -268,9 +270,11 @@ interface Db {
   monitorLocations: Record<string, MonitorLocation>;
   /** key: workspaceId */
   workspaceAi: Record<string, WorkspaceAi>;
+  /** Company MCP servers connected to workspaces. */
+  mcpServers: Record<string, McpServer>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, mcpServers: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -416,6 +420,7 @@ export class JsonFileStore implements Store {
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
     delete this.db.exceptionPolicies[id];
     delete this.db.workspaceAi[id];
+    for (const s of this.listMcpServers(id)) delete this.db.mcpServers[s.id];
     for (const s of this.listSuites(id)) this.deleteSuite(s.id);
     for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
     for (const l of this.listMonitorLocations(id)) delete this.db.monitorLocations[l.id];
@@ -558,6 +563,11 @@ export class JsonFileStore implements Store {
   // --- QA planner ----------------------------------------------------------------------
   // --- exception handling ------------------------------------------------------------
   // --- workspace AI settings ---------------------------------------------------------
+  listMcpServers(workspaceId?: string) { return Object.values(this.db.mcpServers).filter((s) => !workspaceId || s.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getMcpServer(id: string) { return this.db.mcpServers[id]; }
+  saveMcpServer(s: McpServer) { this.db.mcpServers[s.id] = s; this.flush(); return s; }
+  deleteMcpServer(id: string) { const had = !!this.db.mcpServers[id]; delete this.db.mcpServers[id]; this.flush(); return had; }
+
   getWorkspaceAi(workspaceId: string) { return this.db.workspaceAi[workspaceId]; }
   saveWorkspaceAi(a: WorkspaceAi) { this.db.workspaceAi[a.workspaceId] = a; this.flush(); return a; }
   deleteWorkspaceAi(workspaceId: string) { const had = !!this.db.workspaceAi[workspaceId]; delete this.db.workspaceAi[workspaceId]; this.flush(); return had; }

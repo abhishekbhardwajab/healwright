@@ -34,9 +34,13 @@ import { ExceptionRuleError, type ExceptionPolicy } from '../exceptions/types.js
 
 /** Exception rules for CI runs (export it from the studio's Exceptions page). */
 import { loadLogsFile, LogsFileError } from '../logs/file.js';
+import { loadMcpFile } from '../mcp/file.js';
+import { McpConfigError } from '../mcp/service.js';
+import { McpError } from '../mcp/types.js';
 import { createHttpClient } from '../integrations/http.js';
 const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
 const DEFAULT_LOGS_FILE = 'healwright.logs.json';
+const DEFAULT_MCP_FILE = 'healwright.mcp.json';
 import { runScriptsCmd, suiteCmd } from './suites.js';
 import { agentCmd, monitorCmd } from './monitor.js';
 
@@ -125,6 +129,8 @@ Running:
                            and put errors next to the failing step (default: ./healwright.logs.json if present,
                            or HEALWRIGHT_LOGS). Secrets are \${ENV_VAR} references. See docs/LOGS.md.
   --no-logs                Do not read server logs, even when healwright.logs.json is present
+  --mcp <file>             Company MCP servers for MCP tool steps (default: ./healwright.mcp.json if present).
+                           Secrets are \${ENV} references; see docs/MCP.md
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
   --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
                            variables); replaces the tests' own data rows
@@ -310,6 +316,7 @@ async function run(args: string[], io: Io): Promise<number> {
       'no-builtin-handlers': { type: 'boolean' },
       logs: { type: 'string' },
       'no-logs': { type: 'boolean' },
+      mcp: { type: 'string' },
       'ai-healing': { type: 'string' },
       'update-tests': { type: 'boolean' },
       'fail-on-flaky': { type: 'boolean' },
@@ -399,6 +406,19 @@ async function run(args: string[], io: Io): Promise<number> {
         logs = { sources: f.sources, book: f.book, http: createHttpClient({ allowedHosts: f.hosts, timeoutMs: 15_000 }) };
         io.out(`healwright: server logs from ${f.sources.map((s) => s.name).join(', ')} (${rel})`);
       }
+    }
+  }
+  let mcp: Awaited<ReturnType<typeof loadMcpFile>>['runner'] | undefined;
+  {
+    const named = values.mcp ?? env.HEALWRIGHT_MCP ?? undefined;
+    const file = path.resolve(io.cwd, named ?? DEFAULT_MCP_FILE);
+    if (named || existsSync(file)) {
+      const rel = path.relative(io.cwd, file) || file;
+      if (!existsSync(file)) throw new ConfigError(`--mcp: ${rel} not found`);
+      let raw: unknown;
+      try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new ConfigError(`--mcp: cannot read ${rel}: ${(e as Error).message}`); }
+      try { mcp = loadMcpFile(raw, env).runner; } catch (e) { if (e instanceof McpConfigError || e instanceof McpError) throw new ConfigError(`--mcp: ${e.message}`); throw e; }
+      io.out(`healwright: MCP servers ${mcp.keys.join(', ')} (${rel})`);
     }
   }
   let browsers: BrowserName[];
@@ -517,10 +537,10 @@ async function run(args: string[], io: Io): Promise<number> {
     artifactsDir, tenant, baseUrl, environment, browsers, ...(channel ? { channel } : {}), workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
-    exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined, logs,
+    exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined, logs, mcp,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
-  });
+  }).finally(() => mcp?.close());
   const files = writeReports(report, reportDir, artifactsDir);
   publishToGitHub(report, files, env, io.out);
   const T = report.totals;

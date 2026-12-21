@@ -36,7 +36,7 @@ export const DOC_KINDS: Record<DocKind, string> = {
   other: 'Other',
 };
 
-export type DocOrigin = 'pdf' | 'text' | 'confluence';
+export type DocOrigin = 'pdf' | 'text' | 'confluence' | 'mcp';
 
 export interface SourceDoc {
   id: string;
