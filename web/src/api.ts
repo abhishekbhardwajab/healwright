@@ -461,3 +461,27 @@ export const agentsApi = {
   getRun: (ws: string, id: string) => call<AgentRunT>('GET', `${aPath(ws)}/agent-runs/${id}`),
   cancel: (ws: string, id: string) => call('POST', `${aPath(ws)}/agent-runs/${id}/cancel`, {}),
 };
+
+// --- AI model per workspace (docs/AI-PROVIDERS.md) ---------------------------------
+export type AiProviderId = 'anthropic' | 'openai' | 'azure-openai' | 'gemini' | 'bedrock' | 'openai-compatible';
+export interface AiProviderInfo { id: AiProviderId; label: string; needsBaseUrl: boolean; baseUrlHint: string; modelHint: string; keyLabel: string; keyRequired: boolean; fields: Array<'apiVersion' | 'region' | 'bearerToken' | 'aws'>; docs: string }
+export interface AiSettingsInput { provider: AiProviderId; model: string; baseUrl?: string; apiVersion?: string; region?: string; jsonMode?: 'schema' | 'json' | 'prompt'; vision?: boolean }
+export type AiSecretsInput = Partial<Record<'apiKey' | 'bearerToken' | 'awsAccessKeyId' | 'awsSecretAccessKey' | 'awsSessionToken', string | null>>;
+export interface WorkspaceAiView {
+  effective: { enabled: boolean; model: string | null; source: 'workspace' | 'studio' | 'off'; error: string | null };
+  studioDefault: { model: string } | null;
+  mode: 'default' | 'custom' | 'off';
+  settings: AiSettingsInput | null;
+  secretHints: Record<string, string>;
+  updatedAt: number | null;
+  canEdit: boolean;
+  policy: { workspaceSettings: boolean; providers: AiProviderId[]; sharedCredentials: boolean };
+  providers: AiProviderInfo[];
+}
+const aiPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/ai`;
+export const aiApi = {
+  get: (ws: string) => call<WorkspaceAiView>('GET', aiPath(ws)),
+  save: (ws: string, body: { mode: 'default' | 'off' } | ({ mode: 'custom'; secrets?: AiSecretsInput } & AiSettingsInput)) => call<WorkspaceAiView>('PUT', aiPath(ws), body),
+  test: (ws: string, body?: AiSettingsInput & { secrets?: AiSecretsInput }) => call<{ ok: boolean; model: string; ms: number; reply: string }>('POST', `${aiPath(ws)}/test`, body ?? {}),
+  status: (ws: string) => call<{ enabled: boolean; model: string | null; source: string }>('GET', `/api/ai/status?workspace=${encodeURIComponent(ws)}`),
+};

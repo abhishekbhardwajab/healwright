@@ -134,7 +134,7 @@ Running:
                            variables); replaces the tests' own data rows
   --seed <seed>            Seed for generated data (\${fake.email}, \${unique}…). Each run prints its seed;
                            pass it back to reproduce the exact same values (default: HEALWRIGHT_SEED or random)
-  --ai-healing <mode>      off (default) | suggest | auto. Needs ANTHROPIC_API_KEY.
+  --ai-healing <mode>      off (default) | suggest | auto. Needs an AI provider (AI_PROVIDER + key; see docs/AI-PROVIDERS.md).
                            suggest: heal the run and report the fix. auto: also write fixes that pass the
                            safety gate back to the test files (with --update-tests).
   --update-tests           Allow --ai-healing auto to rewrite single-test JSON files
@@ -161,7 +161,7 @@ Accessibility (WCAG 2.2 AA by default, axe-core + keyboard check on elements the
                            Unset = report only (default: HEALWRIGHT_A11Y_FAIL_ON)
   --a11y-ignore <rules>    Comma-separated rule ids to skip (e.g. color-contrast), may repeat
   --a11y-best-practices    Also run axe best-practice rules (not WCAG requirements)
-  --a11y-explain <n>       AI explanation and code fix for the top n violations per test. Needs ANTHROPIC_API_KEY.
+  --a11y-explain <n>       AI explanation and code fix for the top n violations per test. Needs an AI provider.
 Visual snapshots:
   --snapshot-dir <dir>     Baseline images (default: __snapshots__ next to the test files, the studio's own
                            baselines with --data-dir or --server)
@@ -494,12 +494,12 @@ async function run(args: string[], io: Io): Promise<number> {
   let ai: AiModel | undefined;
   if (aiHealing !== 'off') {
     ai = io.ai === undefined ? aiFromEnv() : io.ai ?? undefined;
-    if (!ai) io.err('healwright: --ai-healing needs ANTHROPIC_API_KEY (or AI_ENABLED=true with other credentials); continuing without AI healing');
+    if (!ai) io.err('healwright: --ai-healing needs an AI provider (ANTHROPIC_API_KEY, OPENAI_API_KEY, AZURE_OPENAI_*, GEMINI_API_KEY, or AI_PROVIDER=bedrock/ollama...; see docs/AI-PROVIDERS.md); continuing without AI healing');
   }
   let advisor: AiModel | undefined;
   if (a11yExplain) {
     advisor = ai ?? (io.ai === undefined ? aiFromEnv() : io.ai ?? undefined);
-    if (!advisor) io.err('healwright: --a11y-explain needs ANTHROPIC_API_KEY; continuing without AI accessibility advice');
+    if (!advisor) io.err('healwright: --a11y-explain needs an AI provider (see docs/AI-PROVIDERS.md); continuing without AI accessibility advice');
   }
   if (values['update-tests'] && aiHealing !== 'auto') io.err('healwright: --update-tests only applies with --ai-healing auto; ignoring it');
   const missing = vaultFor(tests.map((t) => { try { return resolveFlows(t.test, flows); } catch { return t.test; } }), env).missing.filter((n) => environment?.secrets[n] === undefined);

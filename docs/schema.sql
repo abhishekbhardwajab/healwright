@@ -629,3 +629,16 @@ CREATE TABLE agent_runs (
   cases          jsonb NOT NULL                     -- transcripts and check results (object storage past a size limit)
 );
 CREATE INDEX agent_runs_suite ON agent_runs (tenant_id, project_id, suite_id, started_at DESC);
+
+-- AI provider and model per workspace (src/ai/workspace.ts). No row = the studio default.
+CREATE TABLE workspace_ai (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  mode           text NOT NULL,                     -- custom | off
+  settings       jsonb,                             -- {provider, model, baseUrl, apiVersion, region, jsonMode, vision}; no secrets
+  secrets        jsonb,                             -- sealed; per-tenant KMS key; bound to the workspace id
+  secret_hints   jsonb NOT NULL DEFAULT '{}',
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, project_id)
+);

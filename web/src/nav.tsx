@@ -10,10 +10,10 @@ import { createPortal } from 'react-dom';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'agents';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'agents'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents'];
 /** Pages listed under "Workspace" in the sidebar. */
-const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs'];
+const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs', 'ai'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
@@ -46,6 +46,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   studio: { label: 'Recorder', icon: '⏺️', title: 'Recorder', blurb: 'Record in a browser, edit steps, replay' },
   runs: { label: 'Runs', icon: '▶️', title: 'Runs', blurb: 'Recent runs from the studio and CI' },
   agents: { label: 'AI agents', icon: '🤖', title: 'AI agent testing', blurb: 'Test chat agents (Copilot Studio, OpenAI-compatible, any chat API): what they answer, which topic fired, what they cited and which tools they called' },
+  ai: { label: 'AI model', icon: '🤖', title: 'AI model', blurb: 'Choose the AI provider and model this workspace uses: Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock or your own (Ollama, vLLM)' },
   monitors: { label: 'Monitors', icon: '📡', title: 'Synthetic monitors', blurb: 'Run one action as many times as you like, from several locations at once, with status, load and finish times' },
   scripts: { label: 'Script suites', icon: '🧪', title: 'Script suites', blurb: 'Run the tests you already have, in any language, on a schedule, with results sent to Slack, Teams or email' },
   bugs: { label: 'Bug reports', icon: '🐞', title: 'Bug reports', blurb: 'Ready-to-file bug reports from failed runs' },
