@@ -116,7 +116,7 @@ export function mountMcpRoutes(app: express.Express, d: McpRouteDeps) {
     }
     if (body.url !== undefined) {
       const url = str(body.url, 'URL', 2000, true)!;
-      try { mcp.http.checkUrl(url); } catch (e) { throw new HttpError(400, `${(e as Error).message}${d.policy.allowedHosts.length ? '' : ' (an administrator can allow private hosts with MCP_ALLOWED_HOSTS)'}`); }
+      try { mcp.http.checkUrl(url); } catch (e) { throw new HttpError(400, (e as Error).message.replace('INTEGRATION_ALLOWED_HOSTS', 'MCP_ALLOWED_HOSTS')); }
       next.url = url;
     }
     if (body.auth !== undefined) {
