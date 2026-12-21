@@ -581,6 +581,55 @@ CREATE TABLE known_log_errors (
 );
 CREATE INDEX known_log_errors_recent ON known_log_errors (tenant_id, project_id, last_seen DESC);
 
+-- AI agent testing (docs/AGENT_TESTING.md): agents under test, golden-set suites, runs.
+CREATE TABLE agent_targets (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  name           text NOT NULL,
+  kind           text NOT NULL CHECK (kind IN ('directline', 'openai', 'http')),
+  settings       jsonb NOT NULL,                    -- directLine / openai / http settings
+  secrets        jsonb,                             -- sealed, bound to (tenant, project, id)
+  secret_hint    text,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX agent_targets_project ON agent_targets (tenant_id, project_id);
+
+CREATE TABLE agent_suites (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  name           text NOT NULL,
+  description    text,
+  target_id      text REFERENCES agent_targets(id) ON DELETE SET NULL,
+  cases          jsonb NOT NULL,                    -- [{id, name, category, knowledge, turns: [{user, expected, checks}]}]
+  settings       jsonb NOT NULL,
+  gates          jsonb,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX agent_suites_project ON agent_suites (tenant_id, project_id);
+
+CREATE TABLE agent_runs (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  suite_id       text NOT NULL REFERENCES agent_suites(id) ON DELETE CASCADE,
+  status         text NOT NULL,
+  trigger        text NOT NULL,
+  started_by     text NOT NULL,
+  started_at     timestamptz NOT NULL,
+  finished_at    timestamptz,
+  release        text,
+  build          text,
+  summary        jsonb NOT NULL,                    -- pass rate, scores, gates
+  cases          jsonb NOT NULL                     -- transcripts and check results (object storage past a size limit)
+);
+CREATE INDEX agent_runs_suite ON agent_runs (tenant_id, project_id, suite_id, started_at DESC);
+
 -- AI provider and model per workspace (src/ai/workspace.ts). No row = the studio default.
 CREATE TABLE workspace_ai (
   tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

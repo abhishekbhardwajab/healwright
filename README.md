@@ -39,6 +39,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
 | 🧪 | [Script suites](#script-suites-run-the-tests-you-already-have) | Bring existing tests in any language (Selenium Java/Python/JS/C#, Cypress, Playwright, WebdriverIO, pytest, Robot, .NET): upload or link the repo, run them here or on a schedule, results to Slack, Teams, email, Google Chat, Discord or a webhook | [SCRIPTS.md](docs/SCRIPTS.md) |
 | 📡 | [Synthetic monitors](#synthetic-monitors-one-action-many-times-from-many-places) | Run an HTTP ping, a page load or a recorded test as many times as you want, N at a time, from the studio and regional agents at the same moment: status, load and finish time per attempt, min/avg/p95/max per location, budgets, schedules and alerts | [MONITORING.md](docs/MONITORING.md) |
+| 🤖 | [AI agent testing](#ai-agent-testing-copilot-studio-and-other-chat-agents) | Test chat agents (Copilot Studio over Direct Line, OpenAI-compatible endpoints, any JSON chat API) with golden-set conversations: check the reply, the topic that fired, variables, citations, tool and flow calls, hand-over and reply time; repeat runs for non-determinism; gates; CSV import; CI command | [AGENT_TESTING.md](docs/AGENT_TESTING.md) |
 | 🕸 | [healwright grid](#healwright-grid-run-selenium-webdriverio-and-appium-tests) | Point Selenium (Java, Python, JS, C#), WebdriverIO or Appium tests at `/wd/hub`, or Playwright tests at `/playwright`: pick browser and version, get logs, screenshots and video per session, with sign-in and session limits | [GRID.md](docs/GRID.md) |
 
 ### Finding your way around
@@ -190,6 +191,10 @@ After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page)
 
 ![Alerts for a workspace, with the Slack delivery log](docs/screenshots/demo/alerts.png)
 
+### AI agent testing: Copilot Studio and other chat agents
+
+The **🤖 AI agents** page tests chat agents with conversations instead of clicks. Add an agent (a Copilot Studio agent by its Direct Line secret or token endpoint, an OpenAI-compatible endpoint, or any JSON chat API), then write a golden set: questions, the answer you expect, and checks on what the agent said and did. healwright reads Copilot Studio's traces, so a check can ask whether the **LeaveBalance topic fired**, whether **Topic.LeaveType is "Annual"**, whether the answer **cites the leave policy**, or whether the **SubmitLeaveRequest flow ran and succeeded**. Agents answer differently each time, so each case can run several times with a pass ratio, and a run can be gated on pass rate and p95 reply time. Import golden sets from a spreadsheet (CSV), check saved transcripts offline, and run the same suites in CI with `healwright agent-test suite.json --directline-secret … --junit out.xml`. `npm run demo:agent` starts a stand-in HR agent to try it on. See **[docs/AGENT_TESTING.md](docs/AGENT_TESTING.md)**.
+
 ### Synthetic monitors: one action, many times, from many places
 
 The **📡 Monitors** page runs one action (an HTTP ping, a page load in a fresh browser, or a recorded test) as many times as you say, with as many at once as you say, from one or more **locations at the same moment**: the studio itself, plus small agents you run in other regions, offices or data centres (`healwright agent --server … --token …`; it only connects out). Every attempt's status, load time and finish time comes back live, with min, average, p95 and max per location, a chart of every attempt, and per-step times for recorded tests. Set budgets ("finish p95 under 800 ms", "up to 2% may fail"), a schedule, and where alerts go. Each location shows how many it can run at once, and a run that asks for more runs at that limit and says so. No studio needed for a quick check: `healwright monitor https://example.com/health -n 100 -c 10 --load-p95 300`. See **[docs/MONITORING.md](docs/MONITORING.md)**.
@@ -291,6 +296,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
+| [docs/AGENT_TESTING.md](docs/AGENT_TESTING.md) | AI agent testing: agents (Direct Line, OpenAI-compatible, custom), checks, suites, CSV golden sets, transcripts, CI, demo agent |
 | [docs/MONITORING.md](docs/MONITORING.md) | Synthetic monitors: repeat counts and concurrency, locations and agents, budgets, schedules, alerts, CLI and API |
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | Script suites: existing tests in any language, schedules, notifications, Docker sandbox, CLI and API, runs from your IDE |
 | [docs/GRID.md](docs/GRID.md) | The WebDriver grid: clients in any language, browser/version capabilities, sign-in, limits, logs, video, relays |
@@ -465,6 +471,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
+| `AGENT_TESTS` | on | AI agent testing: `off` turns it off. `AGENT_ALLOWED_HOSTS` lets agents on private hosts (or plain http) be tested (default `INTEGRATION_ALLOWED_HOSTS`). |
 | `MONITORS` | on | Synthetic monitors: `off` turns them off. `MONITOR_LOCAL=off` (agents only), `MONITOR_MAX_ITERATIONS`, `MONITOR_MAX_CONCURRENCY`, `MONITOR_LOCAL_CONCURRENCY`, `MONITOR_MAX_LOCAL`: see docs/MONITORING.md. |
 | `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |

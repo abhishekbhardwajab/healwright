@@ -14,19 +14,42 @@ import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
 import { MONITOR_LIMITS, type Monitor, type MonitorLocation, type MonitorRun } from '../monitor/types.js';
 import type { WorkspaceAi } from '../ai/workspace.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
+import { AGENT_LIMITS, type AgentRun, type AgentSuite, type AgentTarget } from '../agentqa/types.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore {}
 
 /** Each workspace's AI provider and model (one record per workspace, keyed by tenant and workspace in a database). */
 export interface AiSettingsStore {
   getWorkspaceAi(workspaceId: string): WorkspaceAi | undefined;
   saveWorkspaceAi(a: WorkspaceAi): WorkspaceAi;
   deleteWorkspaceAi(workspaceId: string): boolean;
+}
+
+/**
+ * AI agent testing: agents under test (targets), suites of conversations and
+ * their runs. A database adapter keys all three by (tenant, workspace); run
+ * transcripts can live in object storage past a size limit.
+ */
+export interface AgentStore {
+  listAgentTargets(workspaceId?: string): AgentTarget[];
+  getAgentTarget(id: string): AgentTarget | undefined;
+  saveAgentTarget(t: AgentTarget): AgentTarget;
+  deleteAgentTarget(id: string): boolean;
+  listAgentSuites(workspaceId?: string): AgentSuite[];
+  getAgentSuite(id: string): AgentSuite | undefined;
+  saveAgentSuite(s: AgentSuite): AgentSuite;
+  /** Also drops the suite's runs. */
+  deleteAgentSuite(id: string): boolean;
+  /** Keeps the newest AGENT_LIMITS.runsPerSuite runs per suite. */
+  saveAgentRun(r: AgentRun): AgentRun;
+  getAgentRun(id: string): AgentRun | undefined;
+  /** Newest first. */
+  listAgentRuns(q: { workspaceId: string; suiteId?: string; limit?: number }): AgentRun[];
 }
 
 /**
@@ -268,9 +291,12 @@ interface Db {
   monitorLocations: Record<string, MonitorLocation>;
   /** key: workspaceId */
   workspaceAi: Record<string, WorkspaceAi>;
+  agentTargets: Record<string, AgentTarget>;
+  agentSuites: Record<string, AgentSuite>;
+  agentRuns: Record<string, AgentRun>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, agentTargets: {}, agentSuites: {}, agentRuns: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -419,6 +445,9 @@ export class JsonFileStore implements Store {
     for (const s of this.listSuites(id)) this.deleteSuite(s.id);
     for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
     for (const l of this.listMonitorLocations(id)) delete this.db.monitorLocations[l.id];
+    for (const x of this.listAgentSuites(id)) this.deleteAgentSuite(x.id);
+    for (const x of this.listAgentTargets(id)) delete this.db.agentTargets[x.id];
+    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.workspaceId === id) delete this.db.agentRuns[k];
     delete this.db.defectStyles[id];
     for (const d of this.listDefectDrafts(id, Infinity)) delete this.db.defectDrafts[d.id];
     this.flush();
@@ -682,6 +711,40 @@ export class JsonFileStore implements Store {
   findMonitorLocationByToken(tokenHash: string) { return Object.values(this.db.monitorLocations).find((l) => l.tokenHash === tokenHash); }
   saveMonitorLocation(l: MonitorLocation) { this.db.monitorLocations[l.id] = l; this.flush(); return l; }
   deleteMonitorLocation(id: string) { const had = !!this.db.monitorLocations[id]; delete this.db.monitorLocations[id]; this.flush(); return had; }
+
+  // --- AI agent testing -----------------------------------------------------------
+  listAgentTargets(workspaceId?: string) { return Object.values(this.db.agentTargets).filter((t) => !workspaceId || t.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getAgentTarget(id: string) { return this.db.agentTargets[id]; }
+  saveAgentTarget(t: AgentTarget) { this.db.agentTargets[t.id] = t; this.flush(); return t; }
+  deleteAgentTarget(id: string) { const had = !!this.db.agentTargets[id]; delete this.db.agentTargets[id]; this.flush(); return had; }
+  listAgentSuites(workspaceId?: string) { return Object.values(this.db.agentSuites).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getAgentSuite(id: string) { return this.db.agentSuites[id]; }
+  saveAgentSuite(x: AgentSuite) { this.db.agentSuites[x.id] = x; this.flush(); return x; }
+  deleteAgentSuite(id: string) {
+    const had = !!this.db.agentSuites[id];
+    delete this.db.agentSuites[id];
+    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.suiteId === id) delete this.db.agentRuns[k];
+    this.flush();
+    return had;
+  }
+  saveAgentRun(r: AgentRun) {
+    const isNew = !this.db.agentRuns[r.id];
+    this.db.agentRuns[r.id] = r;
+    if (isNew) {
+      const mine = Object.values(this.db.agentRuns).filter((x) => x.suiteId === r.suiteId);
+      if (mine.length > AGENT_LIMITS.runsPerSuite) {
+        mine.sort((a, b) => a.startedAt - b.startedAt);
+        for (const old of mine.slice(0, mine.length - AGENT_LIMITS.runsPerSuite)) delete this.db.agentRuns[old.id];
+      }
+    }
+    this.flush();
+    return r;
+  }
+  getAgentRun(id: string) { return this.db.agentRuns[id]; }
+  listAgentRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
+    return Object.values(this.db.agentRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
+      .sort((a, b) => b.startedAt - a.startedAt).slice(0, q.limit ?? 100);
+  }
 }
 
 /**

@@ -106,7 +106,7 @@ export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string }; monitors?: { enabled: boolean; local?: boolean } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string }; monitors?: { enabled: boolean; local?: boolean }; agentTests?: { enabled: boolean } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -436,6 +436,30 @@ export const monitorsApi = {
   updateLocation: (ws: string, id: string, body: { name?: string; region?: string; enabled?: boolean }) => call('PATCH', `${mPath(ws)}/monitor-locations/${id}`, body),
   rotateToken: (ws: string, id: string) => call<{ token: string }>('POST', `${mPath(ws)}/monitor-locations/${id}/token`, {}),
   removeLocation: (ws: string, id: string) => call('DELETE', `${mPath(ws)}/monitor-locations/${id}`),
+};
+
+// --- AI agent testing ----------------------------------------------------------------
+import type { AgentTarget as AgentTargetT, AgentSuite as AgentSuiteT, AgentRun as AgentRunT, AgentReply as AgentReplyT } from '@agentqa/types';
+export type { AgentCase, AgentCaseResult, AgentCheck, AgentReply, AgentRun, AgentRunSummary, AgentSuite, AgentTarget, CheckResult, JudgedCheckKind } from '@agentqa/types';
+export type PublicAgentTarget = Omit<AgentTargetT, 'secrets'> & { hasSecret: boolean };
+export type AgentRunListItem = Omit<AgentRunT, 'cases'> & { failedCases: string[] };
+export type AgentSuiteListItem = Omit<AgentSuiteT, 'cases'> & { caseCount: number; lastRun: AgentRunListItem | null };
+export type AgentTargetInput = Partial<Omit<AgentTargetT, 'secrets' | 'secretHint' | 'id' | 'workspaceId' | 'createdAt' | 'createdBy' | 'updatedAt'>> & { secret?: string | null };
+const aPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
+export const agentsApi = {
+  info: () => call<{ checks: { rules: string[]; judged: string[] }; example: Partial<AgentSuiteT> }>('GET', '/api/agent-tests/info'),
+  overview: (ws: string) => call<{ targets: PublicAgentTarget[]; suites: AgentSuiteListItem[]; runs: AgentRunListItem[]; judge: string | null }>('GET', `${aPath(ws)}/agent-tests`),
+  addTarget: (ws: string, body: AgentTargetInput) => call<PublicAgentTarget>('POST', `${aPath(ws)}/agent-targets`, body),
+  updateTarget: (ws: string, id: string, body: AgentTargetInput) => call<PublicAgentTarget>('PUT', `${aPath(ws)}/agent-targets/${id}`, body),
+  removeTarget: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/agent-targets/${id}`),
+  tryTarget: (ws: string, id: string, message: string) => call<{ reply: AgentReplyT }>('POST', `${aPath(ws)}/agent-targets/${id}/try`, { message }),
+  suite: (ws: string, id: string) => call<AgentSuiteT>('GET', `${aPath(ws)}/agent-suites/${id}`),
+  createSuite: (ws: string, body: Record<string, unknown>) => call<AgentSuiteT>('POST', `${aPath(ws)}/agent-suites`, body),
+  updateSuite: (ws: string, id: string, body: Record<string, unknown>) => call<AgentSuiteT>('PUT', `${aPath(ws)}/agent-suites/${id}`, body),
+  removeSuite: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/agent-suites/${id}`),
+  run: (ws: string, id: string, body: { targetId?: string; release?: string; only?: string[] }) => call<AgentRunListItem>('POST', `${aPath(ws)}/agent-suites/${id}/run`, body),
+  getRun: (ws: string, id: string) => call<AgentRunT>('GET', `${aPath(ws)}/agent-runs/${id}`),
+  cancel: (ws: string, id: string) => call('POST', `${aPath(ws)}/agent-runs/${id}/cancel`, {}),
 };
 
 // --- AI model per workspace (docs/AI-PROVIDERS.md) ---------------------------------
