@@ -7,6 +7,7 @@ import {
 import { Btn, Field, Modal } from '../panels';
 import { MenuButton, MenuItem, PageHeader } from '../nav';
 import { ago } from './tests';
+import { McpPlannerCard } from '../mcp';
 
 /**
  * QA planner: add the documents a tester would read (requirements, developer
@@ -22,7 +23,7 @@ const TYPE_STYLE: Record<CaseType, string> = {
 };
 const PRIO_STYLE: Record<string, string> = { P0: 'bg-red-600 text-white', P1: 'bg-orange-500 text-white', P2: 'bg-slate-500 text-white', P3: 'bg-slate-300 text-slate-700' };
 const RISK_STYLE: Record<string, string> = { high: 'bg-red-100 text-red-800', medium: 'bg-amber-100 text-amber-800', low: 'bg-emerald-100 text-emerald-800' };
-const ORIGIN_ICON: Record<string, string> = { pdf: '📄', text: '📝', confluence: '🌀' };
+const ORIGIN_ICON: Record<string, string> = { pdf: '📄', text: '📝', confluence: '🌀', mcp: '🔌' };
 
 export function TypeBadge({ type }: { type: CaseType }) {
   return <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap ${TYPE_STYLE[type]}`} title={CASE_TYPE_INFO[type].blurb}>{CASE_TYPE_INFO[type].label}</span>;
@@ -112,6 +113,7 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
   };
   return (
     <div className="space-y-3">
+      {canEdit && <McpPlannerCard workspaceId={ws} canEdit={canEdit} aiEnabled={data.ai.enabled} onAdded={() => void reload()} />}
       {canEdit && (
         <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-3" data-testid="add-doc">
           <div className="flex items-center gap-2 flex-wrap">
