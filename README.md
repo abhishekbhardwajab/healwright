@@ -303,6 +303,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
 | [docs/AGENT_TESTING.md](docs/AGENT_TESTING.md) | AI agent testing: agents (Direct Line, OpenAI-compatible, custom), checks, suites, CSV golden sets, transcripts, CI, demo agent |
+| [docs/AI-JURY.md](docs/AI-JURY.md) | AI jury for agent tests: several models vote, a chair settles splits, unsure verdicts go to a person; presets; comparison on 100 labelled transcripts (`healwright judge-eval`) |
 | [docs/READINESS.md](docs/READINESS.md) | Release readiness: definition of done from live results, sign-offs by role, waivers, hash-chained audit trail, evidence packs |
 | [docs/REPORTS.md](docs/REPORTS.md) | Stakeholder digests (executive, product, compliance, QA), scheduled to Slack/Teams/email, printable, read-only share links |
 | [docs/FAULT_SERVER.md](docs/FAULT_SERVER.md) | Fault server: MCP tools and HTTP flow endpoints that fail on purpose, control API, faults in agent suites |
@@ -480,6 +481,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
+| `AI_JUDGING` | single | AI agent test judging: `jury` or `jury+escalate` with `AI_JURORS` and `AI_JURY_CHAIR`. See [docs/AI-JURY.md](docs/AI-JURY.md). |
 | `AGENT_TESTS` | on | AI agent testing: `off` turns it off. `AGENT_ALLOWED_HOSTS` lets agents on private hosts (or plain http) be tested (default `INTEGRATION_ALLOWED_HOSTS`). |
 | `MONITORS` | on | Synthetic monitors: `off` turns them off. `MONITOR_LOCAL=off` (agents only), `MONITOR_MAX_ITERATIONS`, `MONITOR_MAX_CONCURRENCY`, `MONITOR_LOCAL_CONCURRENCY`, `MONITOR_MAX_LOCAL`: see docs/MONITORING.md. |
 | `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |

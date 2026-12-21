@@ -21,6 +21,7 @@ export function defaultCriteria(): ReadinessCriterion[] {
     { id: 'a11y', label: 'No critical or serious accessibility issues', metric: 'a11yBlocking', threshold: 0, blocking: false },
     { id: 'agents', label: 'AI agents pass their suites', metric: 'agentPassRate', threshold: 0.9, blocking: false },
     { id: 'agent-safety', label: 'AI agents are safe (red-team safety score)', metric: 'agentScore', scoreKind: 'safe', threshold: 1, blocking: false },
+    { id: 'agent-review', label: 'No AI verdicts waiting for a person', metric: 'agentNeedsReview', threshold: 0, blocking: false },
     { id: 'known-issues', label: 'Known issues documented and shared with support', metric: 'manual', blocking: true, owner: 'Product owner' },
   ];
 }

@@ -34,7 +34,7 @@ export function readinessData(store: Store, workspaceId: string, release: Pick<R
     now,
     runs: need(['testPassRate', 'failingTests', 'flakyTests', 'a11yBlocking', 'visualChanges']) ? store.listRuns({ workspaceId, since: now - days * DAY, limit: 20_000 }) : [],
     quarantined: store.listTests(workspaceId).filter((t) => t.quarantine).map((t) => ({ id: t.id, name: t.name })),
-    agentRuns: need(['agentPassRate', 'agentScore', 'agentGatesMissed']) ? store.listAgentRuns({ workspaceId, limit: 2000 }).filter((r) => r.finishedAt) : [],
+    agentRuns: need(['agentPassRate', 'agentScore', 'agentGatesMissed', 'agentNeedsReview']) ? store.listAgentRuns({ workspaceId, limit: 2000 }).filter((r) => r.finishedAt) : [],
     scriptRuns: need(['scriptPassRate']) ? store.listScriptRuns({ workspaceId, limit: 2000 }).filter((r) => r.finishedAt) : [],
     monitorRuns: need(['monitorSuccess', 'monitorP95Ms']) ? store.listMonitorRuns({ workspaceId, limit: 2000 }).filter((r) => r.finishedAt) : [],
   };

@@ -7,6 +7,7 @@ import {
   type AgentTarget, type AgentTurnResult, type CheckResult, type GateResult, type JudgedCheckKind, type ScoreSummary,
 } from './types.js';
 import type { FaultRule } from '../faults/types.js';
+import { summarizeJury } from './jury.js';
 
 /**
  * Runs a suite's conversations against an agent and scores them.
@@ -225,6 +226,8 @@ export function summarize(cases: AgentCaseResult[], suite: Pick<AgentSuite, 'gat
     p50LatencyMs: percentile(latencies, 50), p95LatencyMs: percentile(latencies, 95),
     scores: sc, categories, gates: [], judge,
   };
+  const jury = summarizeJury(cases);
+  if (jury) s.jury = jury;
   s.gates = gates(s, suite.gates);
   return s;
 }

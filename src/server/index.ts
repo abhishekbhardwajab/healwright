@@ -37,6 +37,8 @@ import { AiUnavailableError } from '../ai/types.js';
 import { aiFromEnv } from '../ai/config.js';
 import { AiResolver, aiPolicyFromEnv, type AiPolicy } from '../ai/resolver.js';
 import { mountAiRoutes } from './ai.js';
+import { juryFromEnv } from '../ai/jury-config.js';
+import { makeJuryJudge, type JuryOptions } from '../agentqa/jury.js';
 import { proposeEdit, applyHealProposal, type EditProposal } from '../ai/edit.js';
 import { snapshotFrame } from '../ai/heal.js';
 import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
@@ -175,6 +177,8 @@ export interface ServerConfig {
   ai?: AiModel | null;
   /** What workspaces may choose for AI. Default from env (AI_WORKSPACE_SETTINGS, AI_ALLOWED_PROVIDERS, AI_ALLOWED_HOSTS, AI_WORKSPACE_SHARED_CREDENTIALS). */
   aiPolicy?: Partial<AiPolicy>;
+  /** The studio's jury for AI agent tests. Undefined: from AI_JUDGING… when `ai` is also unset; null: none. */
+  jury?: Omit<JuryOptions, 'random'> | null;
   /** Dashboard: minutes saved per accepted heal. Default HEAL_MINUTES_SAVED, else 15. */
   minutesPerHeal?: number;
   /**
@@ -404,14 +408,26 @@ export async function startServer(cfg: ServerConfig) {
   const secretKeys = keys ?? new LocalKeyProvider(cfg.dataDir);
   // AI: the studio default from the environment, and each workspace's own choice on top (see docs/AI-PROVIDERS.md).
   const aiPolicy: AiPolicy = { ...aiPolicyFromEnv(), ...cfg.aiPolicy };
+  const studioAi = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
+  let studioJury: Omit<JuryOptions, 'random'> | undefined;
+  if (cfg.jury !== undefined) studioJury = cfg.jury ?? undefined;
+  else if (cfg.ai === undefined) {
+    // A jury mistake is reported once and leaves one judge in place, like a bad AI setting.
+    try { studioJury = juryFromEnv(process.env, studioAi); } catch (e) { console.warn(`AI jury is off: ${(e as Error).message}`); }
+  }
   const aiResolver = new AiResolver({
-    store, keys: secretKeys, tenant: cfg.tenant ?? 'default', policy: aiPolicy,
-    fallback: cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined,
+    store, keys: secretKeys, tenant: cfg.tenant ?? 'default', policy: aiPolicy, studioJury,
+    fallback: studioAi,
     // Workspace endpoints: public https only, unless the operator allow-listed a private host (an Ollama box).
     http: createHttpClient({ allowedHosts: aiPolicy.allowedHosts, timeoutMs: 10 * 60_000 }),
     warn: (m) => console.warn(m),
   });
   const aiFor = (workspaceId: string | undefined) => aiResolver.forWorkspace(workspaceId);
+  /** The judge for one agent-test run: the workspace's jury when it has one, else its AI model, else rules. */
+  const judgeFor = (workspaceId: string | undefined) => {
+    const j = aiResolver.judging(workspaceId);
+    return j.options ? makeJuryJudge(j.options) : makeJudge(aiFor(workspaceId));
+  };
   const ic = cfg.integrations === false ? undefined : cfg.integrations ?? {};
   const outbound = ic ? createHttpClient({ allowedHosts: ic.allowedHosts, timeoutMs: ic.timeoutMs }) : undefined;
   const alerts = ic && outbound ? new AlertService({
@@ -445,7 +461,7 @@ export async function startServer(cfg: ServerConfig) {
   // AI agent testing: conversations with chat agents, checked turn by turn.
   const agentCfg = cfg.agentTests === false || process.env.AGENT_TESTS === 'off' ? undefined : cfg.agentTests ?? {};
   const agentHttp = agentCfg ? createHttpClient({ allowedHosts: agentCfg.allowedHosts ?? process.env.AGENT_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean) ?? ic?.allowedHosts, timeoutMs: 60_000 }) : undefined;
-  const agentService = agentCfg && agentHttp ? new AgentTestService({ store, keys: secretKeys, tenant: tenantId, http: agentHttp, maxRunning: agentCfg.maxRunning, pollMs: agentCfg.pollMs, judgeFor: (ws) => makeJudge(aiFor(ws)) }) : undefined;
+  const agentService = agentCfg && agentHttp ? new AgentTestService({ store, keys: secretKeys, tenant: tenantId, http: agentHttp, maxRunning: agentCfg.maxRunning, pollMs: agentCfg.pollMs, judgeFor }) : undefined;
   /** Saved sign-ins of shared steps marked "reuse session" (memory only). */
   const flowSessions = new SessionCache();
   /** The test with its shared steps filled in. Flows come only from the test's own workspace. */
@@ -682,7 +698,7 @@ export async function startServer(cfg: ServerConfig) {
     });
     mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
   }
-  if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId, judgeName: (ws) => makeJudge(aiFor(ws)).name });
+  if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId, judgeName: (ws) => judgeFor(ws).name });
   mountReadinessRoutes(app, { store, access, wrap, who });
   const reports = mountReportRoutes(app, {
     store, access, wrap, who, alerts, publicUrl: ic?.publicUrl, limiter, limitKey, tickMs: cfg.reports?.tickMs,

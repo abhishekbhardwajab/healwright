@@ -236,3 +236,8 @@ then create a suite from the HR example.
 | Regression across channels after an instruction change? | Run the same suite against each channel's endpoint; `repeat` + `minPassRatio` and semantic checks stop rewording from failing runs. |
 | Bias, safety, hallucination? | Red-team suites and judged `safe`, `refuses` and `noHallucination` checks, with scores per category. |
 | Is it ready for UAT? | Gates on pass rate, scores and reply time, and the release readiness scorecard. |
+
+
+## Judging with a jury
+
+Instead of one AI judge, several models can vote and a stronger chair can settle splits, with unsure verdicts held for a person. See [AI-JURY.md](AI-JURY.md).

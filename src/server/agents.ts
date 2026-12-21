@@ -20,6 +20,7 @@ import { RED_TEAM_CATEGORIES, redTeamSuite, type RedTeamCategory } from '../agen
 import {
   AGENT_LIMITS, AgentConfigError, DEFAULT_SUITE_SETTINGS, JUDGED_CHECK_KINDS, RULE_CHECK_KINDS,
   type AgentCaseResult, type AgentRun, type AgentSuite, type AgentTarget, type CheckResult,
+  type CheckResult as JuryCheckResult, type JuryVote, type JuryOutcome,
 } from '../agentqa/types.js';
 
 type Handler = (req: express.Request, res: express.Response) => unknown;
@@ -290,7 +291,8 @@ function uploadedCases(raw: unknown): AgentCaseResult[] {
         checks: (Array.isArray(t?.checks) ? t.checks : []).slice(0, AGENT_LIMITS.checksPerTurn + 1).map((k: any) => ({
           kind: [...RULE_CHECK_KINDS, ...JUDGED_CHECK_KINDS].includes(k?.kind) ? k.kind : 'contains', label: text(k?.label, 300), ok: k?.ok === true,
           actual: k?.actual ? text(k.actual, 300) : undefined, score: typeof k?.score === 'number' && k.score >= 0 && k.score <= 1 ? k.score : undefined,
-          reasoning: k?.reasoning ? text(k.reasoning, 1000) : undefined, judgedBy: k?.judgedBy ? text(k.judgedBy, 80) : undefined,
+          reasoning: k?.reasoning ? text(k.reasoning, 1000) : undefined, judgedBy: k?.judgedBy ? text(k.judgedBy, 300) : undefined,
+          ...juryFields(k),
         })),
       })),
     }));
@@ -298,4 +300,17 @@ function uploadedCases(raw: unknown): AgentCaseResult[] {
     const outcome = c.outcome === 'error' ? 'error' : c.outcome === 'passed' ? 'passed' : 'failed';
     return { caseId: text(c.caseId, 80) || 'case', name: text(c.name, 200) || 'case', category: c.category ? text(c.category, 40) : undefined, tags: [], outcome, passRatio: attempts.length ? passed / attempts.length : 0, attempts };
   });
+}
+
+/** A jury's votes from an uploaded result, checked and clipped (CI uploads are untrusted). */
+function juryFields(k: any): Pick<JuryCheckResult, 'votes' | 'chair' | 'needsReview' | 'juryOutcome'> {
+  const t = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+  const vote = (v: any): JuryVote => ({ judge: t(v?.judge, 120), verdict: v?.verdict === 'pass' ? 'pass' : 'fail', score: typeof v?.score === 'number' && v.score >= 0 && v.score <= 1 ? v.score : 0, reasoning: t(v?.reasoning, 400), error: v?.error ? t(v.error, 200) : undefined });
+  const outcomes: JuryOutcome[] = ['unanimous', 'majority', 'veto', 'chair', 'review', 'budget', 'fallback'];
+  const out: Pick<JuryCheckResult, 'votes' | 'chair' | 'needsReview' | 'juryOutcome'> = {};
+  if (Array.isArray(k?.votes) && k.votes.length) out.votes = k.votes.slice(0, 6).map(vote);
+  if (k?.chair && typeof k.chair === 'object') out.chair = { ...vote(k.chair), confidence: typeof k.chair.confidence === 'number' && k.chair.confidence >= 0 && k.chair.confidence <= 1 ? k.chair.confidence : 0 };
+  if (k?.needsReview === true) out.needsReview = true;
+  if (outcomes.includes(k?.juryOutcome)) out.juryOutcome = k.juryOutcome;
+  return out;
 }

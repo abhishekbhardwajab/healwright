@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PageHeader } from './nav';
 import { aiApi, type AiProviderId, type AiSecretsInput, type AiSettingsInput, type Role, type WorkspaceAiView } from './api';
 import { Btn, Field } from './panels';
+import { JudgingPanel } from './judging';
 
 type Mode = 'default' | 'custom' | 'off';
 
@@ -149,6 +150,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
         )}
         {notice && <div className="text-sm text-emerald-700" data-testid="ai-notice">{notice}</div>}
         {error && <div className="text-sm text-red-700" data-testid="ai-error">⚠ {error}</div>}
+        {view.effective.enabled && <JudgingPanel workspaceId={workspace.id} providers={view.providers} />}
       </div>
     </div>
   );

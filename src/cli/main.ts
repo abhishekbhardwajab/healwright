@@ -1,6 +1,6 @@
 import { agentTestCmd } from './agents.js';
 import { faultServerCmd } from './faults.js';
-import { makeJudge } from '../agentqa/judge.js';
+import { cliJudge, judgeEvalCmd, JudgeConfigError } from './judge.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -73,6 +73,9 @@ Usage:
   healwright agent-test <suite.json | golden-set.csv> --directline-secret <s> | --openai-url <url> …
                            Test a chat agent (Copilot Studio over Direct Line, OpenAI-compatible or any JSON
                            chat API): replies, topics, variables, citations, tool calls (healwright agent-test --help)
+  healwright judge-eval [--set labelled.json]
+                           Compare one AI judge, the jury and the jury with a chair on transcripts a person
+                           labelled (built-in 100, or your own) (healwright judge-eval --help)
   healwright fault-server [--port 4010] [--fault lookup_order:isError]
                            A test MCP server and HTTP API that fail on purpose, for agent tools and Power
                            Automate flows (healwright fault-server --help)
@@ -244,10 +247,11 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'monitor' || cmd === 'monitors') return await monitorCmd(rest, io);
     if (cmd === 'agent') return await agentCmd(rest, io);
     if (cmd === 'fault-server') return await faultServerCmd(rest, io);
-    if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io, makeJudge(io.ai === undefined ? aiFromEnv() : io.ai ?? undefined));
+    if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io, cliJudge(io));
+    if (cmd === 'judge-eval') return await judgeEvalCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
-    if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
+    if (e instanceof ConfigError || e instanceof JudgeConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {
       io.err(`healwright: ${(e as Error).message}`);
       return EXIT.CONFIG_ERROR;
     }
