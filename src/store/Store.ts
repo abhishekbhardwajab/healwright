@@ -12,7 +12,7 @@ import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js';
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
 import { MONITOR_LIMITS, type Monitor, type MonitorLocation, type MonitorRun } from '../monitor/types.js';
-import type { WorkspaceAi } from '../ai/workspace.js';
+import type { WorkspaceAi, WorkspaceJudging } from '../ai/workspace.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
 import { AGENT_LIMITS, type AgentRun, type AgentSuite, type AgentTarget } from '../agentqa/types.js';
 import { READINESS_LIMITS, type AuditEntry, type ReadinessTemplate, type Release } from '../readiness/types.js';
@@ -61,6 +61,10 @@ export interface AiSettingsStore {
   getWorkspaceAi(workspaceId: string): WorkspaceAi | undefined;
   saveWorkspaceAi(a: WorkspaceAi): WorkspaceAi;
   deleteWorkspaceAi(workspaceId: string): boolean;
+  /** How the workspace judges AI agent tests (one judge, or a jury). */
+  getWorkspaceJudging(workspaceId: string): WorkspaceJudging | undefined;
+  saveWorkspaceJudging(j: WorkspaceJudging): WorkspaceJudging;
+  deleteWorkspaceJudging(workspaceId: string): boolean;
 }
 
 /**
@@ -324,6 +328,7 @@ interface Db {
   monitorLocations: Record<string, MonitorLocation>;
   /** key: workspaceId */
   workspaceAi: Record<string, WorkspaceAi>;
+  workspaceJudging: Record<string, WorkspaceJudging>;
   agentTargets: Record<string, AgentTarget>;
   agentSuites: Record<string, AgentSuite>;
   agentRuns: Record<string, AgentRun>;
@@ -336,7 +341,7 @@ interface Db {
   shareLinks: Record<string, ShareLink>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -482,6 +487,7 @@ export class JsonFileStore implements Store {
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
     delete this.db.exceptionPolicies[id];
     delete this.db.workspaceAi[id];
+    delete this.db.workspaceJudging[id];
     for (const s of this.listSuites(id)) this.deleteSuite(s.id);
     for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
     for (const l of this.listMonitorLocations(id)) delete this.db.monitorLocations[l.id];
@@ -635,6 +641,9 @@ export class JsonFileStore implements Store {
   getWorkspaceAi(workspaceId: string) { return this.db.workspaceAi[workspaceId]; }
   saveWorkspaceAi(a: WorkspaceAi) { this.db.workspaceAi[a.workspaceId] = a; this.flush(); return a; }
   deleteWorkspaceAi(workspaceId: string) { const had = !!this.db.workspaceAi[workspaceId]; delete this.db.workspaceAi[workspaceId]; this.flush(); return had; }
+  getWorkspaceJudging(workspaceId: string) { return this.db.workspaceJudging[workspaceId]; }
+  saveWorkspaceJudging(j: WorkspaceJudging) { this.db.workspaceJudging[j.workspaceId] = j; this.flush(); return j; }
+  deleteWorkspaceJudging(workspaceId: string) { const had = !!this.db.workspaceJudging[workspaceId]; delete this.db.workspaceJudging[workspaceId]; this.flush(); return had; }
 
   getExceptionPolicy(workspaceId: string) { return this.db.exceptionPolicies[workspaceId]; }
   saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy) { this.db.exceptionPolicies[workspaceId] = p; this.flush(); return p; }

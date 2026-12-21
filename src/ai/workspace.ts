@@ -18,3 +18,37 @@ export interface WorkspaceAi {
   updatedAt: number;
   updatedBy: string;
 }
+
+/** One seat on a workspace's jury: the workspace's own AI model, or another model with its own key. */
+export type JudgingMember =
+  | { kind: 'workspace' }
+  | {
+      kind: 'custom';
+      settings: AiSettings;
+      /** Sealed with the tenant key and bound to the workspace and the seat. */
+      secrets?: Sealed;
+      secretHints?: Record<string, string>;
+    };
+
+/**
+ * How a workspace judges AI agent tests (src/agentqa/jury.ts). Without a
+ * record the workspace uses one judge: its AI model.
+ */
+export interface WorkspaceJudging {
+  workspaceId: string;
+  mode: 'single' | 'jury' | 'jury+escalate';
+  /** 2 to 5 seats; ideally from different model families. */
+  jurors: JudgingMember[];
+  chair?: JudgingMember;
+  /** Which preset the owner started from (informational). */
+  preset?: string;
+  margin: number;
+  chairConfidence: number;
+  safetyVeto: boolean;
+  /** Most judging calls one run may make (0 = no limit). */
+  maxCallsPerRun: number;
+  /** The latest comparison on labelled transcripts (src/agentqa/calibrate.ts). */
+  calibration?: import('../agentqa/calibrate.js').CalibrationReport;
+  updatedAt: number;
+  updatedBy: string;
+}

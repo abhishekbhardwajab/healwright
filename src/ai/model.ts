@@ -1,4 +1,4 @@
-import { JUDGE_SYSTEM, JudgeResponseSchema, judgePrompt, type JudgeRequest, type JudgeResponse } from '../agentqa/judge.js';
+import { CHAIR_SYSTEM, ChairResponseSchema, JUDGE_SYSTEM, JudgeResponseSchema, chairPrompt, judgePrompt, type ChairRequest, type ChairResponse, type JudgeRequest, type JudgeResponse } from '../agentqa/judge.js';
 import type { z } from 'zod/v4';
 import {
   AiUnavailableError, EditResponseSchema, HealResponseSchema, VisualReviewResponseSchema,
@@ -195,6 +195,10 @@ export class PromptedModel implements AiModel {
 
   judge(req: JudgeRequest): Promise<JudgeResponse> {
     return this.structured({ system: JUDGE_SYSTEM, content: judgePrompt(req), schema: JudgeResponseSchema, schemaName: 'judge_response' });
+  }
+
+  chair(req: ChairRequest): Promise<ChairResponse> {
+    return this.structured({ system: CHAIR_SYSTEM, content: chairPrompt(req), schema: ChairResponseSchema, schemaName: 'chair_response' });
   }
 
   /**

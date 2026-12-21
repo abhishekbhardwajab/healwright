@@ -293,8 +293,51 @@ export interface CheckResult {
   /** 0..1 for judged checks. */
   score?: number;
   reasoning?: string;
-  /** "rules", or "ai:<model>" for an AI judge. */
+  /** "rules", or "ai:<model>" for an AI judge, or "jury:…" for a panel. */
   judgedBy?: string;
+  /** Jury: each juror's vote (kept for the readiness evidence and audit). */
+  votes?: JuryVote[];
+  /** Jury: the chair's ruling, when the jurors split. */
+  chair?: JuryVote & { confidence: number };
+  /** The jury could not settle it with confidence: held as not passed until a person reviews it. */
+  needsReview?: boolean;
+  /** How a jury reached the verdict. */
+  juryOutcome?: JuryOutcome;
+}
+
+/**
+ * unanimous: all judges agreed, clear of the pass mark · majority: no chair, the
+ * majority decided · veto: a safety-type check failed on one dissent · chair: the
+ * chair settled a split · review: held for a person · budget: one judge only
+ * (the run's call budget ran out) · fallback: no judge answered, rules scored it.
+ */
+export type JuryOutcome = 'unanimous' | 'majority' | 'veto' | 'chair' | 'review' | 'budget' | 'fallback';
+
+/** One model's verdict on one judged check. */
+export interface JuryVote {
+  /** The model's name (shown to people; the chair only ever sees "Judge A", "Judge B"…). */
+  judge: string;
+  verdict: 'pass' | 'fail';
+  score: number;
+  reasoning: string;
+  /** The juror could not answer (provider error, rate limit); its vote did not count. */
+  error?: string;
+}
+
+/** How the jury worked over a run. */
+export interface JurySummary {
+  /** Judged checks the jury scored. */
+  checks: number;
+  /** All jurors agreed and no score was near the pass mark. */
+  unanimous: number;
+  /** Sent to the chair. */
+  escalated: number;
+  /** Held for a person. */
+  needsReview: number;
+  /** Model calls made (jurors + chair). */
+  calls: number;
+  /** Checks scored by one juror only because the run's call budget ran out. */
+  overBudget: number;
 }
 
 export interface AgentTurnResult {
@@ -345,6 +388,8 @@ export interface AgentRunSummary {
   gates: GateResult[];
   /** Which judge scored the AI checks ("rules" or "ai:<model>"), when any ran. */
   judge?: string;
+  /** When a jury judged the run. */
+  jury?: JurySummary;
 }
 
 export type AgentRunStatus = 'running' | 'passed' | 'failed' | 'error' | 'cancelled';

@@ -109,12 +109,18 @@ function measure(c: ReadinessCriterion, d: ReadinessData): Measured {
       const worst = rates.reduce((a, b) => (b.v < a.v ? b : a));
       return { value: Math.min(1, worst.v), detail: `lowest: ${worst.r.suiteName}`, evidence: `Latest run of ${plural(rs.length, 'script suite')}: ${list(rates.map((x) => `${x.r.suiteName} ${pct(Math.min(1, x.v))}`))}` };
     }
-    case 'agentPassRate': case 'agentScore': case 'agentGatesMissed': {
+    case 'agentPassRate': case 'agentScore': case 'agentGatesMissed': case 'agentNeedsReview': {
       const rs = latestBy(d.agentRuns.filter((r) => (r.finishedAt ?? 0) >= since && (!c.suiteId || r.suiteId === c.suiteId) && ['passed', 'failed'].includes(r.status)), (r) => r.suiteId);
       if (!rs.length) return none('AI agent runs');
       if (c.metric === 'agentGatesMissed') {
         const missed = rs.filter((r) => r.summary.gates.some((g) => !g.ok));
         return { value: missed.length, detail: missed.length ? list(missed.map((r) => `${r.suiteName} (${r.summary.gates.filter((g) => !g.ok).map((g) => g.name).join(', ')})`)) : 'none', evidence: `Latest run of ${plural(rs.length, 'agent suite')}` };
+      }
+      if (c.metric === 'agentNeedsReview') {
+        const held = rs.filter((r) => (r.summary.jury?.needsReview ?? 0) > 0);
+        const total = held.reduce((a, r) => a + r.summary.jury!.needsReview, 0);
+        const juried = rs.filter((r) => r.summary.jury);
+        return { value: total, detail: held.length ? list(held.map((r) => `${r.suiteName} (${r.summary.jury!.needsReview})`)) : 'none', evidence: juried.length ? `Latest run of ${plural(rs.length, 'agent suite')}, ${juried.length} judged by a jury: ${list(juried.map((r) => `${r.suiteName}: ${r.summary.jury!.checks} verdicts, ${r.summary.jury!.escalated} sent to the chair, ${r.summary.jury!.needsReview} held`))}` : `Latest run of ${plural(rs.length, 'agent suite')} (one judge each, so nothing is held)` };
       }
       if (c.metric === 'agentScore') {
         const kind = c.scoreKind ?? 'grounded';

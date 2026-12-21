@@ -487,6 +487,33 @@ export const aiApi = {
   status: (ws: string) => call<{ enabled: boolean; model: string | null; source: string }>('GET', `/api/ai/status?workspace=${encodeURIComponent(ws)}`),
 };
 
+// ---------- AI judging (jury) ----------
+export type JudgingMode = 'single' | 'jury' | 'jury+escalate';
+export type JudgingMemberView = { kind: 'workspace' } | { kind: 'custom'; settings: AiSettingsInput; secretHints: Record<string, string> };
+export type JudgingMemberInput = { kind: 'workspace' } | ({ kind: 'custom'; secrets?: AiSecretsInput } & AiSettingsInput);
+export interface CalibrationRunView {
+  setup: string; judge: string; items: number; agreement: number; agreementOnDecided: number; kappa: number; falsePass: number; falseFail: number;
+  heldForReview: number; hardAgreement: number; calls: number; ms: number; error?: string;
+  misses: Array<{ id: string; kind: string; label: 'pass' | 'fail'; got: 'pass' | 'fail' | 'review'; reasoning: string }>;
+}
+export interface CalibrationReportView { at: number; set: { name: string; items: number; hard: number }; runs: CalibrationRunView[]; recommendation: string }
+export interface JudgingPreset { id: string; label: string; description: string; mode: JudgingMode; seats: readonly string[]; chair: string }
+export interface WorkspaceJudgingView {
+  mode: JudgingMode; preset: string | null; jurors: JudgingMemberView[]; chair: JudgingMemberView | null;
+  margin: number; chairConfidence: number; safetyVeto: boolean; maxCallsPerRun: number;
+  effective: { judge: string; source: 'workspace' | 'studio' | 'single' | 'off'; error: string | null; workspaceModel: string | null };
+  studioJury: string | null; presets: JudgingPreset[]; limits: { minJurors: number; maxJurors: number };
+  calibration: CalibrationReportView | null; calibrating: { startedAt: number } | null; calibrationError: string | null;
+  builtInSet: { items: number; hard: number }; canEdit: boolean; updatedAt: number | null;
+}
+export interface JudgingInput { mode: JudgingMode; preset?: string; jurors: JudgingMemberInput[]; chair?: JudgingMemberInput; margin: number; chairConfidence: number; safetyVeto: boolean; maxCallsPerRun: number }
+export const judgingApi = {
+  get: (ws: string) => call<WorkspaceJudgingView>('GET', `${aiPath(ws)}/judging`),
+  save: (ws: string, body: JudgingInput) => call<WorkspaceJudgingView>('PUT', `${aiPath(ws)}/judging`, body),
+  calibrate: (ws: string, set?: unknown[]) => call<{ started: boolean; setups: string[]; items: number }>('POST', `${aiPath(ws)}/judging/calibrate`, set ? { set } : {}),
+  labelledSet: (ws: string) => call<unknown[]>('GET', `${aiPath(ws)}/judging/labelled-set`),
+};
+
 // ---------- release readiness ----------
 export type { ReadinessCriterion, SignoffSlot, ReadinessTemplate, CriterionResult, Evaluation, Signoff, Release as ReleaseT, AuditEntry, Verdict, ReleaseStatus } from '@readiness/types';
 import type { ReadinessCriterion, SignoffSlot, ReadinessTemplate, Evaluation, Release as ReleaseT, AuditEntry, Verdict, ReleaseStatus, Signoff } from '@readiness/types';

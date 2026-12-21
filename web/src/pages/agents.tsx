@@ -338,6 +338,7 @@ function RunDetail({ ws, id, onClose }: { ws: string; id: string; onClose: () =>
           <Tile label="Reply time p95" value={`${s.p95LatencyMs} ms`} sub={`p50 ${s.p50LatencyMs} ms`} />
           {Object.entries(s.scores).slice(0, 4).map(([k, v]) => <Tile key={k} label={SCORE_LABEL[k] ?? k} value={pct(v?.avg)} sub={`${v?.passed}/${v?.n} checks`} />)}
         </div>
+        {s.jury && <p className="text-xs text-slate-600" data-testid="agent-jury-summary">Judged by a jury{s.judge ? ` (${s.judge})` : ''}: {s.jury.checks} verdicts, {s.jury.unanimous} unanimous, {s.jury.escalated} sent to the chair, <span className={s.jury.needsReview ? 'text-amber-800 font-medium' : ''}>{s.jury.needsReview} held for a person</span>, {s.jury.calls} model calls{s.jury.overBudget ? `; ${s.jury.overBudget} scored by one judge after the call budget ran out` : ''}.</p>}
         {Object.keys(s.categories).length > 1 && <table className="w-full text-xs" data-testid="agent-categories"><tbody>{Object.entries(s.categories).map(([k, v]) => <tr key={k} className="border-t border-slate-100"><td className="py-0.5 capitalize">{k}</td><td className={v.passed === v.total ? 'text-green-800' : 'text-red-700'}>{v.passed}/{v.total} passed</td></tr>)}</tbody></table>}
         {s.gates.length > 0 && <ul className="text-xs space-y-0.5" data-testid="agent-gates">{s.gates.map((g) => <li key={g.name} className={g.ok ? 'text-green-800' : 'text-red-700'}>{g.ok ? '✓' : '✗'} {g.name}: {g.name.includes('time') ? `${g.actual} (max ${g.threshold})` : `${pct(g.actual)} (needs ${pct(g.threshold)})`}</li>)}</ul>}
         <div className="space-y-2">{run.cases.map((c) => <CaseView key={c.caseId} c={c} />)}</div>
@@ -384,7 +385,17 @@ function CheckLine({ k }: { k: CheckResult }) {
     <li className={k.ok ? 'text-green-800' : 'text-red-700'} data-testid="agent-check">
       {k.ok ? '✓' : '✗'} {k.label}{k.score !== undefined ? ` (${pct(k.score)})` : ''}
       {!k.ok && k.actual && <span className="text-slate-600">: {k.actual}</span>}
+      {k.needsReview && <span className="ml-1 rounded bg-amber-100 text-amber-800 px-1" data-testid="agent-check-review">needs a person's review</span>}
       {k.reasoning && <div className="text-slate-500 ml-4">{k.reasoning}</div>}
+      {k.votes && k.votes.length > 1 && (
+        <details className="ml-4 text-slate-600" data-testid="agent-check-votes">
+          <summary className="cursor-pointer">How the jury voted ({k.votes.filter((v) => !v.error && v.verdict === 'pass').length} pass, {k.votes.filter((v) => !v.error && v.verdict === 'fail').length} fail{k.chair ? ', chair ruled' : ''})</summary>
+          <ul className="ml-3">
+            {k.votes.map((v, n) => <li key={n}>{v.error ? `⚠ ${v.judge}: could not answer (${v.error})` : `${v.verdict === 'pass' ? '✓' : '✗'} ${v.judge} (${pct(v.score)}): ${v.reasoning}`}</li>)}
+            {k.chair && <li><b>Chair</b> {k.chair.judge}: {k.chair.verdict} ({pct(k.chair.score)}, {pct(k.chair.confidence)} sure): {k.chair.reasoning}</li>}
+          </ul>
+        </details>
+      )}
     </li>
   );
 }

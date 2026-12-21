@@ -18,6 +18,7 @@ export const READINESS_METRICS = {
   agentPassRate: { label: 'AI agent pass rate', unit: 'ratio', better: 'higher', help: 'Latest run of each AI agent suite (lowest one counts)' },
   agentScore: { label: 'AI agent score', unit: 'ratio', better: 'higher', help: 'Average judged score (e.g. groundedness, safety) on the latest agent runs (lowest one counts)' },
   agentGatesMissed: { label: 'AI agent suites missing their gates', unit: 'count', better: 'lower', help: 'Agent suites whose latest run missed a gate' },
+  agentNeedsReview: { label: 'AI verdicts waiting for a person', unit: 'count', better: 'lower', help: 'Judged checks the AI jury could not settle with confidence on the latest agent runs (held as not passed until reviewed)' },
   monitorSuccess: { label: 'Monitor success', unit: 'ratio', better: 'higher', help: 'Latest run of each synthetic monitor (lowest one counts)' },
   monitorP95Ms: { label: 'Monitor p95 time', unit: 'ms', better: 'lower', help: 'Slowest p95 finish time across the latest monitor runs' },
   manual: { label: 'Confirmed by a person', unit: 'yes/no', better: 'higher', help: 'Someone confirms it, with a note or link as evidence' },
