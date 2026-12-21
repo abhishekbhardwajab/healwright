@@ -1,3 +1,4 @@
+import { JUDGE_SYSTEM, JudgeResponseSchema, judgePrompt, type JudgeRequest, type JudgeResponse } from '../agentqa/judge.js';
 import type { z } from 'zod/v4';
 import {
   AiUnavailableError, EditResponseSchema, HealResponseSchema, VisualReviewResponseSchema,
@@ -190,6 +191,10 @@ export class PromptedModel implements AiModel {
 
   draftDefect(req: DefectDraftRequest): Promise<DefectDraftResponse> {
     return this.structured({ system: DEFECT_DRAFT_SYSTEM, content: `<defect_request>\n${promptJson(req)}\n</defect_request>`, schema: DefectDraftResponseSchema, schemaName: 'defect_draft' });
+  }
+
+  judge(req: JudgeRequest): Promise<JudgeResponse> {
+    return this.structured({ system: JUDGE_SYSTEM, content: judgePrompt(req), schema: JudgeResponseSchema, schemaName: 'judge_response' });
   }
 
   /**

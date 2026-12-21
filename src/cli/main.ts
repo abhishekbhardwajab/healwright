@@ -1,4 +1,5 @@
 import { agentTestCmd } from './agents.js';
+import { makeJudge } from '../agentqa/judge.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -238,7 +239,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'run-scripts') return await runScriptsCmd(rest, io);
     if (cmd === 'monitor' || cmd === 'monitors') return await monitorCmd(rest, io);
     if (cmd === 'agent') return await agentCmd(rest, io);
-    if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io);
+    if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io, makeJudge(io.ai === undefined ? aiFromEnv() : io.ai ?? undefined));
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
     if (e instanceof ConfigError || (e as { code?: string }).code?.startsWith('ERR_PARSE_ARGS')) {

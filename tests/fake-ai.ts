@@ -35,6 +35,8 @@ export class FakeAi implements AiModel {
   /** Defect style: set to script answers; left unset, the model has no such skill (template writer is used). */
   learnDefectStyle?: (r: DefectStyleLearnRequest) => Promise<DefectStyleLearnResponse>;
   draftDefect?: (r: DefectDraftRequest) => Promise<DefectDraftResponse>;
+  /** AI agent testing judge: set to script scores; left unset, the rule-based scorer is used. */
+  judge?: (r: import('../src/agentqa/judge.js').JudgeRequest) => Promise<import('../src/agentqa/judge.js').JudgeResponse>;
 }
 
 export const op = (o: Partial<import('../src/ai/types.js').EditOperation> & { op: any }) =>

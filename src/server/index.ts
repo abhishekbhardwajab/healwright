@@ -78,6 +78,7 @@ import { AGENT_PATH, mountMonitorRoutes } from './monitors.js';
 import { MonitorService } from '../monitor/service.js';
 import { mountAgentRoutes } from './agents.js';
 import { AgentTestService } from '../agentqa/service.js';
+import { makeJudge } from '../agentqa/judge.js';
 import { resolveEnvironment } from '../envs/secrets.js';
 import { ScriptService } from '../scripts/service.js';
 import { DockerExecutor, LocalProcessExecutor, type DockerExecutorOptions, type ScriptExecutor } from '../scripts/executor.js';
@@ -440,7 +441,7 @@ export async function startServer(cfg: ServerConfig) {
   // AI agent testing: conversations with chat agents, checked turn by turn.
   const agentCfg = cfg.agentTests === false || process.env.AGENT_TESTS === 'off' ? undefined : cfg.agentTests ?? {};
   const agentHttp = agentCfg ? createHttpClient({ allowedHosts: agentCfg.allowedHosts ?? process.env.AGENT_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean) ?? ic?.allowedHosts, timeoutMs: 60_000 }) : undefined;
-  const agentService = agentCfg && agentHttp ? new AgentTestService({ store, keys: secretKeys, tenant: tenantId, http: agentHttp, maxRunning: agentCfg.maxRunning, pollMs: agentCfg.pollMs }) : undefined;
+  const agentService = agentCfg && agentHttp ? new AgentTestService({ store, keys: secretKeys, tenant: tenantId, http: agentHttp, maxRunning: agentCfg.maxRunning, pollMs: agentCfg.pollMs, judgeFor: (ws) => makeJudge(aiFor(ws)) }) : undefined;
   /** Saved sign-ins of shared steps marked "reuse session" (memory only). */
   const flowSessions = new SessionCache();
   /** The test with its shared steps filled in. Flows come only from the test's own workspace. */
@@ -677,7 +678,7 @@ export async function startServer(cfg: ServerConfig) {
     });
     mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
   }
-  if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId });
+  if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId, judgeName: (ws) => makeJudge(aiFor(ws)).name });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
   mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });

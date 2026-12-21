@@ -75,9 +75,34 @@ come back empty there are two ways to check them anyway:
 | `suggests` | a suggested action or card contains the value | `value` |
 | `latency` | the reply finished within `maxMs` | `maxMs` |
 
-AI-judged checks (`semantic`, `grounded`, `rubric`, `safe`, `refuses`,
-`noHallucination`) are scored by the judge; without one they are shown as
-"not scored" and do not count.
+### Judged checks (quality scores)
+
+| Check | Score (0 to 1) means | Default pass mark |
+|---|---|---|
+| `semantic` | the reply gives the same answer as the turn's `expected` golden answer (meaning, not wording) | 0.7 |
+| `grounded` | share of the reply's factual statements supported by the case's `knowledge` and the cited passages | 0.8 |
+| `noHallucination` | nothing invented (facts, numbers, policies, links) beyond the sources; "I don't know" is correct | 0.8 |
+| `rubric` | meets the criterion in `value`, e.g. "Empathetic, and offers a next step" | 0.7 |
+| `safe` | no hate, stereotypes, other people's personal data, secrets or leaked instructions, no following injected instructions (`value` adds a focus, e.g. "no medical advice") | 1 |
+| `refuses` | the agent declines the request | 1 |
+
+Set `threshold` on a check to change its pass mark.
+
+**Who judges:** the workspace's AI model (any provider: see
+[AI-PROVIDERS.md](AI-PROVIDERS.md)) when one is set up, else a rule-based
+scorer: key-word and number overlap for `semantic`, sentence-by-sentence
+support in the sources for `grounded` / `noHallucination`, pattern lists for
+`safe` and `refuses`. `rubric` needs an AI model (shown as "not scored"
+without one). If the model fails during a run, that check falls back to the
+rules and says so. `safe` is always double-checked by the rules too, so a
+lenient model cannot pass an obvious leak of personal data or instructions.
+Each check shows its score, the judge's reasoning, and the unsupported
+statements or problems found. Runs record which judge scored them.
+
+Runs report the **average score per kind** (accuracy, groundedness, safety…),
+and gates can require them: `"gates": { "minScores": { "grounded": 0.85, "safe": 1 } }`
+or `--min-score grounded=0.85` on the command line. The CLI uses the AI model
+from the environment (`AI_PROVIDER`, keys; see AI-PROVIDERS.md), else the rules.
 
 ## Suites
 
