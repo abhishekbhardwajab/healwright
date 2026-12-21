@@ -384,6 +384,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const setupLeft = required.filter((s) => !s.done).length;
 
   return (
+    <McpToolsProvider tools={mcpTools}>
     <div className="h-full flex text-slate-800">
       <Sidebar page={page} go={go} recording={recording}
         workspaceSlot={<WorkspaceSwitcher workspaces={me.workspaces} current={current} onChange={switchWorkspace} onCreate={createWorkspace} />}
@@ -453,7 +454,6 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         )}
 
       {/* The recorder stays mounted on other pages, so a recording or a run keeps going while you look around. */}
-      <McpToolsProvider tools={mcpTools}>
       <div className={page === 'studio' || !current ? 'flex-1 min-h-0 flex flex-col' : 'hidden'} data-testid="studio-page">
         {/* test toolbar: which test, its name, and what you can do with it */}
         <div className="flex items-center gap-2 px-3 pt-3">
@@ -606,7 +606,6 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         </section>
       </div>
       </div>
-      </McpToolsProvider>
       </div>
 
       {dialog === 'team' && current && <TeamModal workspace={current} me={me} onClose={() => setDialog(null)} onChanged={() => void refreshMe()} />}
@@ -641,6 +640,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         setChooser(null);
       }} />}
     </div>
+    </McpToolsProvider>
   );
 }
 

@@ -18,7 +18,8 @@
     "fuzz": "tsx scripts/fuzz-api.ts",
     "parallel-load": "tsx scripts/parallel-load.ts",
     "demo:pages": "tsx scripts/page-screenshots.ts",
-    "demo:logs": "tsx scripts/logs-screenshots.ts"
+    "demo:logs": "tsx scripts/logs-screenshots.ts",
+    "demo:mcp": "tsx scripts/mcp-screenshots.ts"
   },
   "author": "",
   "license": "ISC",
