@@ -99,7 +99,7 @@ export function mountMcpRoutes(app: express.Express, d: McpRouteDeps) {
       next.timeoutSec = n;
     }
     if (body.key !== undefined) {
-      const key = String(body.key).trim();
+      const key = typeof body.key === 'string' ? body.key.trim() : '';
       if (!MCP_KEY.test(key)) throw new HttpError(400, 'Key must be a short lower-case name, like "orders" or "test-data"');
       if (store.listMcpServers(cur.workspaceId).some((x) => x.key === key && x.id !== cur.id)) throw new HttpError(400, `Another server in this workspace already uses the key "${key}"`);
       next.key = key;
@@ -121,7 +121,7 @@ export function mountMcpRoutes(app: express.Express, d: McpRouteDeps) {
     }
     if (body.auth !== undefined) {
       const a = (body.auth ?? {}) as Record<string, unknown>;
-      const kind = String(a.kind ?? 'none') as McpAuthConfig['kind'];
+      const kind = (typeof a.kind === 'string' ? a.kind : a.kind === undefined ? 'none' : '') as McpAuthConfig['kind'];
       if (!MCP_AUTH_KINDS.includes(kind)) throw new HttpError(400, `auth.kind must be one of ${MCP_AUTH_KINDS.join(', ')}`);
       const auth: McpAuthConfig = { kind };
       if (kind === 'header') {
@@ -308,8 +308,9 @@ export function mountMcpRoutes(app: express.Express, d: McpRouteDeps) {
     return docSummary(saved);
   };
   const byKey = (ws: string, key: unknown) => {
+    if (typeof key !== 'string' || !key) throw new HttpError(400, 'server must be the key of one of this workspace\'s MCP servers');
     const s = store.listMcpServers(ws).find((x) => x.key === key);
-    if (!s) throw new HttpError(400, `This workspace has no MCP server "${String(key)}"`);
+    if (!s) throw new HttpError(400, `This workspace has no MCP server "${key.slice(0, 40)}"`);
     return s;
   };
 
