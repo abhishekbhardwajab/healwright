@@ -519,3 +519,21 @@ export const readinessApi = {
   evidenceUrl: (ws: string, id: string) => `${aPath(ws)}/releases/${id}/evidence`,
   auditUrl: (ws: string, format: 'csv' | 'jsonl') => `${aPath(ws)}/audit?format=${format}`,
 };
+
+// ---------- stakeholder reports ----------
+export type { Digest, DigestSection, DigestSchedule, ShareLink, Audience } from '@reports/types';
+import type { Digest, DigestSchedule, ShareLink, Audience } from '@reports/types';
+export interface DigestScheduleView extends DigestSchedule { when: string; integrations: Array<{ id: string; name: string; kind: string }> }
+export interface ShareLinkView extends Omit<ShareLink, 'tokenHash'> { active: boolean; createdByName: string }
+export const reportsApi = {
+  info: () => call<{ audiences: Record<Audience, { label: string; description: string }>; publicUrl: boolean }>('GET', '/api/reports/info'),
+  digest: (ws: string, audience: Audience, days = 7) => call<Digest & { text: string[] }>('GET', `${aPath(ws)}/reports/digest?audience=${audience}&days=${days}`),
+  printUrl: (ws: string, audience: Audience, days = 7) => `${aPath(ws)}/reports/digest?audience=${audience}&days=${days}&format=html`,
+  schedules: (ws: string) => call<DigestScheduleView[]>('GET', `${aPath(ws)}/digests`),
+  createSchedule: (ws: string, body: { name: string; audience: Audience; cron: string; timezone: string; days: number; integrationIds: string[]; includeLink: boolean; linkDays: number }) => call<DigestSchedule>('POST', `${aPath(ws)}/digests`, body),
+  removeSchedule: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/digests/${id}`),
+  sendNow: (ws: string, id: string) => call<{ ok: boolean; detail: string; link?: string }>('POST', `${aPath(ws)}/digests/${id}/send`),
+  links: (ws: string) => call<ShareLinkView[]>('GET', `${aPath(ws)}/share-links`),
+  share: (ws: string, body: { kind: 'release' | 'digest'; targetId?: string; audience?: Audience; days?: number; expiresInDays: number }) => call<ShareLinkView & { url: string; relative: boolean }>('POST', `${aPath(ws)}/share-links`, body),
+  revoke: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/share-links/${id}`),
+};

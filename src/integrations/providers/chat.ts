@@ -4,13 +4,14 @@ import { bodyLines, clip, contextLine, resultFrom } from '../format.js';
 import { checkWebhookUrl } from './slack.js';
 
 const linksOf = (a: Alert) => [
+  a.links.report && ['Open full report', a.links.report],
   a.links.suiteRun && ['Open run', a.links.suiteRun],
   a.links.monitorRun && ['Open monitor run', a.links.monitorRun],
   a.links.dashboard && ['Open dashboard', a.links.dashboard],
   a.links.run && ['View CI run', a.links.run],
 ].filter(Boolean) as Array<[string, string]>;
 
-const ALL_EVENTS: IntegrationProvider['supportedEvents'] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run'];
+const ALL_EVENTS: IntegrationProvider['supportedEvents'] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run', 'report.digest'];
 
 /** Google Chat incoming webhook (Space → Apps & integrations → Webhooks). Plain text: user content cannot format or mention. */
 export const googleChatProvider: IntegrationProvider = {

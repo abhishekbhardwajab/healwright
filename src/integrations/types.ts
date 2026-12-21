@@ -36,9 +36,11 @@ export type AlertKind =
   /** A script suite (existing tests in any language) finished a run. */
   | 'suite.run'
   /** A synthetic monitor broke a threshold, could not run, or is healthy again. */
-  | 'monitor.run';
+  | 'monitor.run'
+  /** A scheduled stakeholder digest (executive, product, compliance, QA). */
+  | 'report.digest';
 
-export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run'];
+export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run', 'report.digest'];
 export const isAlertKind = (k: unknown): k is AlertKind => ALERT_KINDS.includes(k as AlertKind);
 
 export const ALERT_LABELS: Record<AlertKind, string> = {
@@ -51,6 +53,7 @@ export const ALERT_LABELS: Record<AlertKind, string> = {
   'visual.changed': 'Visual changes',
   'suite.run': 'Script suite results',
   'monitor.run': 'Synthetic monitor results',
+  'report.digest': 'Stakeholder digests (sent by digest schedules)',
 };
 
 export interface AlertTest {
@@ -117,7 +120,9 @@ export interface Alert {
   suite?: AlertSuiteRun;
   /** monitor.run only. */
   monitor?: AlertMonitorRun;
-  links: { dashboard?: string; run?: string; /** suite.run: the run in the studio. */ suiteRun?: string; /** monitor.run: the run in the studio. */ monitorRun?: string };
+  /** report.digest only: the digest's sections as plain-text lines. */
+  digest?: { audience: string; lines: string[] };
+  links: { dashboard?: string; run?: string; /** suite.run: the run in the studio. */ suiteRun?: string; /** monitor.run: the run in the studio. */ monitorRun?: string; /** report.digest: the full report (share link or studio page). */ report?: string };
   /** Sent from "Send test message"; providers that create things (Jira) must not. */
   test?: boolean;
 }

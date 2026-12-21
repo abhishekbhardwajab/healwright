@@ -165,6 +165,20 @@ export class AlertService {
     return out;
   }
 
+  /** Sends a stakeholder digest to one integration a digest schedule chose. Resolves with the delivery. */
+  async sendDigest(integrationId: string, workspaceId: string, digest: { audience: string; title: string; lines: string[] }, reportUrl?: string): Promise<Delivery | undefined> {
+    let out: Delivery | undefined;
+    await this.enqueue(integrationId, async () => {
+      const i = this.o.store.getIntegration(integrationId);
+      const p = i && this.providers.get(i.kind);
+      if (!i || i.workspaceId !== workspaceId || !i.enabled || !p || !p.supportedEvents.includes('report.digest')) return;
+      const alert = this.alert(i, 'report.digest', { source: 'studio' }, { tests: [], heals: [], title: digest.title, digest: { audience: digest.audience, lines: digest.lines } });
+      alert.links.report = reportUrl;
+      out = await this.deliver(i, alert);
+    });
+    return out;
+  }
+
   /** Resolves when every queued delivery has finished (tests, shutdown). */
   async idle() { while (this.pending.size) await Promise.allSettled([...this.pending]); }
 

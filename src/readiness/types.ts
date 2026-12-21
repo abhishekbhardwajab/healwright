@@ -142,7 +142,7 @@ export interface AuditEntry {
   actorName: string;
   /** "release.created", "signoff.approved", "criterion.waived"… */
   action: string;
-  targetType: 'release' | 'template';
+  targetType: 'release' | 'template' | 'share-link' | 'digest';
   targetId: string;
   /** A sentence anyone can read: "Ana (Product owner) approved v2.4 with a known risk: …". */
   summary: string;

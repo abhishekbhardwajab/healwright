@@ -78,6 +78,7 @@ import { AGENT_PATH, mountMonitorRoutes } from './monitors.js';
 import { MonitorService } from '../monitor/service.js';
 import { mountAgentRoutes } from './agents.js';
 import { mountReadinessRoutes } from './readiness.js';
+import { mountReportRoutes } from './reports.js';
 import { AgentTestService } from '../agentqa/service.js';
 import { makeJudge } from '../agentqa/judge.js';
 import { resolveEnvironment } from '../envs/secrets.js';
@@ -198,6 +199,8 @@ export interface ServerConfig {
   monitors?: MonitorsConfig | false;
   /** AI agent testing (Copilot Studio over Direct Line, OpenAI-compatible and custom chat APIs). false turns it off. See docs/AGENT_TESTING.md. */
   agentTests?: AgentTestsConfig | false;
+  /** Stakeholder digests: scheduler tick (default 30 s; 0 = off, tests call reports.tick()). */
+  reports?: { tickMs?: number };
 }
 
 /** AI agent testing. See docs/AGENT_TESTING.md. */
@@ -681,6 +684,10 @@ export async function startServer(cfg: ServerConfig) {
   }
   if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId, judgeName: (ws) => makeJudge(aiFor(ws)).name });
   mountReadinessRoutes(app, { store, access, wrap, who });
+  const reports = mountReportRoutes(app, {
+    store, access, wrap, who, alerts, publicUrl: ic?.publicUrl, limiter, limitKey, tickMs: cfg.reports?.tickMs,
+    minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
+  });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
   mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
@@ -1436,11 +1443,13 @@ export async function startServer(cfg: ServerConfig) {
     authMode: auth.mode,
     alerts,
     grid: gridHub,
+    reports,
     async close() {
       closing = true;
       await scripts?.close();
       await monitorService?.close();
       await agentService?.close();
+      reports.close();
       await gridHub?.close();
       gateway?.close();
       for (const s of sessions.values()) await s.stop();

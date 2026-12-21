@@ -43,6 +43,7 @@ export function visualText(v: StepVisualRecord): string {
 export function contextLine(a: Alert): string {
   if (a.suite) return [a.workspace.name, 'Script suite', a.suite.suiteName, ...(a.ci?.branch ? [a.ci.branch] : [])].join(' · ');
   if (a.monitor) return [a.workspace.name, 'Synthetic monitor', a.monitor.monitorName].join(' · ');
+  if (a.digest) return [a.workspace.name, `${a.digest.audience} digest`].join(' · ');
   const parts = [a.workspace.name, a.source === 'ci' ? 'CI' : 'Studio'];
   if (a.ci?.provider) parts.push(a.ci.provider);
   if (a.ci?.branch) parts.push(a.ci.commit ? `${a.ci.branch} @ ${a.ci.commit.slice(0, 7)}` : a.ci.branch);
@@ -54,6 +55,7 @@ export function contextLine(a: Alert): string {
 export function bodyLines(a: Alert): string[] {
   if (a.kind === 'suite.run' && a.suite) return suiteLines(a.suite);
   if (a.kind === 'monitor.run' && a.monitor) return monitorLines(a.monitor);
+  if (a.kind === 'report.digest' && a.digest) return a.digest.lines;
   if (a.kind === 'ci.summary' && a.totals) {
     const t = a.totals;
     return [`${t.total} tests: ${t.passed} passed, ${t.failed} failed, ${t.flaky} flaky${t.healedSteps ? `, ${plural(t.healedSteps, 'step')} self-healed` : ''}`];
