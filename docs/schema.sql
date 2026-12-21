@@ -686,3 +686,30 @@ CREATE TABLE audit_entries (
   PRIMARY KEY (tenant_id, project_id, seq)
 );
 CREATE INDEX audit_target ON audit_entries (tenant_id, project_id, target_id, seq);
+
+-- Stakeholder digests and read-only share links (src/reports).
+CREATE TABLE digest_schedules (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  body           jsonb NOT NULL,                    -- name, audience, cron, timezone, days, integrationIds, links, lastSent
+  enabled        boolean NOT NULL DEFAULT true,
+  next_run_at    timestamptz,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX digest_due ON digest_schedules (next_run_at) WHERE enabled;
+CREATE TABLE share_links (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  token_hash     text NOT NULL UNIQUE,              -- sha256 of the token; the token itself is never stored
+  kind           text NOT NULL,                     -- release | digest
+  target         jsonb NOT NULL,                    -- {targetId} or {audience, days}
+  label          text NOT NULL,
+  expires_at     timestamptz NOT NULL,
+  revoked_at     timestamptz,
+  views          integer NOT NULL DEFAULT 0,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, id)
+);

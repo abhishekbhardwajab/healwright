@@ -57,7 +57,7 @@ function measure(c: ReadinessCriterion, d: ReadinessData): Measured {
   const since = d.now - days * DAY;
   const window = `${fmtDay(since)} to ${fmtDay(d.now)}${c.environment ? `, ${c.environment}` : ''}`;
   const runs = () => d.runs.filter((r) => r.startedAt >= since && (!c.environment || r.environment === c.environment));
-  const none = (what: string): Measured => ({ value: null, detail: `no ${what}`, evidence: `No ${what} between ${window}` });
+  const none = (what: string): Measured => ({ value: null, detail: `no ${what}`, evidence: `No ${what} from ${window}` });
 
   switch (c.metric) {
     case 'testPassRate': {

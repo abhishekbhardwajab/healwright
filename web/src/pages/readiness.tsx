@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { readinessApi, type CriterionResult, type ReadinessCriterion, type ReleaseListItem, type ReleaseView, type SignoffSlot, type Verdict, type Workspace } from '../api';
+import { readinessApi, reportsApi, integrationsApi, type Audience, type DigestScheduleView, type ShareLinkView, type CriterionResult, type ReadinessCriterion, type ReleaseListItem, type ReleaseView, type SignoffSlot, type Verdict, type Workspace } from '../api';
 import { Btn, Field, Modal } from '../panels';
 import { PageHeader } from '../nav';
 import { ago } from './tests';
@@ -80,6 +80,7 @@ export function ReadinessPage({ workspace }: { workspace: Workspace }) {
         <Btn data-testid="verify-audit" onClick={() => readinessApi.verify(ws).then(setVerify, (e) => setError(e.message))}>Verify it has not been changed</Btn>
         {verify && <span data-testid="verify-result" className={verify.ok ? 'text-green-700' : 'text-red-700'}>{verify.ok ? `✓ All ${verify.checked} entries intact` : `✗ Entry ${verify.brokenAt?.seq}: ${verify.brokenAt?.reason}`}</span>}
       </div>
+      <ReportsPanel ws={ws} owner={owner} editor={editor} />
       {creating && <NewRelease ws={ws} onClose={() => setCreating(false)} onDone={(id) => { setCreating(false); setOpen(id); }} />}
       {editing && data && <TemplateDialog ws={ws} members={data.members} criteria={data.template.criteria} signoffs={data.template.signoffs} onClose={() => setEditing(false)} onDone={() => { setEditing(false); setTick((t) => t + 1); }} />}
     </div>
@@ -126,6 +127,7 @@ function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owne
         <Btn onClick={onBack}>← Releases</Btn>
         <h1 className="text-lg font-semibold text-slate-800 mr-auto">{r.name} <span className="text-sm font-normal text-slate-500">· {STATUS[r.status]}{r.targetDate ? ` · target ${r.targetDate}` : ''}{r.environment ? ` · ${r.environment}` : ''}</span></h1>
         <a className="text-xs underline text-slate-600" href={readinessApi.evidenceUrl(ws, r.id)} data-testid="evidence">Evidence pack (JSON)</a>
+        <ShareButton ws={ws} body={{ kind: 'release', targetId: r.id }} />
         {owner && r.status === 'approved' && <Btn variant="primary" onClick={() => run(readinessApi.setStatus(ws, r.id, 'released'))}>Mark released</Btn>}
         {owner && (r.status === 'approved' || r.status === 'rejected' || r.status === 'cancelled') && <Btn onClick={() => run(readinessApi.setStatus(ws, r.id, 'open'))}>Reopen</Btn>}
         {owner && editable && <Btn onClick={() => run(readinessApi.setStatus(ws, r.id, 'cancelled'))}>Cancel release</Btn>}
@@ -254,6 +256,112 @@ function TemplateDialog({ ws, members, criteria, signoffs, onClose, onDone }: { 
         <Btn onClick={onClose}>Cancel</Btn>
         <Btn variant="primary" data-testid="dod-save" onClick={() => { let body: { criteria: ReadinessCriterion[]; signoffs: SignoffSlot[] }; try { body = JSON.parse(text); } catch (x) { setError(`Not valid JSON: ${(x as Error).message}`); return; } readinessApi.saveTemplate(ws, body).then(onDone, (x) => setError(x.message)); }}>Save</Btn>
       </div>
+    </Modal>
+  );
+}
+
+/** Creates a read-only link (editors) and shows it once to copy. */
+function ShareButton({ ws, body }: { ws: string; body: { kind: 'release' | 'digest'; targetId?: string; audience?: Audience; days?: number } }) {
+  const [out, setOut] = useState<{ url: string; relative: boolean; expiresAt: number } | null>(null);
+  const [days, setDays] = useState(14);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <Btn data-testid="share" onClick={() => { setOut(null); setOpen(true); }}>Share read-only link…</Btn>
+      {open && (
+        <Modal title="Read-only link" onClose={() => setOpen(false)}>
+          <p className="text-sm text-slate-600">Anyone with the link can read this report without signing in, until it expires or you withdraw it. Views are counted and the link is in the audit trail.</p>
+          {!out && <div className="flex items-end gap-2"><Field label="Expires after (days)"><input type="number" min={1} max={90} className="border rounded px-2 py-1 text-sm w-24" value={days} onChange={(e) => setDays(Number(e.target.value))} /></Field>
+            <Btn variant="primary" data-testid="share-create" onClick={() => reportsApi.share(ws, { ...body, expiresInDays: days }).then((x) => setOut({ url: x.relative ? location.origin + x.url : x.url, relative: x.relative, expiresAt: x.expiresAt }), (e) => setError(e.message))}>Create link</Btn></div>}
+          {out && <div className="space-y-1"><input data-testid="share-url" readOnly className="w-full border rounded px-2 py-1 text-sm font-mono" value={out.url} onFocus={(e) => e.target.select()} />
+            <p className="text-xs text-slate-500">Copy it now: it is shown only once. Expires {new Date(out.expiresAt).toLocaleDateString()}.{out.relative ? ' Set PUBLIC_URL so links use the address people reach the studio at.' : ''}</p></div>}
+          {error && <p className="text-sm text-red-700">{error}</p>}
+        </Modal>
+      )}
+    </>
+  );
+}
+
+const AUDIENCE_LABEL: Record<Audience, string> = { exec: 'Executive', product: 'Product', compliance: 'Compliance', qa: 'QA' };
+const TONE_CLS: Record<string, string> = { good: 'text-green-700', warn: 'text-amber-700', bad: 'text-red-700', info: 'text-slate-600' };
+const TONE_ICON: Record<string, string> = { good: '✓', warn: '!', bad: '✗', info: 'i' };
+
+/** Digests for each audience: preview, print, share, and schedules that post to Slack/Teams/email. */
+function ReportsPanel({ ws, owner, editor }: { ws: string; owner: boolean; editor: boolean }) {
+  const [audience, setAudience] = useState<Audience>('exec');
+  const [days, setDays] = useState(7);
+  const [digest, setDigest] = useState<Awaited<ReturnType<typeof reportsApi.digest>> | null>(null);
+  const [schedules, setSchedules] = useState<DigestScheduleView[]>([]);
+  const [links, setLinks] = useState<ShareLinkView[]>([]);
+  const [adding, setAdding] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { reportsApi.digest(ws, audience, days).then(setDigest, (e) => setMsg(e.message)); }, [ws, audience, days, tick]);
+  useEffect(() => { reportsApi.schedules(ws).then(setSchedules, () => undefined); if (editor) reportsApi.links(ws).then(setLinks, () => undefined); }, [ws, editor, tick]);
+  return (
+    <section className="border-t pt-4 space-y-3" data-testid="reports">
+      <div className="flex items-center gap-2 flex-wrap">
+        <h2 className="text-sm font-semibold text-slate-700 mr-auto">Stakeholder digests</h2>
+        <div className="flex rounded border overflow-hidden">{(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => <button key={a} data-testid={`aud-${a}`} onClick={() => setAudience(a)} className={`text-xs px-2 py-1 ${a === audience ? 'bg-indigo-600 text-white' : 'bg-white text-slate-700'}`}>{AUDIENCE_LABEL[a]}</button>)}</div>
+        <select className="text-xs border rounded px-1 py-1" value={days} onChange={(e) => setDays(Number(e.target.value))}>{[7, 14, 30].map((d) => <option key={d} value={d}>last {d} days</option>)}</select>
+        <a className="text-xs underline text-slate-600" href={reportsApi.printUrl(ws, audience, days)} target="_blank" rel="noreferrer">Print / PDF</a>
+        {editor && <ShareButton ws={ws} body={{ kind: 'digest', audience, days }} />}
+      </div>
+      {digest && (
+        <div className="border rounded p-3 bg-white" data-testid="digest">
+          <div className="text-xs text-slate-500">{digest.title}</div>
+          <p className={`text-sm font-medium ${TONE_CLS[digest.tone]}`}>{TONE_ICON[digest.tone]} {digest.headline}</p>
+          {digest.sections.map((s) => (
+            <div key={s.heading} className="mt-2"><div className={`text-xs font-semibold ${TONE_CLS[s.tone]}`}>{TONE_ICON[s.tone]} {s.heading}</div>
+              <ul className="list-disc pl-5 text-xs text-slate-700">{s.lines.map((l, i) => <li key={i}>{l}</li>)}</ul></div>
+          ))}
+        </div>
+      )}
+      {msg && <p className="text-xs text-slate-600" role="status">{msg}</p>}
+      <div className="flex items-center gap-2"><h3 className="text-xs font-semibold text-slate-600 mr-auto">Sent on a schedule</h3>{owner && <Btn data-testid="add-digest" onClick={() => setAdding(true)}>+ Schedule a digest</Btn>}</div>
+      {schedules.length === 0 ? <p className="text-xs text-slate-500">None yet. Owners can send any audience's digest to Slack, Teams, email or a webhook on a schedule, with a read-only link to the full report.</p> : (
+        <table className="w-full text-xs"><tbody>{schedules.map((s) => (
+          <tr key={s.id} className="border-t"><td className="py-1">{s.name}</td><td>{AUDIENCE_LABEL[s.audience]}</td><td>{s.when} ({s.timezone})</td><td>{s.integrations.map((i) => i.name).join(', ')}</td>
+            <td className="text-slate-500">{s.lastSent ? `${s.lastSent.ok ? '✓' : '✗'} ${new Date(s.lastSent.at).toLocaleString()}: ${s.lastSent.detail}` : 'not sent yet'}</td>
+            <td className="text-right space-x-1">{editor && <Btn onClick={() => reportsApi.sendNow(ws, s.id).then((r) => { setMsg(r.ok ? `Sent: ${r.detail}` : `Not sent: ${r.detail}`); setTick((t) => t + 1); }, (e) => setMsg(e.message))}>Send now</Btn>}{owner && <Btn onClick={() => reportsApi.removeSchedule(ws, s.id).then(() => setTick((t) => t + 1))}>Remove</Btn>}</td></tr>
+        ))}</tbody></table>
+      )}
+      {editor && links.length > 0 && (
+        <>
+          <h3 className="text-xs font-semibold text-slate-600">Read-only links</h3>
+          <table className="w-full text-xs" data-testid="share-links"><tbody>{links.slice(0, 30).map((l) => (
+            <tr key={l.id} className="border-t"><td className="py-1">{l.label}</td><td>{l.createdByName}</td><td>{l.active ? `expires ${new Date(l.expiresAt).toLocaleDateString()}` : l.revokedAt ? 'withdrawn' : 'expired'}</td><td>{l.views} view{l.views === 1 ? '' : 's'}</td>
+              <td className="text-right">{l.active && <Btn onClick={() => reportsApi.revoke(ws, l.id).then(() => setTick((t) => t + 1))}>Withdraw</Btn>}</td></tr>
+          ))}</tbody></table>
+        </>
+      )}
+      {adding && <ScheduleDialog ws={ws} onClose={() => setAdding(false)} onDone={() => { setAdding(false); setTick((t) => t + 1); }} />}
+    </section>
+  );
+}
+
+function ScheduleDialog({ ws, onClose, onDone }: { ws: string; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState('Weekly executive digest');
+  const [audience, setAudience] = useState<Audience>('exec');
+  const [cron, setCron] = useState('0 8 * * 1');
+  const [timezone, setTimezone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC');
+  const [ids, setIds] = useState<string[]>([]);
+  const [integrations, setIntegrations] = useState<Array<{ id: string; name: string; kind: string }>>([]);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { integrationsApi.list(ws).then((l) => setIntegrations(l.map((i) => ({ id: i.id, name: i.name, kind: i.kind }))), () => undefined); }, [ws]);
+  return (
+    <Modal title="Schedule a digest" onClose={onClose}>
+      <Field label="Name"><input className="w-full border rounded px-2 py-1 text-sm" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <div className="grid grid-cols-3 gap-2">
+        <Field label="Audience"><select className="w-full border rounded px-2 py-1 text-sm" value={audience} onChange={(e) => setAudience(e.target.value as Audience)}>{(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => <option key={a} value={a}>{AUDIENCE_LABEL[a]}</option>)}</select></Field>
+        <Field label="When (cron)"><input className="w-full border rounded px-2 py-1 text-sm font-mono" value={cron} onChange={(e) => setCron(e.target.value)} /></Field>
+        <Field label="Time zone"><input className="w-full border rounded px-2 py-1 text-sm" value={timezone} onChange={(e) => setTimezone(e.target.value)} /></Field>
+      </div>
+      <p className="text-xs text-slate-500">"0 8 * * 1" is Mondays at 08:00. Each message has a read-only link to the full report that expires after 14 days.</p>
+      <Field label="Send to">{integrations.length ? integrations.map((i) => <label key={i.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(i.id)} onChange={(e) => setIds(e.target.checked ? [...ids, i.id] : ids.filter((x) => x !== i.id))} />{i.name} <span className="text-xs text-slate-400">{i.kind}</span></label>) : <p className="text-sm text-slate-500">Add a Slack, Teams, email or webhook integration first (🔔 Alerts).</p>}</Field>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" disabled={!ids.length} onClick={() => reportsApi.createSchedule(ws, { name, audience, cron, timezone, days: 7, integrationIds: ids, includeLink: true, linkDays: 14 }).then(onDone, (e) => setError(e.message))}>Save</Btn></div>
     </Modal>
   );
 }

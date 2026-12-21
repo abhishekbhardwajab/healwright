@@ -197,6 +197,8 @@ The **🤖 AI agents** page tests chat agents with conversations instead of clic
 
 **🚦 Release readiness** answers "can we ship?" for product owners, compliance and managers. A release gets a definition of done measured from live results (test pass rate, failing and flaky tests, accessibility, AI agent pass rate and safety scores, monitors) plus things a person confirms with evidence. Named people sign it off by role; approving something not ready needs an explicit, explained risk acceptance; the scorecard is frozen at approval and drift is shown. Every decision goes into a hash-chained audit trail you can verify and export, with a one-file evidence pack per release. See **[docs/READINESS.md](docs/READINESS.md)**.
 
+**📨 Stakeholder digests** write the same evidence for executives, product, compliance and QA, each with what that reader needs (an executive gets one headline and the release verdicts; compliance gets every risk acceptance and waiver in full plus the audit-trail check and AI safety scores). Preview and print them, send them on a schedule to Slack, Teams or email, and share a release scorecard or digest with a read-only link that expires and can be withdrawn. See **[docs/REPORTS.md](docs/REPORTS.md)**.
+
 **💥 Fault server.** `healwright fault-server` is a stand-in MCP server and HTTP API for an agent's tools and Power Automate flows that fails on purpose: tool errors, HTTP 500/429/401, timeouts, junk JSON, the 3rd call failing or two failures then recovery. Agent suites switch faults on per turn and check that the agent admits the failure and that the broken tool was really called. See **[docs/FAULT_SERVER.md](docs/FAULT_SERVER.md)**.
 
 ### Synthetic monitors: one action, many times, from many places
@@ -302,6 +304,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
 | [docs/AGENT_TESTING.md](docs/AGENT_TESTING.md) | AI agent testing: agents (Direct Line, OpenAI-compatible, custom), checks, suites, CSV golden sets, transcripts, CI, demo agent |
 | [docs/READINESS.md](docs/READINESS.md) | Release readiness: definition of done from live results, sign-offs by role, waivers, hash-chained audit trail, evidence packs |
+| [docs/REPORTS.md](docs/REPORTS.md) | Stakeholder digests (executive, product, compliance, QA), scheduled to Slack/Teams/email, printable, read-only share links |
 | [docs/FAULT_SERVER.md](docs/FAULT_SERVER.md) | Fault server: MCP tools and HTTP flow endpoints that fail on purpose, control API, faults in agent suites |
 | [docs/MONITORING.md](docs/MONITORING.md) | Synthetic monitors: repeat counts and concurrency, locations and agents, budgets, schedules, alerts, CLI and API |
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | Script suites: existing tests in any language, schedules, notifications, Docker sandbox, CLI and API, runs from your IDE |

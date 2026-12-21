@@ -17,13 +17,14 @@ import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } f
 import { AGENT_LIMITS, type AgentRun, type AgentSuite, type AgentTarget } from '../agentqa/types.js';
 import { READINESS_LIMITS, type AuditEntry, type ReadinessTemplate, type Release } from '../readiness/types.js';
 import { chain } from '../readiness/audit.js';
+import type { DigestSchedule, ShareLink } from '../reports/types.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore {}
 
 /**
  * Release readiness: each workspace's definition of done, its releases and a
@@ -41,6 +42,18 @@ export interface ReadinessStore {
   appendAudit(e: Omit<AuditEntry, 'seq' | 'prevHash' | 'hash'>): AuditEntry;
   /** Oldest first. */
   listAudit(q: { workspaceId: string; targetId?: string; since?: number }): AuditEntry[];
+}
+
+/** Stakeholder digest schedules and read-only share links (token hashes only), keyed by (tenant, workspace). */
+export interface ReportStore {
+  listDigestSchedules(workspaceId?: string): DigestSchedule[];
+  getDigestSchedule(id: string): DigestSchedule | undefined;
+  saveDigestSchedule(s: DigestSchedule): DigestSchedule;
+  deleteDigestSchedule(id: string): boolean;
+  listShareLinks(workspaceId: string): ShareLink[];
+  getShareLink(id: string): ShareLink | undefined;
+  findShareLinkByHash(tokenHash: string): ShareLink | undefined;
+  saveShareLink(l: ShareLink): ShareLink;
 }
 
 /** Each workspace's AI provider and model (one record per workspace, keyed by tenant and workspace in a database). */
@@ -319,9 +332,11 @@ interface Db {
   releases: Record<string, Release>;
   /** key: workspaceId, oldest first */
   audit: Record<string, AuditEntry[]>;
+  digestSchedules: Record<string, DigestSchedule>;
+  shareLinks: Record<string, ShareLink>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -476,6 +491,8 @@ export class JsonFileStore implements Store {
     delete this.db.readinessTemplates[id];
     for (const [k, r] of Object.entries(this.db.releases)) if (r.workspaceId === id) delete this.db.releases[k];
     delete this.db.audit[id];
+    for (const [k, x] of Object.entries(this.db.digestSchedules)) if (x.workspaceId === id) delete this.db.digestSchedules[k];
+    for (const [k, x] of Object.entries(this.db.shareLinks)) if (x.workspaceId === id) delete this.db.shareLinks[k];
     delete this.db.defectStyles[id];
     for (const d of this.listDefectDrafts(id, Infinity)) delete this.db.defectDrafts[d.id];
     this.flush();
@@ -788,6 +805,14 @@ export class JsonFileStore implements Store {
     this.flush();
     return entry;
   }
+  listDigestSchedules(workspaceId?: string) { return Object.values(this.db.digestSchedules).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getDigestSchedule(id: string) { return this.db.digestSchedules[id]; }
+  saveDigestSchedule(x: DigestSchedule) { this.db.digestSchedules[x.id] = x; this.flush(); return x; }
+  deleteDigestSchedule(id: string) { const had = !!this.db.digestSchedules[id]; delete this.db.digestSchedules[id]; this.flush(); return had; }
+  listShareLinks(workspaceId: string) { return Object.values(this.db.shareLinks).filter((x) => x.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getShareLink(id: string) { return this.db.shareLinks[id]; }
+  findShareLinkByHash(tokenHash: string) { return Object.values(this.db.shareLinks).find((x) => x.tokenHash === tokenHash); }
+  saveShareLink(l: ShareLink) { this.db.shareLinks[l.id] = l; this.flush(); return l; }
   listAudit(q: { workspaceId: string; targetId?: string; since?: number }) {
     return (this.db.audit[q.workspaceId] ?? []).filter((e) => (!q.targetId || e.targetId === q.targetId) && (!q.since || e.at >= q.since));
   }

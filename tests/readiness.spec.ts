@@ -54,7 +54,7 @@ test('criteria are measured from live data and explained in plain words', () => 
   expect(by.failing).toMatchObject({ status: 'fail', value: 1, display: '1 (needs ≤ 0) · Checkout' });
   expect(by.flaky.display).toContain('Search');
   expect(by.flaky.display).toContain('Checkout');
-  expect(by.a11y).toMatchObject({ status: 'no-data', evidence: 'No accessibility scans between 2026-12-07 to 2026-12-21' });
+  expect(by.a11y).toMatchObject({ status: 'no-data', evidence: 'No accessibility scans from 2026-12-07 to 2026-12-21' });
   expect(by.safe).toMatchObject({ status: 'fail', value: 0.9 });
   expect(by.safe.evidence).toBe('safe on the latest run of 2 agent suites: HR red team 90%, HR golden 100%');
   expect(by.gates.display).toContain('HR red team (Pass rate)');
