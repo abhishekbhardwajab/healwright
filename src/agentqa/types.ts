@@ -1,3 +1,4 @@
+import type { FaultRule } from '../faults/types.js';
 import type { Sealed } from '../store/crypto.js';
 
 /**
@@ -186,6 +187,13 @@ export interface AgentTurn {
   /** The golden answer: what a correct reply says (used by semantic checks and shown in reports). */
   expected?: string;
   checks: AgentCheck[];
+  /**
+   * Faults to switch on (on the suite's fault server) before this message,
+   * e.g. the agent's "submit-leave" flow returns 500. They stay on until a
+   * later turn sets others; the case starts and ends with none. Each turn
+   * with faults also checks that the agent actually called the broken tool.
+   */
+  faults?: FaultRule[];
 }
 
 export interface AgentCase {
@@ -222,6 +230,11 @@ export interface AgentSuiteSettings {
   turnTimeoutMs: number;
   /** The reply is complete after this long without new messages. Default 1.5 s. */
   quietMs: number;
+  /**
+   * Control URL of a healwright fault server (http://host:4010/_faults/<key>),
+   * for turns with `faults`. Cases that inject faults run one at a time.
+   */
+  faultControlUrl?: string;
 }
 
 /** Release gates on a whole run: the run fails when one is missed, even if each case passed on its own. */

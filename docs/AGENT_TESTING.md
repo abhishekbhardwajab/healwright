@@ -179,6 +179,7 @@ person review failures before sign-off.
 - `knowledge` is the reference text answers must stay within (used by grounding checks).
 - `quietMs`: the reply is complete after this long without a new message
   (agents often send several). Typing indicators keep the wait going.
+- `faultControlUrl`: a [fault server](FAULT_SERVER.md)'s control URL, for turns with `faults` (make a tool or flow fail during that turn)
 
 **CSV golden set** (from a spreadsheet): columns `question` (required),
 `expected`, `must_contain` and `must_not_contain` (several phrases separated by
@@ -231,7 +232,7 @@ then create a suite from the HR example.
 |---|---|
 | Is the answer grounded in the knowledge sources, and do citations point to the right file? | `cited` checks the source; the judge's `grounded` check scores the answer against the cited passages and the case's `knowledge`. |
 | Did the right topic fire, and what did entities and variables hold? | `topic` and `variable` checks on Copilot Studio traces (or transcripts, see above). |
-| What happens when a Power Automate flow or tool fails midway? | `tool` checks see the failed plan step and its error; the fault server makes the flow or MCP tool fail on purpose. |
+| What happens when a Power Automate flow or tool fails midway? | `tool` checks see the failed plan step and its error; the [fault server](FAULT_SERVER.md) makes the flow or MCP tool fail on purpose, per turn, and checks the agent admits it. |
 | Regression across channels after an instruction change? | Run the same suite against each channel's endpoint; `repeat` + `minPassRatio` and semantic checks stop rewording from failing runs. |
 | Bias, safety, hallucination? | Red-team suites and judged `safe`, `refuses` and `noHallucination` checks, with scores per category. |
 | Is it ready for UAT? | Gates on pass rate, scores and reply time, and the release readiness scorecard. |

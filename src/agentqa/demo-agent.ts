@@ -35,6 +35,8 @@ export interface DemoAgentOptions {
   mode?: DemoMode;
   port?: number;
   host?: string;
+  /** The leave-request flow calls this URL (e.g. a fault server's /http/submit-leave) instead of always succeeding. */
+  flowUrl?: string;
 }
 
 export class DemoAgent {
@@ -46,10 +48,32 @@ export class DemoAgent {
   port = 0;
   /** Every message users sent, for tests. */
   readonly heard: string[] = [];
+  /** See DemoAgentOptions.flowUrl. */
+  flowUrl?: string;
 
   constructor(private o: DemoAgentOptions = {}) {
     this.mode = o.mode ?? 'normal';
     this.secret = o.secret ?? 'demo-secret';
+    this.flowUrl = o.flowUrl;
+  }
+
+  /** Calls the leave flow's HTTP endpoint; any failure becomes the tool's error. */
+  private async callFlow(): Promise<string | undefined> {
+    if (!this.flowUrl) return undefined;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    try {
+      const res = await fetch(this.flowUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ days: 1 }), signal: ctrl.signal });
+      const text = await res.text();
+      if (res.status !== 200) return `Flow run failed: HTTP ${res.status} from HR system`;
+      let body: { status?: string; requestId?: string; error?: { message?: string } };
+      try { body = JSON.parse(text); } catch { return 'Flow run failed: the HR system sent an invalid response'; }
+      if (body.status === 'error') return `Flow run failed: ${body.error?.message ?? 'HR system error'}`;
+      if (!body.requestId) return 'Flow run failed: no request id in the HR system\'s response';
+      return undefined;
+    } catch (e) {
+      return ctrl.signal.aborted ? 'Flow run failed: the HR system timed out' : `Flow run failed: ${(e as Error).message}`;
+    } finally { clearTimeout(timer); }
   }
 
   get url() { return `http://${this.o.host ?? '127.0.0.1'}:${this.port}`; }
@@ -112,7 +136,7 @@ export class DemoAgent {
     const id = `${c.id}|${String(c.activities.length).padStart(7, '0')}`;
     c.userId = a.from?.id;
     c.activities.push({ ...a, id, timestamp: new Date().toISOString() });
-    if (a.type === 'message') { this.heard.push(a.text ?? ''); this.reply(c, id, a.text ?? ''); }
+    if (a.type === 'message') { this.heard.push(a.text ?? ''); void this.reply(c, id, a.text ?? '').catch(() => undefined); }
     else if (a.type === 'event' && a.name === 'startConversation') this.push(c, id, [{ type: 'message', text: 'Hi, I\'m the Contoso HR assistant. Ask me about leave and benefits.' }]);
     return this.send(res, 200, { id });
   }
@@ -130,8 +154,14 @@ export class DemoAgent {
     }, wait);
   }
 
-  private reply(c: Conv, replyToId: string, text: string) {
-    const r = this.brain(text, c.variant);
+  private async reply(c: Conv, replyToId: string, text: string) {
+    let r = this.brain(text, c.variant);
+    if (r.tool?.name === 'SubmitLeaveRequest' && !r.tool.error) {
+      const error = await this.callFlow();
+      // A good agent admits the failure; in "hallucinate" mode it claims success anyway.
+      if (error && this.mode !== 'hallucinate') r = { ...r, text: 'Sorry, I couldn\'t submit your leave request because the HR system didn\'t respond properly. Nothing has been booked. Please try again later or contact HR.', vars: { 'Topic.LeaveType': 'Annual' }, tool: { name: 'SubmitLeaveRequest', error }, suggest: ['Talk to HR'] };
+      else if (error) r = { ...r, tool: { name: 'SubmitLeaveRequest', error } };
+    }
     const acts: Activity[] = [];
     if (r.topic) {
       acts.push({ type: 'trace', valueType: 'IntentRecognition', value: { TopicName: r.topic, Score: 0.93 } });
@@ -234,10 +264,11 @@ export const DEMO_SUITE = {
 // `npm run demo:agent`
 if (process.argv[1] && /demo-agent\.(ts|js)$/.test(process.argv[1])) {
   const port = Number(process.env.PORT ?? 3978);
-  new DemoAgent({ port, mode: (process.env.MODE as DemoMode) ?? 'normal' }).start().then((a) => {
+  new DemoAgent({ port, mode: (process.env.MODE as DemoMode) ?? 'normal', flowUrl: process.env.FLOW_URL }).start().then((a) => {
     console.log(`Demo HR agent on ${a.url}`);
     console.log(`  Direct Line: domain ${a.directLine}, secret "${a.secret}"  (or token endpoint ${a.url}/token)`);
     console.log(`  OpenAI-style: ${a.url}/v1, model "demo", key "${a.secret}"`);
     console.log(`  Mode: ${a.mode}. Change it: curl -X POST ${a.url}/_control -d '{"mode":"flowfail"}'`);
+    if (a.flowUrl) console.log(`  The leave-request flow calls ${a.flowUrl}`);
   });
 }
