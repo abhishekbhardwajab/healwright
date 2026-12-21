@@ -15,13 +15,33 @@ import { MONITOR_LIMITS, type Monitor, type MonitorLocation, type MonitorRun } f
 import type { WorkspaceAi } from '../ai/workspace.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
 import { AGENT_LIMITS, type AgentRun, type AgentSuite, type AgentTarget } from '../agentqa/types.js';
+import { READINESS_LIMITS, type AuditEntry, type ReadinessTemplate, type Release } from '../readiness/types.js';
+import { chain } from '../readiness/audit.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore {}
+
+/**
+ * Release readiness: each workspace's definition of done, its releases and a
+ * hash-chained audit trail. A database adapter keys all by (tenant,
+ * workspace), with (workspace, seq) unique on the audit table, and appends
+ * audit entries in a transaction that reads the previous hash.
+ */
+export interface ReadinessStore {
+  getReadinessTemplate(workspaceId: string): ReadinessTemplate | undefined;
+  saveReadinessTemplate(t: ReadinessTemplate): ReadinessTemplate;
+  listReleases(workspaceId: string): Release[];
+  getRelease(id: string): Release | undefined;
+  saveRelease(r: Release): Release;
+  /** Adds the next link of the workspace's chain (seq, prevHash and hash are set here). */
+  appendAudit(e: Omit<AuditEntry, 'seq' | 'prevHash' | 'hash'>): AuditEntry;
+  /** Oldest first. */
+  listAudit(q: { workspaceId: string; targetId?: string; since?: number }): AuditEntry[];
+}
 
 /** Each workspace's AI provider and model (one record per workspace, keyed by tenant and workspace in a database). */
 export interface AiSettingsStore {
@@ -294,9 +314,14 @@ interface Db {
   agentTargets: Record<string, AgentTarget>;
   agentSuites: Record<string, AgentSuite>;
   agentRuns: Record<string, AgentRun>;
+  /** key: workspaceId */
+  readinessTemplates: Record<string, ReadinessTemplate>;
+  releases: Record<string, Release>;
+  /** key: workspaceId, oldest first */
+  audit: Record<string, AuditEntry[]>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, agentTargets: {}, agentSuites: {}, agentRuns: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -448,6 +473,9 @@ export class JsonFileStore implements Store {
     for (const x of this.listAgentSuites(id)) this.deleteAgentSuite(x.id);
     for (const x of this.listAgentTargets(id)) delete this.db.agentTargets[x.id];
     for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.workspaceId === id) delete this.db.agentRuns[k];
+    delete this.db.readinessTemplates[id];
+    for (const [k, r] of Object.entries(this.db.releases)) if (r.workspaceId === id) delete this.db.releases[k];
+    delete this.db.audit[id];
     delete this.db.defectStyles[id];
     for (const d of this.listDefectDrafts(id, Infinity)) delete this.db.defectDrafts[d.id];
     this.flush();
@@ -744,6 +772,24 @@ export class JsonFileStore implements Store {
   listAgentRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
     return Object.values(this.db.agentRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
       .sort((a, b) => b.startedAt - a.startedAt).slice(0, q.limit ?? 100);
+  }
+
+  getReadinessTemplate(workspaceId: string) { return this.db.readinessTemplates[workspaceId]; }
+  saveReadinessTemplate(t: ReadinessTemplate) { this.db.readinessTemplates[t.workspaceId] = t; this.flush(); return t; }
+  listReleases(workspaceId: string) { return Object.values(this.db.releases).filter((r) => r.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getRelease(id: string) { return this.db.releases[id]; }
+  saveRelease(r: Release) { this.db.releases[r.id] = r; this.flush(); return r; }
+  appendAudit(e: Omit<AuditEntry, 'seq' | 'prevHash' | 'hash'>) {
+    const list = (this.db.audit[e.workspaceId] ??= []);
+    const entry = chain(list[list.length - 1], e);
+    list.push(entry);
+    // Oldest entries are dropped past the cap; the chain then starts from the first kept entry's prevHash.
+    if (list.length > READINESS_LIMITS.auditPerWorkspace) list.splice(0, list.length - READINESS_LIMITS.auditPerWorkspace);
+    this.flush();
+    return entry;
+  }
+  listAudit(q: { workspaceId: string; targetId?: string; since?: number }) {
+    return (this.db.audit[q.workspaceId] ?? []).filter((e) => (!q.targetId || e.targetId === q.targetId) && (!q.since || e.at >= q.since));
   }
 }
 

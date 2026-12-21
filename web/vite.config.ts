@@ -6,7 +6,7 @@ import path from 'node:path';
 export default defineConfig({
   root: path.resolve(__dirname),
   plugins: [react(), tailwindcss()],
-  resolve: { alias: { '@model': path.resolve(__dirname, '../src/model'), '@insights': path.resolve(__dirname, '../src/insights'), '@triage': path.resolve(__dirname, '../src/triage'), '@lint': path.resolve(__dirname, '../src/lint'), '@a11y': path.resolve(__dirname, '../src/a11y'), '@data': path.resolve(__dirname, '../src/data'), '@planner': path.resolve(__dirname, '../src/planner'), '@exceptions': path.resolve(__dirname, '../src/exceptions'), '@logs': path.resolve(__dirname, '../src/logs'), '@scripts': path.resolve(__dirname, '../src/scripts'), '@defects': path.resolve(__dirname, '../src/defects'), '@monitor': path.resolve(__dirname, '../src/monitor'), '@agentqa': path.resolve(__dirname, '../src/agentqa') } },
+  resolve: { alias: { '@model': path.resolve(__dirname, '../src/model'), '@insights': path.resolve(__dirname, '../src/insights'), '@triage': path.resolve(__dirname, '../src/triage'), '@lint': path.resolve(__dirname, '../src/lint'), '@a11y': path.resolve(__dirname, '../src/a11y'), '@data': path.resolve(__dirname, '../src/data'), '@planner': path.resolve(__dirname, '../src/planner'), '@exceptions': path.resolve(__dirname, '../src/exceptions'), '@logs': path.resolve(__dirname, '../src/logs'), '@scripts': path.resolve(__dirname, '../src/scripts'), '@defects': path.resolve(__dirname, '../src/defects'), '@monitor': path.resolve(__dirname, '../src/monitor'), '@agentqa': path.resolve(__dirname, '../src/agentqa'), '@readiness': path.resolve(__dirname, '../src/readiness') } },
   build: { outDir: path.resolve(__dirname, 'dist'), emptyOutDir: true, chunkSizeWarningLimit: 2000 },
   server: {
     port: 5173,

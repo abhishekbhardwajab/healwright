@@ -486,3 +486,36 @@ export const aiApi = {
   test: (ws: string, body?: AiSettingsInput & { secrets?: AiSecretsInput }) => call<{ ok: boolean; model: string; ms: number; reply: string }>('POST', `${aiPath(ws)}/test`, body ?? {}),
   status: (ws: string) => call<{ enabled: boolean; model: string | null; source: string }>('GET', `/api/ai/status?workspace=${encodeURIComponent(ws)}`),
 };
+
+// ---------- release readiness ----------
+export type { ReadinessCriterion, SignoffSlot, ReadinessTemplate, CriterionResult, Evaluation, Signoff, Release as ReleaseT, AuditEntry, Verdict, ReleaseStatus } from '@readiness/types';
+import type { ReadinessCriterion, SignoffSlot, ReadinessTemplate, Evaluation, Release as ReleaseT, AuditEntry, Verdict, ReleaseStatus, Signoff } from '@readiness/types';
+export interface ReleaseListItem {
+  id: string; name: string; status: ReleaseStatus; targetDate?: string; environment?: string; createdAt: number; updatedAt: number;
+  verdict: Verdict | null; headline: string; counts: Evaluation['counts'] | null;
+  signoffs: Array<{ role: string; decision: 'approve' | 'reject' | null; by: string | null }>;
+}
+export interface ReleaseView extends Omit<ReleaseT, 'criteria'> {
+  evaluation: Evaluation;
+  changedSinceApproval: boolean;
+  slots: Array<SignoffSlot & { users: Array<{ id: string; name: string }>; decision: Signoff | null }>;
+  criteria: Array<ReadinessCriterion & { thresholdText: string }>;
+  canSign: string[];
+  audit: AuditEntry[];
+}
+export const readinessApi = {
+  info: () => call<{ metrics: Record<string, { label: string; unit: string; better: string; help: string }>; defaults: { criteria: ReadinessCriterion[]; signoffs: SignoffSlot[] } }>('GET', '/api/readiness/info'),
+  overview: (ws: string) => call<{ role: Role; template: ReadinessTemplate; members: Array<{ id: string; name: string; role: Role }>; releases: ReleaseListItem[] }>('GET', `${aPath(ws)}/readiness`),
+  saveTemplate: (ws: string, body: { criteria: ReadinessCriterion[]; signoffs: SignoffSlot[] }) => call<ReadinessTemplate>('PUT', `${aPath(ws)}/readiness/template`, body),
+  create: (ws: string, body: { name: string; description?: string; environment?: string; targetDate?: string }) => call<ReleaseView>('POST', `${aPath(ws)}/releases`, body),
+  get: (ws: string, id: string) => call<ReleaseView>('GET', `${aPath(ws)}/releases/${id}`),
+  waive: (ws: string, id: string, criterionId: string, reason: string) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/waivers`, { criterionId, reason }),
+  unwaive: (ws: string, id: string, criterionId: string) => call<ReleaseView>('DELETE', `${aPath(ws)}/releases/${id}/waivers/${criterionId}`),
+  confirm: (ws: string, id: string, criterionId: string, note: string, link?: string) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/attestations`, { criterionId, note, link: link || undefined }),
+  unconfirm: (ws: string, id: string, criterionId: string) => call<ReleaseView>('DELETE', `${aPath(ws)}/releases/${id}/attestations/${criterionId}`),
+  signoff: (ws: string, id: string, body: { slotId: string; decision: 'approve' | 'reject'; comment?: string; acceptRisk?: boolean }) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/signoffs`, body),
+  setStatus: (ws: string, id: string, status: 'released' | 'cancelled' | 'open', reason?: string) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/status`, { status, reason }),
+  verify: (ws: string) => call<{ ok: boolean; checked: number; brokenAt?: { seq: number; reason: string }; head?: string }>('GET', `${aPath(ws)}/audit/verify`),
+  evidenceUrl: (ws: string, id: string) => `${aPath(ws)}/releases/${id}/evidence`,
+  auditUrl: (ws: string, format: 'csv' | 'jsonl') => `${aPath(ws)}/audit?format=${format}`,
+};
