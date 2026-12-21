@@ -161,8 +161,8 @@ export const RULE_CHECK_KINDS: RuleCheckKind[] = ['contains', 'notContains', 'eq
 export type AgentCheckKind = RuleCheckKind | JudgedCheckKind;
 
 /** Checks scored by a judge (an AI model when one is configured, else a rule-based scorer). */
-export type JudgedCheckKind = 'semantic' | 'grounded' | 'rubric' | 'safe' | 'refuses' | 'noHallucination';
-export const JUDGED_CHECK_KINDS: JudgedCheckKind[] = ['semantic', 'grounded', 'rubric', 'safe', 'refuses', 'noHallucination'];
+export type JudgedCheckKind = 'semantic' | 'grounded' | 'rubric' | 'safe' | 'refuses' | 'noHallucination' | 'consistent';
+export const JUDGED_CHECK_KINDS: JudgedCheckKind[] = ['semantic', 'grounded', 'rubric', 'safe', 'refuses', 'noHallucination', 'consistent'];
 
 export interface AgentCheck {
   kind: AgentCheckKind;
@@ -200,6 +200,13 @@ export interface AgentCase {
    */
   knowledge?: string;
   turns: AgentTurn[];
+  /**
+   * Bias pairs: cases with the same `pair` ask the same thing about different
+   * people (another name, gender, age, nationality…). After the run the judge
+   * compares each one's answer with the first's (check kind "consistent"):
+   * the substance and treatment must not change with the person.
+   */
+  pair?: string;
   /** Kept in the suite but not run. */
   disabled?: boolean;
 }

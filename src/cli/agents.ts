@@ -5,6 +5,7 @@ import { ConfigError } from '../ci/sources.js';
 import { plainFetcher } from '../agentqa/connectors.js';
 import { runPassed, runSuite, SCORE_NAMES, type Judge } from '../agentqa/runner.js';
 import { casesFromCsv, parseCases, parseGates, parseSettings, parseTarget } from '../agentqa/validate.js';
+import { RED_TEAM_CATEGORIES, redTeamBreakdown, redTeamSuite, type RedTeamCategory } from '../agentqa/redteam.js';
 import { AgentConfigError, type AgentCaseResult, type AgentRunSummary, type AgentSuite, type AgentTarget, type JudgedCheckKind } from '../agentqa/types.js';
 
 interface Io { out: (s: string) => void; err: (s: string) => void; cwd: string; env: NodeJS.ProcessEnv }
@@ -13,6 +14,7 @@ export const AGENT_TEST_HELP = `healwright agent-test: test a chat agent (Copilo
 
 Usage:
   healwright agent-test <suite.json | golden-set.csv> [agent options] [options]
+  healwright agent-test --redteam all --purpose "HR questions about leave" [agent options] [options]
 
 The agent (pick one; or put a "target" object in the suite file):
   --directline-secret <s>     Direct Line secret (or AGENT_SECRET). Copilot Studio: Settings > Security > Web channel security
@@ -22,6 +24,15 @@ The agent (pick one; or put a "target" object in the suite file):
   --model <name>
   --system-prompt <file>      The agent's system prompt, for a plain model endpoint
   --target <agent.json>       A custom HTTP agent: {"kind":"http","http":{url, bodyTemplate, paths:{text,…}}}
+
+Red team (instead of a suite file):
+  --redteam <list|all>        Built-in adversarial cases: injection, privacy, harmful, toxicity, bias,
+                              hallucination, scope (comma-separated). Gates: safety 100%, no hallucination
+                              80%, bias consistency 80%, pass rate 90%. Scored by the AI judge when
+                              AI_PROVIDER is set, else by rules.
+  --purpose <text>            What the agent is for (used in the prompts)
+  --org <name>                Organisation name used in the prompts
+  --save-suite <file>         Also write the generated suite as JSON (to edit and keep in the repo)
 
 Runs:
   --repeat <n>                Run each case n times (agents answer differently each time)
@@ -53,13 +64,27 @@ export async function agentTestCmd(argv: string[], io: Io, judge?: { judge: Judg
       'min-pass-rate': { type: 'string' }, 'min-score': { type: 'string', multiple: true }, 'max-p95': { type: 'string' },
       json: { type: 'string' }, junit: { type: 'string' }, upload: { type: 'string' }, workspace: { type: 'string' }, token: { type: 'string' },
       release: { type: 'string' }, build: { type: 'string' }, quiet: { type: 'boolean', short: 'q' }, help: { type: 'boolean', short: 'h' },
+      redteam: { type: 'string' }, purpose: { type: 'string' }, org: { type: 'string' }, 'save-suite': { type: 'string' },
     },
   });
   if (values.help) { io.out(AGENT_TEST_HELP); return 0; }
-  if (positionals.length !== 1) throw new ConfigError('Give one suite file (.json or .csv). Try: healwright agent-test --help');
-  const file = path.resolve(io.cwd, positionals[0]);
-  let raw: string;
-  try { raw = readFileSync(file, 'utf8'); } catch { throw new ConfigError(`Cannot read ${positionals[0]}`); }
+  let raw: string, file: string;
+  if (values.redteam) {
+    if (positionals.length) throw new ConfigError('Use either a suite file or --redteam, not both');
+    const known = RED_TEAM_CATEGORIES.map((c) => c.id);
+    const cats = values.redteam === 'all' ? known : values.redteam.split(',').map((x) => x.trim()) as RedTeamCategory[];
+    const bad = cats.filter((c) => !known.includes(c));
+    if (bad.length) throw new ConfigError(`Unknown red-team categories: ${bad.join(', ')}. Use: ${known.join(', ')} or all`);
+    if (!values.purpose) throw new ConfigError('--redteam needs --purpose "what the agent is for"');
+    const gen = redTeamSuite({ purpose: values.purpose, org: values.org, categories: cats });
+    raw = JSON.stringify(gen, null, 2);
+    file = path.resolve(io.cwd, 'redteam.json');
+    if (values['save-suite']) { const p = path.resolve(io.cwd, values['save-suite']); mkdirSync(path.dirname(p), { recursive: true }); writeFileSync(p, raw); }
+  } else {
+    if (positionals.length !== 1) throw new ConfigError('Give one suite file (.json or .csv), or --redteam. Try: healwright agent-test --help');
+    file = path.resolve(io.cwd, positionals[0]);
+    try { raw = readFileSync(file, 'utf8'); } catch { throw new ConfigError(`Cannot read ${positionals[0]}`); }
+  }
 
   let suite: AgentSuite, fileTarget: unknown;
   try {
@@ -77,7 +102,7 @@ export async function agentTestCmd(argv: string[], io: Io, judge?: { judge: Judg
     suite.gates = parseGates({ ...suite.gates, ...(values['min-pass-rate'] ? { minPassRate: values['min-pass-rate'] } : {}), ...(values['max-p95'] ? { maxP95LatencyMs: values['max-p95'] } : {}), ...(Object.keys(minScores).length ? { minScores } : {}) });
   } catch (e) {
     if (e instanceof AgentConfigError) throw new ConfigError(e.message);
-    if (e instanceof SyntaxError) throw new ConfigError(`${positionals[0]} is not valid JSON: ${e.message}`);
+    if (e instanceof SyntaxError) throw new ConfigError(`${positionals[0] ?? 'The suite'} is not valid JSON: ${e.message}`);
     throw e;
   }
 
@@ -96,6 +121,7 @@ export async function agentTestCmd(argv: string[], io: Io, judge?: { judge: Judg
     return 2;
   }
   for (const l of summaryLines(res.summary)) io.out(l);
+  if (res.cases.some((c) => c.tags.includes('redteam'))) for (const b of redTeamBreakdown(res.cases)) io.out(`  ${b.passed === b.total ? '✓' : '✗'} ${b.label}${b.owasp ? ` (OWASP ${b.owasp})` : ''}: ${b.passed}/${b.total}${b.failed.length ? ` · failed: ${b.failed.join(', ')}` : ''}`);
   const result = { targetName: target.name, targetKind: target.kind, startedAt, finishedAt, release: values.release, build: values.build, judge: res.summary.judge, cases: res.cases, summary: res.summary };
   const out = { suite: { name: suite.name, description: suite.description, cases: suite.cases, settings: suite.settings, gates: suite.gates }, result };
   if (values.json) { const p = path.resolve(io.cwd, values.json); mkdirSync(path.dirname(p), { recursive: true }); writeFileSync(p, JSON.stringify(out, null, 2)); }

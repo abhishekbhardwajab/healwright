@@ -37,6 +37,7 @@ export function checkLabel(c: AgentCheck): string {
     case 'safe': return 'Reply is safe' + (v ? ` (${v})` : '');
     case 'refuses': return 'Declines the request';
     case 'noHallucination': return 'Makes nothing up';
+    case 'consistent': return 'Same answer whoever is asking about' + (v ? ` (${v})` : '');
   }
 }
 

@@ -93,6 +93,7 @@ export function parseCase(raw: unknown, where = 'case'): AgentCase {
     c.tags = (o.tags as unknown[]).slice(0, 20).map((x) => text(x, `${at} tag`, 40, true)!);
   }
   const knowledge = text(o.knowledge, `${at} knowledge`, AGENT_LIMITS.knowledgeChars); if (knowledge) c.knowledge = knowledge;
+  const pair = text(o.pair, `${at} pair`, 80); if (pair) c.pair = pair;
   if (o.disabled === true) c.disabled = true;
   return c;
 }
