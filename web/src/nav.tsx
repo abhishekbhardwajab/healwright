@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, Logo, type IconName } from './icons';
+import { setTheme, useTheme, type ThemeChoice } from './theme';
 
 /**
  * Page routing and the left-hand navigation.
@@ -198,7 +199,7 @@ export function MenuButton({ label, icon, children, testid, disabled }: { label:
         className={`btn btn-plain ${icon ? 'btn-icon' : ''}`} aria-label={icon ? label : undefined} title={icon ? label : undefined}>{icon ? <Icon name={icon} size={16} /> : <>{label}<Icon name="chevron" className="-mr-1 text-slate-500" /></>}</button>
       {open && createPortal(
         <div ref={menu} role="menu" data-testid={testid ? `${testid}-menu` : undefined}
-          className="fixed min-w-48 max-w-[calc(100vw-16px)] overflow-auto bg-white rounded-lg shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_8px_24px_-6px_rgb(0_0_0/0.18)] z-50 p-1"
+          className="fixed min-w-48 max-w-[calc(100vw-16px)] overflow-auto bg-white rounded-lg shadow-float z-50 p-1"
           style={pos ? { left: pos.left, top: pos.top, maxHeight: pos.maxHeight } : { left: 0, top: 0, visibility: 'hidden' }}
           onClick={(e) => e.stopPropagation()}>{children(() => setOpen(false))}</div>,
         document.body,
@@ -211,5 +212,29 @@ export function MenuItem({ onClick, children, disabled, danger, testid }: { onCl
   return (
     <button role="menuitem" data-testid={testid} disabled={disabled} onClick={onClick}
       className={`block w-full rounded-md text-left px-2.5 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent ${danger ? 'text-red-700' : ''}`}>{children}</button>
+  );
+}
+
+const THEMES: Array<{ id: ThemeChoice; label: string; icon: IconName; hint?: string }> = [
+  { id: 'light', label: 'Day', icon: 'day' },
+  { id: 'dark', label: 'Night', icon: 'night' },
+  { id: 'auto', label: 'Automatic', icon: 'autoTheme', hint: 'Same as your computer' },
+];
+
+/** Day, night, or follow the computer. */
+export function ThemeMenu() {
+  const { choice } = useTheme();
+  const now = THEMES.find((t) => t.id === choice)!;
+  return (
+    <MenuButton label={`Theme: ${now.label}`} icon={now.icon} testid="theme">
+      {(close) => THEMES.map((t) => (
+        <button key={t.id} role="menuitemradio" aria-checked={t.id === choice} data-testid={`theme-${t.id}`} onClick={() => { setTheme(t.id); close(); }}
+          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs hover:bg-slate-100">
+          <Icon name={t.icon} size={16} className="text-slate-500" />
+          <span className="flex-1">{t.label}{t.hint && <span className="block text-2xs text-slate-500">{t.hint}</span>}</span>
+          {t.id === choice && <Icon name="check" size={16} />}
+        </button>
+      ))}
+    </MenuButton>
   );
 }

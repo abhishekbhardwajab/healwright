@@ -125,7 +125,7 @@ function Evidence({ label, items }: { label: string; items: string[] }) {
   return (
     <div>
       <div className="text-xs font-medium text-slate-700">{label} ({items.length})</div>
-      <pre className="text-2xs bg-slate-900 text-slate-100 p-2 rounded-md whitespace-pre-wrap max-h-40 overflow-auto">{items.join('\n')}</pre>
+      <pre className="text-2xs bg-code text-code-text p-2 rounded-md whitespace-pre-wrap max-h-40 overflow-auto">{items.join('\n')}</pre>
     </div>
   );
 }

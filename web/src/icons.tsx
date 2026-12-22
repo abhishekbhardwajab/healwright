@@ -3,7 +3,7 @@ import {
   ChevronRight, CircleDot, Clock, CloudOff, Copy, Cpu, Download, Ellipsis, EyeOff, FileText, FlaskConical, FolderGit2, Gauge, Globe, Hand, HeartPulse, History, Keyboard, Laptop, LayoutDashboard,
   Lightbulb, Link, ListChecks, ListVideo, Lock, MessageSquare, Monitor, MousePointer2, MousePointerClick, Move, MoveVertical, Network, NotebookPen, Package, PanelLeft, Paperclip, Pause, Pencil, Play,
   Plug, Puzzle, Rocket, RotateCw, ScrollText, Server, Settings2, ShieldCheck, SkipForward, SlidersHorizontal, Smartphone, Sparkles, Square, SquareCheck, SquareDashed, Stethoscope, Target,
-  TextCursorInput, Trash2, TriangleAlert, User, Users, Webhook, Workflow, X, Zap, CornerDownLeft, List, Eraser, BookOpen, Megaphone, Flag, type LucideIcon,
+  TextCursorInput, Trash2, TriangleAlert, User, Users, Webhook, Workflow, X, Zap, CornerDownLeft, List, Eraser, BookOpen, Megaphone, Flag, Sun, Moon, SunMoon, type LucideIcon,
 } from 'lucide-react';
 
 /**
@@ -20,6 +20,7 @@ const ICONS = {
   // actions
   play: Play, pause: Pause, stop: Square, record: CircleDot, back: ArrowLeft, forward: ArrowRight, up: ArrowUp, down: ArrowDown, reload: RotateCw, prev: ChevronLeft, next: ChevronRight,
   close: X, remove: X, more: Ellipsis, chevron: ChevronDown, edit: Pencil, copy: Copy, trash: Trash2, download: Download, camera: Camera, panel: PanelLeft, settings: Settings2,
+  day: Sun, night: Moon, autoTheme: SunMoon,
   link: Link, hide: EyeOff, pass: SkipForward, replay: Play, replayFrom: ListVideo, disable: Ban, comment: MessageSquare,
   // things and states
   warn: TriangleAlert, check: Check, sparkle: Sparkles, doctor: Stethoscope, heal: Bandage, pulse: HeartPulse, user: User, lock: Lock, desktop: Monitor, phone: Smartphone, windows: AppWindow, laptop: Laptop,
@@ -43,7 +44,7 @@ export function Logo({ size = 22 }: { size?: number }) {
   return (
     <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" className="shrink-0">
       <rect width="24" height="24" rx="6.5" className="fill-slate-900" />
-      <path d="M4.5 15.5 9 11M15 13l4.5-4.5" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M4.5 15.5 9 11M15 13l4.5-4.5" fill="none" stroke="var(--color-white)" strokeWidth="2.4" strokeLinecap="round" />
       <path d="m9.6 14.4 4.8-4.8" fill="none" className="stroke-emerald-400" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="0.1 3.3" />
     </svg>
   );

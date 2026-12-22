@@ -24,7 +24,7 @@ import { BugsPage } from './bugs';
 import { DefectStylePage } from './defects';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
-import { MenuButton, MenuItem, PAGE_INFO, Sidebar, useRoute } from './nav';
+import { MenuButton, MenuItem, PAGE_INFO, Sidebar, ThemeMenu, useRoute } from './nav';
 import { FeatureOff, FeatureProvider, FeaturesPage, PAGE_FEATURE, useFeatures, type FeatureCheck, useWorkspaceFeatures } from './features';
 import { TestsPage } from './pages/tests';
 import { RunsPage } from './pages/runs';
@@ -418,6 +418,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           <span className="truncate text-xs text-slate-500" data-testid="breadcrumb">{current?.name}<span className="mx-1.5 text-slate-300">/</span><span className="text-slate-800 font-medium">{PAGE_INFO[page].label}</span></span>
           <div className="flex-1" />
           {error && <span role="alert" className="text-xs text-red-700 max-w-md truncate flex items-center gap-1" title={error}><Icon name="warn" /> {error}<button aria-label="Dismiss error" className="text-slate-500 hover:text-slate-700" onClick={() => setError(null)}><Icon name="close" /></button></span>}
+          <ThemeMenu />
           <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
         </header>
         {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}

@@ -147,7 +147,7 @@ export function UserMenu({ me, onOpen, onSignOut }: { me: Me; onOpen: (what: 'te
     <div className="relative">
       <button data-testid="user-menu" className="btn btn-sm max-w-48 text-slate-700 hover:bg-slate-200/50" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-3xs font-medium text-white">{me.user.name.trim().charAt(0).toUpperCase()}</span><span className="truncate">{me.user.name}</span><Icon name="chevron" className="text-slate-500" /></button>
       {open && (
-        <div className="absolute right-0 mt-1 w-52 bg-white rounded-lg shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_8px_24px_-6px_rgb(0_0_0/0.18)] z-40 p-1">
+        <div className="absolute right-0 mt-1 w-52 bg-white rounded-lg shadow-float z-40 p-1">
           {me.mode !== 'none' && item('Workspace members', () => onOpen('team'), 'menu-team')}
           {me.mode !== 'none' && me.user.admin && item('People (admin)', () => onOpen('people'), 'menu-people')}
           {me.mode !== 'none' && item('API tokens for CI', () => onOpen('tokens'), 'menu-tokens')}

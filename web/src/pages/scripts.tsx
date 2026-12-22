@@ -209,7 +209,7 @@ function RunDetail({ workspace, id, canRun, tick, onChanged }: { workspace: Work
       )}
       {tab === 'log' && (
         <div className="space-y-1">
-          <pre data-testid="run-log" className="text-xs bg-slate-900 text-slate-100 rounded-md p-3 max-h-96 overflow-auto whitespace-pre-wrap">{fullLog ?? run.log ?? ''}</pre>
+          <pre data-testid="run-log" className="text-xs bg-code text-code-text rounded-md p-3 max-h-96 overflow-auto whitespace-pre-wrap">{fullLog ?? run.log ?? ''}</pre>
           {(run.logTruncated || (run.log?.length ?? 0) >= 60_000) && fullLog === null && <button className="text-xs text-indigo-700 hover:underline" onClick={() => void scriptsApi.log(workspace.id, run.id).then(setFullLog)}>Show the full output</button>}
         </div>
       )}

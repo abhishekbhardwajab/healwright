@@ -83,8 +83,8 @@ npm run healwright -- run ./healwright-tests --base-url http://localhost:3000` }
               ))}
             </div>
             <div className="relative">
-              <pre data-testid="ci-snippet" className="bg-slate-900 text-slate-100 text-xs rounded-md p-3 overflow-auto">{snippets[tab].code}</pre>
-              <button onClick={copy} className="absolute top-2 right-2 text-2xs px-2 py-0.5 rounded-md bg-white/10 text-white hover:bg-white/20">{copied ? 'Copied' : 'Copy'}</button>
+              <pre data-testid="ci-snippet" className="bg-code text-code-text text-xs rounded-md p-3 overflow-auto">{snippets[tab].code}</pre>
+              <button onClick={copy} className="absolute top-2 right-2 text-2xs px-2 py-0.5 rounded-md bg-code-text/10 text-code-text hover:bg-code-text/20">{copied ? 'Copied' : 'Copy'}</button>
             </div>
             <p>Exit code 0 means everything passed, 1 that a test failed. <code>--retries 1</code> re-runs a failure once and reports a pass on retry as <b>flaky</b> instead of failing the build. Only failures a re-run can fix (environment problems, timeouts, elements that showed up late) are re-run; product bugs and failed checks fail at once. Use <code>--retry-on any</code> to re-run everything, <code>--retry-delay 5</code> to wait between attempts, and <code>--fail-on-flaky</code> to be strict. Quarantined tests (Dashboard or Tests page) still run but never fail the build.</p>
           </Step>
