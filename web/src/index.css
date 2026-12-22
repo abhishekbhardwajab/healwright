@@ -24,8 +24,6 @@
 
   --color-code: #171716; --color-code-text: #f3f3f1;
   --color-scrim: rgb(23 23 22 / 0.35);
-  --shadow-float: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px -6px rgb(0 0 0 / 0.18);
-  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 0.06), 0 24px 64px -16px rgb(0 0 0 / 0.35);
 
   --radius-sm: 4px; --radius-md: 7px; --radius-lg: 10px; --radius-xl: 14px;
 
@@ -48,6 +46,14 @@
   --color-amber-600: #ac6d0c; --color-amber-700: #88540e; --color-amber-800: #6f4512; --color-amber-900: #5d3a13;
 }
 
+/* Not in @theme: Tailwind copies shadow values into its classes, and night could not change them. */
+:root {
+  --float: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px -6px rgb(0 0 0 / 0.18);
+  --dialog: 0 0 0 1px rgb(0 0 0 / 0.06), 0 24px 64px -16px rgb(0 0 0 / 0.35);
+}
+@utility shadow-float { box-shadow: var(--float); }
+@utility shadow-dialog { box-shadow: var(--dialog); }
+
 /*
  * Night. The same names with the scales turned round: white is the card
  * surface, 50 the faintest tint and 900 the strongest text. So `bg-white`,
@@ -62,8 +68,8 @@
   --color-slate-500: #a0a099; --color-slate-600: #b8b8b1; --color-slate-700: #d0d0ca; --color-slate-800: #e4e4df; --color-slate-900: #f4f4f1; --color-slate-950: #ffffff;
   --color-code: #0d0d0c; --color-code-text: #e4e4df;
   --color-scrim: rgb(0 0 0 / 0.6);
-  --shadow-float: 0 0 0 1px rgb(255 255 255 / 0.12), 0 8px 24px -6px rgb(0 0 0 / 0.7);
-  --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.12), 0 24px 64px -16px rgb(0 0 0 / 0.8);
+  --float: 0 0 0 1px rgb(255 255 255 / 0.12), 0 8px 24px -6px rgb(0 0 0 / 0.7);
+  --dialog: 0 0 0 1px rgb(255 255 255 / 0.12), 0 24px 64px -16px rgb(0 0 0 / 0.8);
   --color-indigo-50: #1a2138; --color-indigo-100: #212b4d; --color-indigo-200: #2d3c6e; --color-indigo-300: #3f559c; --color-indigo-400: #5874d3; --color-indigo-500: #7590f2; --color-indigo-600: #8fa6f8; --color-indigo-700: #a9bbfb; --color-indigo-800: #c3d0fd; --color-indigo-900: #dce4fe;
   --color-emerald-50: #12241a; --color-emerald-100: #173324; --color-emerald-200: #1f4a32; --color-emerald-300: #2a6b48; --color-emerald-400: #379a66; --color-emerald-500: #3fb87a; --color-emerald-600: #5acb90; --color-emerald-700: #7ddaa9; --color-emerald-800: #a2e7c3; --color-emerald-900: #c8f3dc;
   --color-red-50: #2b1715; --color-red-100: #3d1e1b; --color-red-200: #5a2a25; --color-red-300: #823b34; --color-red-400: #c4584e; --color-red-500: #e5695e; --color-red-600: #f08279; --color-red-700: #f5a199; --color-red-800: #f9bfb9; --color-red-900: #fcdcd9;

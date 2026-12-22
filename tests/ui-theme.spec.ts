@@ -55,6 +55,8 @@ test('automatic follows the computer, and a choice wins over it and is remembere
   await expect(page.getByTestId('theme')).toHaveAccessibleName('Theme: Night');
 
   await page.getByTestId('theme').click();
+  // Black shadows vanish at night, so a floating menu gets a light edge.
+  await expect(page.getByTestId('theme-menu')).toHaveCSS('box-shadow', /rgba\(255, 255, 255, 0\.12\)/);
   await page.getByTestId('theme-light').click();
   await page.emulateMedia({ colorScheme: 'dark' });
   await expect(html).toHaveAttribute('data-theme', 'light');
