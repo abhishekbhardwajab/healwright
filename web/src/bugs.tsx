@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import { bugsApi, defectsApi, type BugCandidate, type BugReport, type DefectDraft, type Role } from './api';
@@ -54,38 +55,38 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
   const b = data?.report;
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="bugs-page">
-      <div className="max-w-6xl mx-auto space-y-3">
+    <div className="page" data-testid="bugs-page">
+      <div className="page-body">
         <PageHeader page="bugs" />
         <p className="text-sm text-slate-600">
           Every failed run already has what a developer needs. Pick one: healwright writes the steps to reproduce, what should have happened and what did,
           the screenshot, browser errors, failed requests and when it last passed. Edit the title, then copy, download or file it in Jira.
         </p>
-        {error && <div className="text-xs text-red-700" data-testid="bug-error">⚠ {error}</div>}
+        {error && <div className="text-xs text-red-700" data-testid="bug-error"><Icon name="warn" /> {error}</div>}
         {notice && <div className="text-xs text-emerald-700" data-testid="bug-notice">{notice}</div>}
-        <div className="flex gap-4 items-start">
-          <div className="w-72 space-y-1 shrink-0" data-testid="bug-list">
+        <div className="split">
+          <div className="split-list w-72 space-y-1.5" data-testid="bug-list">
             {list?.map((c) => (
               <button key={c.runId} data-testid="bug-row" onClick={() => setRunId(c.runId)}
-                className={`w-full text-left border rounded p-2 bg-white text-xs ${runId === c.runId ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'}`}>
+                className={`w-full text-left border rounded-md p-2 bg-white text-xs ${runId === c.runId ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'}`}>
                 <div className="font-medium text-sm truncate">{c.testName}</div>
                 <div className="text-slate-500 truncate">{c.failedStep !== undefined ? `Step ${c.failedStep + 1}: ${c.stepName ?? ''}` : c.error}</div>
-                <div className="text-slate-400">{when(c.startedAt)} · {c.source === 'ci' ? `CI${c.branch ? ` ${c.branch}` : ''}` : 'studio'}{c.environment ? ` · ${c.environment}` : ''}</div>
+                <div className="text-slate-500">{when(c.startedAt)} · {c.source === 'ci' ? `CI${c.branch ? ` ${c.branch}` : ''}` : 'studio'}{c.environment ? ` · ${c.environment}` : ''}</div>
               </button>
             ))}
-            {list && !list.length && !initialRun && <div className="text-xs text-slate-500 border border-dashed border-slate-300 rounded p-3" data-testid="bug-empty">No failed runs in the last 30 days. Nice.</div>}
+            {list && !list.length && !initialRun && <div className="text-xs text-slate-500 border border-dashed border-slate-300 rounded-md p-3" data-testid="bug-empty">No failed runs in the last 30 days. Nice.</div>}
           </div>
           <div className="flex-1 min-w-0">
             {draft && <DraftReview draft={draft.draft} jira={draft.jira} canEdit={canEdit} learned={draft.learned} onClose={() => setDraft(null)} />}
             {b && !draft && (
-              <div className="bg-white border border-slate-200 rounded p-4 space-y-3 text-sm" data-testid="bug-report">
+              <div className="card p-4 space-y-3 text-sm" data-testid="bug-report">
                 <input data-testid="bug-title" className="inp font-semibold !text-base" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Bug title" />
                 <div className="flex flex-wrap gap-2">
-                  {canEdit && on('defects') && <Btn data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}>✍️ Write in our team's style</Btn>}
-                  <Btn data-testid="bug-copy" variant="primary" onClick={() => void copy()}>Copy as Markdown</Btn>
+                  {canEdit && on('defects') && <Btn data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}><Icon name="defects" /> Write in our team's style</Btn>}
+                  <Btn data-testid="bug-copy" variant={canEdit && on('defects') ? undefined : 'primary'} onClick={() => void copy()}>Copy as Markdown</Btn>
                   <Btn data-testid="bug-download" onClick={download}>Download .md</Btn>
                   {canEdit && data!.jira.map((j) => <Btn key={j.id} data-testid="bug-jira" disabled={busy} onClick={() => void file(j.id)}>File in {j.name}</Btn>)}
-                  {canEdit && on('alerts') && !data!.jira.length && <span className="text-[11px] text-slate-400 self-center">Add a Jira integration under 🔔 Alerts to file issues from here.</span>}
+                  {canEdit && on('alerts') && !data!.jira.length && <span className="text-2xs text-slate-500 self-center">Add a Jira integration under Alerts to file issues from here.</span>}
                   <div className="flex-1" />
                   <Btn onClick={() => onOpenTest(b.testId)}>Open the test</Btn>
                 </div>
@@ -99,16 +100,16 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
                   </ol>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-emerald-50 border border-emerald-200 rounded p-2"><div className="text-xs font-medium text-emerald-800">Expected</div><div data-testid="bug-expected">{b.expected}</div></div>
-                  <div className="bg-red-50 border border-red-200 rounded p-2"><div className="text-xs font-medium text-red-800">Actual</div><div data-testid="bug-actual">{b.actual}</div></div>
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-md p-2"><div className="text-xs font-medium text-emerald-800">Expected</div><div data-testid="bug-expected">{b.expected}</div></div>
+                  <div className="bg-red-50 border border-red-200 rounded-md p-2"><div className="text-xs font-medium text-red-800">Actual</div><div data-testid="bug-actual">{b.actual}</div></div>
                 </div>
-                {b.evidence.screenshot && <img src={`/artifacts/${b.evidence.screenshot}`} alt="Screenshot at the failure" className="border rounded max-h-72" />}
+                {b.evidence.screenshot && <img src={`/artifacts/${b.evidence.screenshot}`} alt="Screenshot at the failure" className="border rounded-md max-h-72" />}
                 <Evidence label="Browser console errors" items={b.evidence.consoleErrors} />
                 <Evidence label="Uncaught page errors" items={b.evidence.pageErrors} />
                 <Evidence label="Failed network requests" items={b.evidence.failedRequests} />
                 <Evidence label="Server logs" items={b.evidence.serverLogs ?? []} />
                 {b.history.length > 0 && <ul className="text-xs text-slate-600 list-disc pl-5" data-testid="bug-history">{b.history.map((h) => <li key={h}>{h}</li>)}</ul>}
-                {b.error && <details><summary className="text-xs text-slate-500 cursor-pointer">Error from the test run</summary><pre className="text-[11px] bg-slate-50 p-2 rounded whitespace-pre-wrap">{b.error}</pre></details>}
+                {b.error && <details><summary className="text-xs text-slate-500 cursor-pointer">Error from the test run</summary><pre className="text-2xs bg-slate-50 p-2 rounded-md whitespace-pre-wrap">{b.error}</pre></details>}
               </div>
             )}
             {!b && runId && !error && <div className="text-sm text-slate-500">Writing the report…</div>}
@@ -124,7 +125,7 @@ function Evidence({ label, items }: { label: string; items: string[] }) {
   return (
     <div>
       <div className="text-xs font-medium text-slate-700">{label} ({items.length})</div>
-      <pre className="text-[11px] bg-slate-900 text-slate-100 p-2 rounded whitespace-pre-wrap max-h-40 overflow-auto">{items.join('\n')}</pre>
+      <pre className="text-2xs bg-slate-900 text-slate-100 p-2 rounded-md whitespace-pre-wrap max-h-40 overflow-auto">{items.join('\n')}</pre>
     </div>
   );
 }

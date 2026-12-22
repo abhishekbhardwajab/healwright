@@ -1,8 +1,10 @@
+import { Icon, type IconName } from './icons';
 import { A11yPanel } from './a11y';
 import { useFeatures } from './features';
 import { ServerLogsCard } from './logs';
 import { McpFields, McpResults } from './mcp';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
 import type { CodegenResult, EditProposal, ExportFormat } from './api';
@@ -35,14 +37,16 @@ const STATUS_STYLE: Record<string, string> = {
   passed: 'bg-emerald-100 text-emerald-800', failed: 'bg-red-100 text-red-800', running: 'bg-blue-100 text-blue-800 animate-pulse',
   skipped: 'bg-slate-100 text-slate-500', pending: 'bg-slate-100 text-slate-500', flaky: 'bg-amber-100 text-amber-800',
 };
-const TYPE_ICON: Record<string, string> = {
-  navigate: '🌐', click: '👆', dblclick: '✌️', rightClick: '🖱️', fill: '⌨️', clear: '🧹', press: '⏎', select: '☰', check: '☑️', uncheck: '⬜',
-  setInputFiles: '📎', scroll: '↕️', dragTo: '✋', tap: '👆', swipe: '👉', wait: '⏱️', assert: '✔️', hover: '🎯', goBack: '◀', goForward: '▶', reload: '⟳', switchTab: '🗂️', closeTab: '✖', useFlow: '🧩',
+const TYPE_ICON: Record<string, IconName> = {
+  navigate: 'navigate', click: 'click', dblclick: 'click', rightClick: 'pointer', fill: 'type', clear: 'clear', press: 'enter', select: 'select', check: 'tick', uncheck: 'untick',
+  setInputFiles: 'attach', scroll: 'scroll', dragTo: 'drag', tap: 'hand', swipe: 'hand', wait: 'clock', assert: 'check', hover: 'pointer', goBack: 'back', goForward: 'forward', reload: 'reload',
+  switchTab: 'copy', closeTab: 'close', useFlow: 'flows', api: 'webhook', mcp: 'mcp', snapshot: 'camera',
 };
 
+/** A result word on a soft pill. The dot repeats the colour for quick scanning; the word is what counts. */
 export function StatusBadge({ status }: { status?: string }) {
   if (!status) return null;
-  return <span className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded ${STATUS_STYLE[status] ?? ''}`}>{status}</span>;
+  return <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px align-middle text-3xs font-medium whitespace-nowrap capitalize before:size-1.5 before:rounded-full before:bg-current before:opacity-70 before:content-[''] ${STATUS_STYLE[status] ?? ''}`}>{status}</span>;
 }
 
 interface StepsProps {
@@ -64,6 +68,19 @@ interface StepsProps {
   shownShot?: number | null;
 }
 
+/** What a step without a locator is, in a word or two. */
+const STEP_KIND: Record<string, string> = {
+  navigate: 'Open a page', wait: 'Wait', assert: 'Check the page', snapshot: 'Compare with the approved screenshot', api: 'HTTP request', mcp: 'MCP tool', useFlow: 'Shared steps', press: 'Key press',
+  goBack: 'Browser history', goForward: 'Browser history', reload: 'Reload', switchTab: 'Browser tab', closeTab: 'Browser tab', scroll: 'Scroll', swipe: 'Swipe',
+};
+
+function StepAction({ icon, label, onClick, disabled, danger }: { icon: IconName; label: string; onClick: () => void; disabled?: boolean; danger?: boolean }) {
+  return (
+    <button type="button" aria-label={label} title={label} disabled={disabled} onClick={onClick}
+      className={`flex size-7 items-center justify-center rounded-md text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 disabled:opacity-35 disabled:hover:bg-transparent ${danger ? 'hover:!bg-red-100 hover:!text-red-700' : ''}`}><Icon name={icon} size={15} /></button>
+  );
+}
+
 export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAssertOn, canReplay, commentCounts, onComment, readOnly, onShowShot, shownShot }: StepsProps) {
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const move = (from: number, to: number) => {
@@ -73,7 +90,7 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
     next.splice(to, 0, x);
     onChange(next);
   };
-  if (!actions.length) return <p className="text-sm text-slate-500 p-4">No steps yet. Start recording and interact with the page.</p>;
+  if (!actions.length) return null;
   return (
     <ol className="divide-y divide-slate-100" data-testid="steps">
       {actions.map((a, i) => {
@@ -86,52 +103,55 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
             onDragStart={() => setDragFrom(i)}
             onDragOver={(e) => e.preventDefault()}
             onDrop={() => { if (dragFrom !== null) move(dragFrom, i); setDragFrom(null); }}
-            className={`group flex gap-2 px-3 py-2 text-sm hover:bg-slate-50 ${a.disabled ? 'opacity-50' : ''}`}
+            className={`group flex gap-2.5 px-3 pt-2.5 pb-1.5 text-xs hover:bg-slate-50 ${a.disabled ? 'opacity-50' : ''}`}
           >
-            <span className="w-6 text-right text-slate-400 font-mono text-xs pt-0.5 cursor-grab" title="Drag to reorder">{i + 1}</span>
-            <span className="pt-0.5">{TYPE_ICON[a.type] ?? '•'}</span>
+            <span className={`w-5 shrink-0 pt-0.5 text-right text-2xs text-slate-500 tabular-nums ${readOnly ? '' : 'cursor-grab'}`} title={readOnly ? undefined : 'Drag to reorder'}>{i + 1}</span>
+            <span className={`mt-px flex size-6 shrink-0 items-center justify-center rounded-md ${a.type === 'assert' || a.type === 'snapshot' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}><Icon name={TYPE_ICON[a.type] ?? 'studio'} size={14} /></span>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2">
                 <span className="font-medium text-slate-800 truncate" data-testid="step-title">{a.name || describeAction(a)}</span>
                 <StatusBadge status={r?.status} />
-                {r?.healed && <span className="text-[10px] px-1 rounded bg-amber-100 text-amber-800" title={r.usedSelector ? selectorText(r.usedSelector) : ''}>healed</span>}
-                {a.signals?.popup && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">opens {a.signals.popup}</span>}
-                {a.signals?.dialog && <span className="text-[10px] px-1 rounded bg-violet-100 text-violet-800">dialog</span>}
-                {a.always && <span data-testid="step-always" className="text-[10px] px-1 rounded bg-teal-100 text-teal-800" title="Clean-up: runs even if an earlier step failed">always runs</span>}
- {!!a.onError?.length && <span data-testid="step-onerror" className="text-[10px] px-1 rounded bg-indigo-100 text-indigo-800" title={a.onError.map((x) => `${x.name}: ${x.action}`).join('\n')}>on error: {a.onError.length} rule{a.onError.length > 1 ? 's' : ''}</span>}
+                {r?.healed && <span className="text-3xs px-1 rounded-md bg-amber-100 text-amber-800" title={r.usedSelector ? selectorText(r.usedSelector) : ''}>healed</span>}
+                {a.signals?.popup && <span className="text-3xs px-1 rounded-md bg-violet-100 text-violet-800">opens {a.signals.popup}</span>}
+                {a.signals?.dialog && <span className="text-3xs px-1 rounded-md bg-violet-100 text-violet-800">dialog</span>}
+                {a.always && <span data-testid="step-always" className="text-3xs px-1 rounded-md bg-teal-100 text-teal-800" title="Clean-up: runs even if an earlier step failed">always runs</span>}
+ {!!a.onError?.length && <span data-testid="step-onerror" className="text-3xs px-1 rounded-md bg-indigo-100 text-indigo-800" title={a.onError.map((x) => `${x.name}: ${x.action}`).join('\n')}>on error: {a.onError.length} rule{a.onError.length > 1 ? 's' : ''}</span>}
                 {r && <ExceptionChip r={r} />}
-                {r?.reusedSession && <span data-testid="step-reused" className="text-[10px] px-1 rounded bg-emerald-100 text-emerald-800" title="Started from the sign-in saved by an earlier run">reused sign-in</span>}
-                {!!commentCounts?.[a.id] && <button data-testid="step-comments" className="text-[10px] px-1 rounded bg-sky-100 text-sky-800" title="Open comments on this step" onClick={() => onComment?.(a.id)}>💬 {commentCounts[a.id]}</button>}
+                {r?.reusedSession && <span data-testid="step-reused" className="text-3xs px-1 rounded-md bg-emerald-100 text-emerald-800" title="Started from the sign-in saved by an earlier run">reused sign-in</span>}
+                {!!commentCounts?.[a.id] && <button data-testid="step-comments" className="text-3xs px-1 rounded-md bg-sky-100 text-sky-800" title="Open comments on this step" onClick={() => onComment?.(a.id)}><Icon name="comment" /> {commentCounts[a.id]}</button>}
               </div>
-              {a.target && <code className="block text-xs text-indigo-700 truncate" title={selectorText(a.target.selectors[0])}>{a.target.framePath ? '⧉ iframe › ' : ''}{selectorText(a.target.selectors[0])}</code>}
+              {/* The second line: how the step finds its element, or, while you point at the step, what you can do with it. Both take the same space, so the list never jumps. */}
+              <div className="relative mt-0.5 flex h-7 items-center">
+                <div className={`flex min-w-0 flex-1 items-center gap-2 ${readOnly && !onComment ? '' : 'group-focus-within:invisible group-hover:invisible'}`}>
+                  {a.target ? <code className="truncate text-2xs text-slate-500" title={selectorText(a.target.selectors[0])}>{a.target.framePath ? 'iframe › ' : ''}{selectorText(a.target.selectors[0])}</code> : <span className="truncate text-2xs text-slate-500">{STEP_KIND[a.type] ?? a.type}</span>}
+                  {r?.durationMs !== undefined && <span className="shrink-0 text-2xs text-slate-500 tabular-nums">{r.durationMs} ms{r.attempts && r.attempts > 1 ? ` · ${r.attempts} attempts` : ''}</span>}
+                </div>
+                <div className="invisible absolute inset-y-0 left-0 flex items-center gap-px group-focus-within:visible group-hover:visible" role="group" aria-label={`Step ${i + 1} actions`}>
+                  {!readOnly && <>
+                    <StepAction icon="edit" label="Edit" onClick={() => onEdit(i)} />
+                    <StepAction icon="replay" label="Replay step" disabled={!canReplay} onClick={() => onReplay({ onlyStep: i })} />
+                    <StepAction icon="replayFrom" label="Replay from here" disabled={!canReplay} onClick={() => onReplay({ fromStep: i })} />
+                    {a.target && <StepAction icon="target" label="Assert on element" onClick={() => onAssertOn(i)} />}
+                    <StepAction icon="up" label="Move up" disabled={i === 0} onClick={() => move(i, i - 1)} />
+                    <StepAction icon="down" label="Move down" disabled={i === actions.length - 1} onClick={() => move(i, i + 1)} />
+                    <StepAction icon="copy" label="Duplicate" onClick={() => { const c = { ...structuredClone(a), id: `${a.id}-copy-${Date.now().toString(36)}` }; const n = [...actions]; n.splice(i + 1, 0, c); onChange(n); }} />
+                    <StepAction icon="disable" label={a.disabled ? 'Enable' : 'Disable'} onClick={() => onChange(actions.map((x, k) => (k === i ? { ...x, disabled: !x.disabled } : x)))} />
+                  </>}
+                  {onComment && <StepAction icon="comment" label="Comment" onClick={() => onComment(a.id)} />}
+                  {!readOnly && <StepAction icon="trash" label="Delete" danger onClick={() => onChange(actions.filter((_, k) => k !== i))} />}
+                </div>
+              </div>
               {r?.error && <pre className="text-xs text-red-700 whitespace-pre-wrap mt-1 max-h-24 overflow-auto">{r.error}</pre>}
               {a.type === 'useFlow' && r?.children && !r.reusedSession && <FlowChildren results={r.children} />}
-              {r?.durationMs !== undefined && <span className="text-[11px] text-slate-400">{r.durationMs} ms{r.attempts && r.attempts > 1 ? ` · ${r.attempts} attempts` : ''}</span>}
-              {readOnly ? (
-                <div className="hidden group-hover:flex flex-wrap gap-1 mt-1">
-                  {onComment && <Btn onClick={() => onComment(a.id)}>Comment</Btn>}
-                </div>
-              ) : <div className="hidden group-hover:flex flex-wrap gap-1 mt-1">
-                <Btn onClick={() => onEdit(i)}>Edit</Btn>
-                <Btn onClick={() => onChange(actions.filter((_, k) => k !== i))}>Delete</Btn>
-                <Btn onClick={() => { const c = { ...structuredClone(a), id: `${a.id}-copy-${Date.now().toString(36)}` }; const n = [...actions]; n.splice(i + 1, 0, c); onChange(n); }}>Duplicate</Btn>
-                <Btn onClick={() => move(i, i - 1)}>↑</Btn>
-                <Btn onClick={() => move(i, i + 1)}>↓</Btn>
-                <Btn onClick={() => onChange(actions.map((x, k) => (k === i ? { ...x, disabled: !x.disabled } : x)))}>{a.disabled ? 'Enable' : 'Disable'}</Btn>
-                {a.target && <Btn onClick={() => onAssertOn(i)}>Assert on element</Btn>}
-                <Btn disabled={!canReplay} onClick={() => onReplay({ onlyStep: i })}>Replay step</Btn>
-                <Btn disabled={!canReplay} onClick={() => onReplay({ fromStep: i })}>Replay from here</Btn>
-                {onComment && <Btn onClick={() => onComment(a.id)}>Comment</Btn>}
-              </div>}
             </div>
             {(r?.screenshot || a.metadata.screenshot) && (onShowShot ? (
               <button type="button" data-testid="step-shot" onClick={() => onShowShot(i)} title="Show this step's screenshot in the browser area"
-                className={`shrink-0 self-start rounded border ${shownShot === i ? 'border-indigo-500 ring-2 ring-indigo-300' : 'border-slate-200 hover:border-indigo-400'}`}>
-                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="block w-20 h-12 object-cover object-top rounded" />
+                className={`shrink-0 self-start rounded-md border ${shownShot === i ? 'border-indigo-500 ring-2 ring-indigo-300' : 'border-slate-200 hover:border-indigo-400'}`}>
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="block w-20 h-12 object-cover object-top rounded-md" />
               </button>
             ) : (
               <a href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer" className="shrink-0 self-start">
-                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="w-20 h-12 object-cover object-top rounded border border-slate-200" />
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="w-20 h-12 object-cover object-top rounded-md border border-slate-200" />
               </a>
             ))}
           </li>
@@ -141,10 +161,9 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
   );
 }
 
-export function Btn(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'danger' | 'ghost' }) {
+export function Btn(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'danger' | 'remove' | 'ghost' }) {
   const { variant = 'ghost', className = '', ...rest } = props;
-  const v = variant === 'primary' ? 'bg-indigo-600 text-white hover:bg-indigo-700' : variant === 'danger' ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100';
-  return <button {...rest} className={`text-xs px-2 py-1 rounded whitespace-nowrap disabled:opacity-40 ${v} ${className}`} />;
+  return <button {...rest} className={`btn ${variant === 'primary' ? 'btn-primary' : variant === 'danger' ? 'btn-danger' : variant === 'remove' ? 'btn-remove' : 'btn-plain'} ${className}`} />;
 }
 
 // ------------------------------------------------------------------------------------
@@ -205,8 +224,8 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
               <label key={i} className="flex items-center gap-2 text-xs">
                 <input type="radio" checked={i === 0} onChange={() => setPrimary(i)} />
                 <code className="flex-1 truncate">{selectorText(s)}</code>
-                <span className="text-slate-400">score {s.score}{s.matchCount !== undefined ? ` · ${s.matchCount} match` : ''}</span>
-                <button className="text-red-600" onClick={() => set({ target: { ...t, selectors: t.selectors.filter((_, k) => k !== i) } })}>✕</button>
+                <span className="text-slate-500">score {s.score}{s.matchCount !== undefined ? ` · ${s.matchCount} match` : ''}</span>
+                <button className="text-red-600" onClick={() => set({ target: { ...t, selectors: t.selectors.filter((_, k) => k !== i) } })} aria-label="Remove"><Icon name="close" /></button>
               </label>
             ))}
           </div>
@@ -274,7 +293,7 @@ function ApiFields({ value: a, onChange }: { value: ApiAction; onChange: (patch:
               {needsPath(c.kind) && <input className="inp !w-40 font-mono text-xs" placeholder={c.kind === 'json' ? 'data.items[0].id' : 'content-type'} value={c.path ?? ''} onChange={(e) => setAssert(i, { path: e.target.value })} />}
               <select className="inp !w-32" value={c.op} onChange={(e) => setAssert(i, { op: e.target.value as ApiAssertion['op'] })}>{API_OPS.map((k) => <option key={k}>{k}</option>)}</select>
               {!noValue(c.op) && <input className="inp flex-1 font-mono text-xs" placeholder="expected" value={c.expected ?? ''} onChange={(e) => setAssert(i, { expected: e.target.value })} />}
-              <button className="text-red-600 text-xs" onClick={() => onChange({ asserts: a.asserts.filter((_, k) => k !== i) })}>✕</button>
+              <button className="text-red-600 text-xs" onClick={() => onChange({ asserts: a.asserts.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="close" /></button>
             </div>
           ))}
           <Btn data-testid="api-add-check" onClick={() => onChange({ asserts: [...a.asserts, { kind: 'json', path: '', op: 'exists' }] })}>+ Check</Btn>
@@ -288,7 +307,7 @@ function ApiFields({ value: a, onChange }: { value: ApiAction; onChange: (patch:
               <span className="text-xs">from</span>
               <select className="inp !w-24" value={x.from} onChange={(e) => setExtract(i, { from: e.target.value as ApiExtract['from'] })}>{['json', 'header', 'status', 'body'].map((k) => <option key={k}>{k}</option>)}</select>
               {needsPath(x.from) && <input className="inp flex-1 font-mono text-xs" placeholder="data.id" value={x.path ?? ''} onChange={(e) => setExtract(i, { path: e.target.value })} />}
-              <button className="text-red-600 text-xs" onClick={() => onChange({ extract: extract.filter((_, k) => k !== i) })}>✕</button>
+              <button className="text-red-600 text-xs" onClick={() => onChange({ extract: extract.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="close" /></button>
             </div>
           ))}
           <Btn onClick={() => onChange({ extract: [...extract, { variable: '', from: 'json', path: '' }] })}>+ Save a value</Btn>
@@ -324,17 +343,19 @@ export function AssertionFields({ value, onChange, hasTarget }: { value: { kind:
 }
 
 export function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block text-xs text-slate-600 space-y-1"><span>{label}</span>{children}</label>;
+  return <label className="block min-w-0 space-y-1 text-xs text-slate-600"><span>{label}</span>{children}</label>;
 }
 
 export function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 bg-black/30 flex items-center justify-center z-50" onMouseDown={onClose}>
-      <div role="dialog" aria-label={title} className="bg-white rounded-lg shadow-xl w-[640px] max-h-[90vh] overflow-auto p-4 space-y-3" onMouseDown={(e) => e.stopPropagation()}>
-        <h2 className="font-semibold text-slate-800 truncate">{title}</h2>
+  // Drawn over the whole window from <body>, so no page can clip it or sit on top of it.
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4" onMouseDown={onClose}>
+      <div role="dialog" aria-label={title} className="max-h-full w-full max-w-[680px] space-y-3.5 overflow-auto rounded-xl bg-white p-6 shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_24px_64px_-16px_rgb(0_0_0/0.35)]" onMouseDown={(e) => e.stopPropagation()}>
+        <h2 className="pr-2 text-lg font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere]">{title}</h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -351,7 +372,7 @@ export function CodePanel({ result, fallbackName, formats, format, onFormat }: {
       <div className="flex flex-wrap items-center gap-2 p-2 border-b border-slate-200">
         {formats.length > 0 && (
           <label className="text-xs text-slate-600 flex items-center gap-1">Export as
-            <select className="border border-slate-300 rounded px-1 py-0.5 text-xs" value={format} onChange={(e) => onFormat(e.target.value)} data-testid="code-format">
+            <select className="inp !w-auto" value={format} onChange={(e) => onFormat(e.target.value)} data-testid="code-format">
               {[...new Set(formats.map((f) => f.framework))].map((fw) => (
                 <optgroup key={fw} label={fw}>
                   {formats.filter((f) => f.framework === fw).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
@@ -362,15 +383,15 @@ export function CodePanel({ result, fallbackName, formats, format, onFormat }: {
         )}
         <Btn onClick={() => { void navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy code'}</Btn>
         <Btn onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download {fileName}</Btn>
-        {current && current.id !== 'playwright-ts' && <span className="text-[11px] text-slate-500">{current.framework} {current.version}. Whole folders with a pinned project file: <code>healwright export --format {current.id}</code></span>}
+        {current && current.id !== 'playwright-ts' && <span className="text-2xs text-slate-500">{current.framework} {current.version}. Whole folders with a pinned project file: <code>healwright export --format {current.id}</code></span>}
       </div>
       {!!result.warnings?.length && (
-        <ul className="text-[11px] text-amber-800 bg-amber-50 border-b border-amber-200 px-3 py-1 list-disc list-inside" data-testid="code-warnings">
+        <ul className="text-2xs text-amber-800 bg-amber-50 border-b border-amber-200 px-3 py-1 list-disc list-inside" data-testid="code-warnings">
           {result.warnings.map((w) => <li key={w}>{w}</li>)}
         </ul>
       )}
       <div className="flex-1 min-h-0" data-testid="code">
-        <Editor language={result.editorLanguage ?? 'typescript'} value={code} theme="vs" options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false, wordWrap: 'on' }}
+        <Editor language={result.editorLanguage ?? 'typescript'} value={code} theme="vs" options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12.5, fontFamily: '"Geist Mono Variable", ui-monospace, monospace', scrollBeyondLastLine: false, wordWrap: 'on' }}
           loading={<pre className="p-2 text-xs">{code}</pre>} />
       </div>
       <pre className="sr-only" data-testid="code-text">{code}</pre>
@@ -384,9 +405,9 @@ function FlowChildren({ results }: { results: NonNullable<Execution['steps'][num
   return (
     <ol className="mt-1 ml-1 border-l-2 border-slate-200 pl-2 space-y-0.5" data-testid="flow-children">
       {results.map((c) => (
-        <li key={c.actionId + c.index} className="flex items-center gap-2 text-[11px]">
-          <span className="text-slate-400 w-5 text-right">{c.index + 1}</span><StatusBadge status={c.status} />
-          {c.healed && <span className="px-1 rounded bg-amber-100 text-amber-800">healed</span>}
+        <li key={c.actionId + c.index} className="flex items-center gap-2 text-2xs">
+          <span className="text-slate-500 w-5 text-right">{c.index + 1}</span><StatusBadge status={c.status} />
+          {c.healed && <span className="px-1 rounded-md bg-amber-100 text-amber-800">healed</span>}
           <ExceptionChip r={c} />
           {c.error && <span className="text-red-700 truncate" title={c.error}>{c.error.split('\n')[0]}</span>}
         </li>
@@ -404,34 +425,36 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
   const on = useFeatures();
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
-  const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
   const failed = execution.steps.find((s) => s.status === 'failed');
   return (
     <div className="p-3 space-y-3 text-sm" data-testid="results">
       <div className="flex items-center gap-2">
         <StatusBadge status={execution.status} />
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
-        {execution.browser && <span data-testid="exec-browser" className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{execution.channel ? CHANNEL_LABEL[execution.channel] : BROWSER_LABEL[execution.browser]}{execution.browserVersion ? ` ${execution.browserVersion.split('.')[0]}` : ''}</span>}
-        {execution.device && <span data-testid="exec-device" className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700" title="Device this run used">📱 {execution.device}</span>}
-        {execution.attempt && execution.attempt > 1 && <span data-testid="exec-attempt" className="text-[11px] px-1.5 rounded bg-amber-100 text-amber-800" title="Whole-test re-run after a failure">Attempt {execution.attempt}</span>}
-        {execution.quarantined && <span data-testid="exec-quarantined" className="text-[11px] px-1.5 rounded bg-slate-600 text-white" title="This test is quarantined: its failures do not fail CI builds or send alerts">Quarantined</span>}
+        {execution.browser && <span data-testid="exec-browser" className="text-2xs px-1.5 rounded-md bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{execution.channel ? CHANNEL_LABEL[execution.channel] : BROWSER_LABEL[execution.browser]}{execution.browserVersion ? ` ${execution.browserVersion.split('.')[0]}` : ''}</span>}
+        {execution.device && <span data-testid="exec-device" className="text-2xs px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700" title="Device this run used"><Icon name="phone" /> {execution.device}</span>}
+        {execution.attempt && execution.attempt > 1 && <span data-testid="exec-attempt" className="text-2xs px-1.5 rounded-md bg-amber-100 text-amber-800" title="Whole-test re-run after a failure">Attempt {execution.attempt}</span>}
+        {execution.quarantined && <span data-testid="exec-quarantined" className="text-2xs px-1.5 rounded-md bg-slate-600 text-white" title="This test is quarantined: its failures do not fail CI builds or send alerts">Quarantined</span>}
         {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
-        {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file">🐞 Write bug report</Btn>}
+        {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file"><Icon name="bugs" /> Write bug report</Btn>}
       </div>
-      <div className="h-2 bg-slate-200 rounded"><div className={`h-2 rounded ${execution.status === 'failed' ? 'bg-red-500' : 'bg-emerald-500'}`} style={{ width: `${pct}%` }} /></div>
+      {/* One tick per step, like the run strips on the Tests page. */}
+      <div className="flex gap-0.5" role="img" aria-label={`${done} of ${execution.steps.length} steps finished`}>
+        {execution.steps.map((s) => <span key={s.actionId} title={`Step ${s.index + 1}: ${s.status}`} className={`h-1.5 min-w-px flex-1 rounded-full ${s.status === 'failed' ? 'bg-red-500' : s.status === 'passed' ? (s.healed ? 'bg-amber-400' : 'bg-emerald-500') : s.status === 'running' ? 'animate-pulse bg-indigo-400' : 'bg-slate-200'}`} />)}
+      </div>
       {failed && (
-        <div className="border border-red-200 bg-red-50 rounded p-2">
+        <div className="border border-red-200 bg-red-50 rounded-md p-2">
           <div className="font-medium text-red-800">Step {failed.index + 1} failed: {actions[failed.index] ? describeAction(actions[failed.index]) : ''}</div>
           <pre className="text-xs text-red-700 whitespace-pre-wrap">{failed.error}</pre>
-          {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded max-h-64" />}
+          {failed.screenshot && <img src={`/artifacts/${failed.screenshot}`} alt="failure screenshot" className="mt-2 border rounded-md max-h-64" />}
         </div>
       )}
-      {execution.retryOf && execution.status === 'passed' && <div data-testid="retry-flaky" className="text-xs border border-amber-200 bg-amber-50 text-amber-900 rounded p-2">Passed on attempt {execution.attempt}, after an earlier attempt failed: recorded as <b>flaky</b> on the dashboard.</div>}
+      {execution.retryOf && execution.status === 'passed' && <div data-testid="retry-flaky" className="text-xs border border-amber-200 bg-amber-50 text-amber-900 rounded-md p-2">Passed on attempt {execution.attempt}, after an earlier attempt failed: recorded as <b>flaky</b> on the dashboard.</div>}
       {execution.retry && execution.status !== 'running' && <div data-testid="retry-note" className="text-xs text-slate-600">{execution.retry.reason}</div>}
       {on('triage') && execution.triage && execution.status !== 'running' && <TriageCard triage={execution.triage} />}
       {execution.serverLogs && execution.status !== 'running' && <ServerLogsCard execution={execution} stepNames={actions.map((a) => a.name || describeAction(a))} />}
       {execution.data && (execution.data.rowLabel || Object.keys(execution.data.generated).length > 0) && (
-        <details className="border border-slate-200 rounded p-2" data-testid="run-data" open={execution.status === 'failed'}>
+        <details className="border border-slate-200 rounded-md p-2" data-testid="run-data" open={execution.status === 'failed'}>
           <summary className="cursor-pointer text-xs text-slate-600">Test data{execution.data.rowLabel ? `: ${execution.data.rowLabel}` : ''} · seed <code data-testid="run-seed">{execution.data.seed}</code></summary>
           <table className="text-xs mt-1"><tbody>
             {Object.entries(execution.data.generated).map(([k, v]) => <tr key={k}><td className="pr-2 font-mono text-slate-500">{'${' + k + '}'}</td><td className="font-mono break-all">{v}</td></tr>)}
@@ -448,21 +471,21 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
         <tbody>
           {execution.steps.map((s) => (
             <tr key={s.actionId} className="border-b border-slate-100">
-              <td className="py-1 pr-2 text-slate-400">{s.index + 1}</td>
+              <td className="py-1 pr-2 text-slate-500">{s.index + 1}</td>
               <td className="pr-2"><StatusBadge status={s.status} /></td>
               <td className="pr-2 truncate max-w-[220px]">{actions[s.index] ? describeAction(actions[s.index]) : s.actionId}</td>
               <td className="pr-2 text-slate-500">{s.durationMs !== undefined ? `${s.durationMs}ms` : ''}</td>
               <td>{s.visual && <VisualChip v={s.visual} />}{s.api?.status !== undefined && <span data-testid="api-status" className={`mr-1 ${s.status === 'failed' ? 'text-red-700' : 'text-emerald-700'}`}>HTTP {s.api.status}</span>}{s.reusedSession ? <span className="text-emerald-700">reused sign-in</span> : s.ai ? <span data-testid="ai-healed" className="text-violet-700" title={`${s.ai.model} (${Math.round(s.ai.confidence * 100)}%): ${s.ai.reasoning}`}>AI-healed</span>
                 : s.healed && <span className="text-amber-700" title={selectorText(s.usedSelector)}>healed</span>}
                 <span className="ml-1"><ExceptionChip r={s} /></span>
-                {!!s.a11yFindings && <span data-testid="step-a11y" className="ml-1 text-sky-800" title={`${s.a11yFindings} new accessibility finding(s) after this step`}>♿ {s.a11yFindings}</span>}</td>
+                {!!s.a11yFindings && <span data-testid="step-a11y" className="ml-1 text-sky-800" title={`${s.a11yFindings} new accessibility finding(s) after this step`}><Icon name="a11y" /> {s.a11yFindings}</span>}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <details>
         <summary className="cursor-pointer text-xs text-slate-600">Execution log ({execution.logs.length})</summary>
-        <pre className="text-[11px] bg-slate-900 text-slate-100 p-2 rounded max-h-64 overflow-auto whitespace-pre-wrap">
+        <pre className="text-2xs bg-slate-900 text-slate-100 p-2 rounded-md max-h-64 overflow-auto whitespace-pre-wrap">
           {execution.logs.map((l) => `${new Date(l.ts).toLocaleTimeString()} ${l.level.toUpperCase()} ${l.message}`).join('\n')}
         </pre>
       </details>
@@ -478,12 +501,12 @@ const TRIAGE_STYLE: Record<string, string> = {
 /** Why the run failed: category, the evidence, who usually owns it and what to do next. */
 function TriageCard({ triage }: { triage: NonNullable<Execution['triage']> }) {
   return (
-    <div className="border border-slate-200 bg-white rounded p-2 space-y-1" data-testid="triage">
+    <div className="border border-slate-200 bg-white rounded-md p-2 space-y-1" data-testid="triage">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className={`text-white text-[11px] uppercase rounded px-1.5 py-0.5 ${TRIAGE_STYLE[triage.category] ?? 'bg-slate-500'}`} data-testid="triage-category">{CATEGORY_LABEL[triage.category]}</span>
+        <span className={`text-white text-2xs uppercase rounded-md px-1.5 py-0.5 ${TRIAGE_STYLE[triage.category] ?? 'bg-slate-500'}`} data-testid="triage-category">{CATEGORY_LABEL[triage.category]}</span>
         <span className="font-medium text-slate-800">{triage.headline}</span>
       </div>
-      <div className="text-[11px] text-slate-500">Why we think so ({triage.confidence} confidence, usually for {triage.owner}):</div>
+      <div className="text-2xs text-slate-500">Why we think so ({triage.confidence} confidence, usually for {triage.owner}):</div>
       <ul className="list-disc pl-5 text-xs text-slate-600">{triage.reasons.slice(0, 4).map((r, i) => <li key={i} className="break-words">{r}</li>)}</ul>
       <div className="text-xs"><b>Next:</b> {triage.nextStep}</div>
     </div>
@@ -494,7 +517,7 @@ function TriageCard({ triage }: { triage: NonNullable<Execution['triage']> }) {
 /** Request, response and checks of each API step in a run. */
 function ApiResults({ execution, actions }: { execution: Execution; actions: Action[] }) {
   return (
-    <div className="border border-slate-200 rounded p-2 space-y-2" data-testid="api-results">
+    <div className="border border-slate-200 rounded-md p-2 space-y-2" data-testid="api-results">
       <div className="font-medium text-slate-800">API calls</div>
       {execution.steps.filter((s) => s.api).map((s) => {
         const r = s.api!;
@@ -506,7 +529,7 @@ function ApiResults({ execution, actions }: { execution: Execution; actions: Act
             </summary>
             <ul className="ml-4 my-1">{r.checks.map((c, i) => <li key={i} className={c.ok ? 'text-emerald-700' : 'text-red-700'}>{c.ok ? '✓' : '✗'} {c.label}{!c.ok && c.actual !== undefined ? ` (got ${c.actual})` : ''}</li>)}</ul>
             {r.extracted && <div className="ml-4">Saved: {Object.entries(r.extracted).map(([k, v]) => <code key={k} className="mr-2">{k} = {v}</code>)}</div>}
-            {r.body !== undefined && <pre className="bg-slate-50 border rounded p-1 max-h-40 overflow-auto whitespace-pre-wrap">{r.body}{r.bodyTruncated ? '\n…' : ''}</pre>}
+            {r.body !== undefined && <pre className="bg-slate-50 border rounded-md p-1 max-h-40 overflow-auto whitespace-pre-wrap">{r.body}{r.bodyTruncated ? '\n…' : ''}</pre>}
           </details>
         );
       })}
@@ -531,14 +554,14 @@ function VisualChip({ v }: { v: NonNullable<Execution['steps'][number]['visual']
 function VisualReviews({ execution, actions, onApprove }: { execution: Execution; actions: Action[]; onApprove?: (stepIndex: number) => void }) {
   const steps = execution.steps.filter((s) => s.visual && s.visual.status !== 'match');
   return (
-    <div className="border border-sky-200 bg-sky-50/50 rounded p-2 space-y-3" data-testid="visual-reviews">
+    <div className="border border-sky-200 bg-sky-50/50 rounded-md p-2 space-y-3" data-testid="visual-reviews">
       <div className="font-medium text-sky-900">Visual snapshots</div>
       {steps.map((s) => {
         const v = s.visual!;
         const img = (label: string, src?: string) => src && (
           <figure className="flex-1 min-w-0">
-            <figcaption className="text-[11px] text-slate-500">{label}</figcaption>
-            <a href={`/artifacts/${src}`} target="_blank" rel="noreferrer"><img src={`/artifacts/${src}`} alt={`${label} for step ${s.index + 1}`} className="border rounded max-h-48 w-full object-contain bg-white" /></a>
+            <figcaption className="text-2xs text-slate-500">{label}</figcaption>
+            <a href={`/artifacts/${src}`} target="_blank" rel="noreferrer"><img src={`/artifacts/${src}`} alt={`${label} for step ${s.index + 1}`} className="border rounded-md max-h-48 w-full object-contain bg-white" /></a>
           </figure>
         );
         return (
@@ -552,7 +575,7 @@ function VisualReviews({ execution, actions, onApprove }: { execution: Execution
               {v.status === 'changed' && (v.sizeChanged ? 'The size changed.' : `${pctText(v.diffRatio)} of pixels differ (limit ${pctText(v.maxDiffRatio)}).`)}
             </div>
             {v.ai && (
-              <div data-testid="visual-ai" className={`text-xs rounded px-2 py-1 ${v.ai.verdict === 'noise' ? 'bg-amber-50 text-amber-900' : 'bg-violet-50 text-violet-900'}`}>
+              <div data-testid="visual-ai" className={`text-xs rounded-md px-2 py-1 ${v.ai.verdict === 'noise' ? 'bg-amber-50 text-amber-900' : 'bg-violet-50 text-violet-900'}`}>
                 <b>{v.ai.verdict === 'noise' ? 'AI: probably noise' : 'AI: real change'}</b> ({Math.round(v.ai.confidence * 100)}%, {v.ai.model}). {v.ai.reasoning}
                 {v.ai.changes.length > 0 && <ul className="list-disc ml-4">{v.ai.changes.map((c, i) => <li key={i}>{c}</li>)}</ul>}
                 {v.passedAsNoise && <div>The step passed because auto mode accepts confident noise. The baseline was not changed.</div>}
@@ -575,27 +598,27 @@ function HealProposals({ execution, actions, onDecide, onAcceptAll }: { executio
   const props = execution.healProposals ?? [];
   const pending = props.filter((p) => p.status === 'pending').length;
   return (
-    <div className="border border-violet-200 bg-violet-50 rounded p-2 space-y-2" data-testid="heal-proposals">
+    <div className="border border-violet-200 bg-violet-50 rounded-md p-2 space-y-2" data-testid="heal-proposals">
       <div className="flex items-center gap-2">
         <span className="font-medium text-violet-900">Locator fixes found during this run ({props.length})</span>
         <div className="flex-1" />
         {pending > 1 && onAcceptAll && <Btn data-testid="heal-accept-all" onClick={onAcceptAll}>Accept all</Btn>}
       </div>
-      <p className="text-[11px] text-violet-800">Accepting saves the new locator as the step's primary (old ones stay as fallbacks) and updates the generated code. Check each one: a healed locator can hide a real bug.</p>
+      <p className="text-2xs text-violet-800">Accepting saves the new locator as the step's primary (old ones stay as fallbacks) and updates the generated code. Check each one: a healed locator can hide a real bug.</p>
       {props.map((p) => {
         const a = actions.find((x) => x.id === p.actionId);
         return (
-          <div key={p.id} className="bg-white border border-violet-100 rounded p-2 text-xs space-y-1" data-testid="heal-proposal">
+          <div key={p.id} className="bg-white border border-violet-100 rounded-md p-2 text-xs space-y-1" data-testid="heal-proposal">
             <div className="flex items-center gap-2">
               <b>Step {p.stepIndex + 1}</b>
               <span className="truncate">{a ? describeAction(a) : p.flowId ? 'a step inside shared steps' : '(step removed)'}</span>
-              {p.flowId && <span className="px-1 rounded bg-sky-100 text-sky-800" data-testid="heal-flow" title="Accepting changes the shared steps, for every test that uses them">🧩 shared steps</span>}
-              <span className={`ml-auto px-1 rounded ${p.source === 'ai' ? 'bg-violet-100 text-violet-800' : 'bg-amber-100 text-amber-800'}`}>{p.source === 'ai' ? `AI ${Math.round((p.confidence ?? 0) * 100)}%` : 'fallback'}</span>
+              {p.flowId && <span className="px-1 rounded-md bg-sky-100 text-sky-800" data-testid="heal-flow" title="Accepting changes the shared steps, for every test that uses them"><Icon name="flows" /> shared steps</span>}
+              <span className={`ml-auto px-1 rounded-md ${p.source === 'ai' ? 'bg-violet-100 text-violet-800' : 'bg-amber-100 text-amber-800'}`}>{p.source === 'ai' ? `AI ${Math.round((p.confidence ?? 0) * 100)}%` : 'fallback'}</span>
             </div>
             {p.previousPrimary && <div className="font-mono text-red-700 line-through truncate" title={selectorText(p.previousPrimary)}>{selectorText(p.previousPrimary)}</div>}
             <div className="font-mono text-emerald-700 truncate" title={selectorText(p.selectors[0])}>{selectorText(p.selectors[0])}</div>
             {p.reasoning && <div className="text-slate-600">{p.reasoning}</div>}
-            {!!p.riskFlags?.length && <div className="text-red-700" data-testid="heal-risk">⚠ Review carefully: {p.riskFlags.join('; ')}</div>}
+            {!!p.riskFlags?.length && <div className="text-red-700" data-testid="heal-risk"><Icon name="warn" /> Review carefully: {p.riskFlags.join('; ')}</div>}
             {p.heldForReview && p.status === 'pending' && <div className="text-amber-800" data-testid="heal-held">Not applied automatically: {p.heldForReview}</div>}
             <div className="flex gap-2">
               {p.status === 'pending' && onDecide ? (<>
@@ -631,7 +654,7 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) onAsk(text); }} />
         <div className="flex gap-2 items-center">
           <Btn variant="primary" data-testid="ai-ask" disabled={busy || !text.trim()} onClick={() => onAsk(text)}>{busy ? 'Thinking…' : 'Propose change'}</Btn>
-          <span className="text-[11px] text-slate-500">Nothing is saved until you accept the diff.</span>
+          <span className="text-2xs text-slate-500">Nothing is saved until you accept the diff.</span>
         </div>
       </div>
       {proposal && (
@@ -645,7 +668,7 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
                 </li>
               ))}
             </ul>
-            {proposal.notes.length > 0 && <div className="text-amber-800 bg-amber-50 rounded p-1">{proposal.notes.map((n, i) => <div key={i}>• {n}</div>)}</div>}
+            {proposal.notes.length > 0 && <div className="text-amber-800 bg-amber-50 rounded-md p-1">{proposal.notes.map((n, i) => <div key={i}>• {n}</div>)}</div>}
             <div className="flex gap-2">
               <Btn variant="primary" data-testid="ai-accept" disabled={bad} title={bad ? 'Some operations are invalid' : undefined} onClick={onAccept}>Accept change</Btn>
               <Btn data-testid="ai-reject" onClick={onReject}>Reject</Btn>
@@ -653,8 +676,8 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
           </div>
           <div className="flex-1 min-h-[260px] border-t border-slate-200" data-testid="ai-diff">
             <DiffEditor language="typescript" original={proposal.codeBefore} modified={proposal.codeAfter} theme="vs"
-              options={{ readOnly: true, renderSideBySide: false, minimap: { enabled: false }, fontSize: 12, scrollBeyondLastLine: false }}
-              loading={<pre className="p-2 text-[11px]">{proposal.diff}</pre>} />
+              options={{ readOnly: true, renderSideBySide: false, minimap: { enabled: false }, fontSize: 12.5, fontFamily: '"Geist Mono Variable", ui-monospace, monospace', scrollBeyondLastLine: false }}
+              loading={<pre className="p-2 text-2xs">{proposal.diff}</pre>} />
           </div>
           <pre className="sr-only" data-testid="ai-diff-text">{proposal.diff}</pre>
         </div>
@@ -669,8 +692,8 @@ export function ExceptionChip({ r }: { r: Pick<StepResult, 'exceptions' | 'conti
   if (!r.exceptions?.length && !r.continued) return null;
   const title = (r.exceptions ?? []).map((h) => `attempt ${h.attempt}: ${h.kinds.join(', ')} → ${h.source} "${h.ruleName}": ${h.outcome}${h.recovery?.length ? ` (${h.recovery.join('; ')})` : ''}`).join('\n');
   return (
-    <span data-testid="step-exceptions" title={title} className={`text-[10px] px-1 rounded ${r.continued ? 'bg-orange-100 text-orange-800' : 'bg-sky-100 text-sky-800'}`}>
-      ⚡ {r.continued ? 'continued' : `handled ${r.exceptions!.length}`}
+    <span data-testid="step-exceptions" title={title} className={`text-3xs px-1 rounded-md ${r.continued ? 'bg-orange-100 text-orange-800' : 'bg-sky-100 text-sky-800'}`}>
+      <Icon name="exceptions" /> {r.continued ? 'continued' : `handled ${r.exceptions!.length}`}
     </span>
   );
 }

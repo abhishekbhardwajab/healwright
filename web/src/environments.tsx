@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import { envApi, type EnvColor, type EnvPreview, type Environment, type EnvironmentInput, type Role } from './api';
@@ -14,7 +15,7 @@ const COLORS: Record<EnvColor, string> = {
 };
 
 export function EnvChip({ env }: { env: Pick<Environment, 'name' | 'color' | 'protected'> }) {
-  return <span className={`text-[11px] px-1.5 py-0.5 rounded border ${COLORS[env.color ?? 'slate']}`}>{env.protected ? '🔒 ' : ''}{env.name}</span>;
+  return <span className={`text-2xs px-1.5 py-0.5 rounded-md border ${COLORS[env.color ?? 'slate']}`}>{env.protected && <><Icon name="lock" /> </>}{env.name}</span>;
 }
 
 const toLines = (v: Record<string, string>) => Object.entries(v).map(([k, x]) => `${k}=${x}`).join('\n');
@@ -47,29 +48,29 @@ export function EnvironmentsPage({ workspace, tests }: { workspace: { id: string
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="environments-page">
-      <div className="max-w-5xl mx-auto space-y-4">
+    <div className="page" data-testid="environments-page">
+      <div className="page-body">
         <PageHeader page="environments">
-          {canEdit && <Btn data-testid="env-export" onClick={() => void download()} title="healwright.environments.json for `healwright run --env <name>` in CI. Secret values are not included.">⬇ File for CI</Btn>}
+          {canEdit && <Btn data-testid="env-export" onClick={() => void download()} title="healwright.environments.json for `healwright run --env <name>` in CI. Secret values are not included."><Icon name="download" /> File for CI</Btn>}
         </PageHeader>
         <p className="text-sm text-slate-600">
           Run the same recorded tests on dev, staging or production without re-recording. An environment swaps the site the test was recorded on
           for its <b>base URL</b>, fills <code>{'${name}'}</code> <b>variables</b>, and supplies <b>secrets</b> (like a staging password) to masked steps.
-          Pick one next to <i>▶ Run test</i>, or in CI with <code>healwright run --env staging</code>.
+          Pick one next to <i><Icon name="play" /> Run test</i>, or in CI with <code>healwright run --env staging</code>.
         </p>
-        {error && <div className="text-xs text-red-700" data-testid="env-error">⚠ {error}</div>}
+        {error && <div className="text-xs text-red-700" data-testid="env-error"><Icon name="warn" /> {error}</div>}
         {notice && <div className="text-xs text-emerald-700" data-testid="env-notice">{notice}</div>}
-        <div className="flex gap-4 items-start">
-          <div className="w-64 space-y-2" data-testid="env-list">
+        <div className="split">
+          <div className="split-list w-64 space-y-2" data-testid="env-list">
             {items.map((e) => (
               <button key={e.id} data-testid="env-row" onClick={() => { setSelected(e.id); setError(null); setNotice(null); }}
-                className={`w-full text-left border rounded p-2 bg-white ${selected === e.id ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'}`}>
-                <div className="flex items-center gap-2"><EnvChip env={e} />{e.isDefault && <span className="text-[11px] text-slate-500">default</span>}</div>
-                <div className="text-[11px] text-slate-500 truncate mt-1">{e.baseUrl ?? 'recorded site'}</div>
-                <div className="text-[11px] text-slate-400">{Object.keys(e.variables).length} variable(s) · {Object.keys(e.secretHints).length} secret(s)</div>
+                className={`w-full text-left border rounded-md p-2 bg-white ${selected === e.id ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'}`}>
+                <div className="flex items-center gap-2"><EnvChip env={e} />{e.isDefault && <span className="text-2xs text-slate-500">default</span>}</div>
+                <div className="text-2xs text-slate-500 truncate mt-1">{e.baseUrl ?? 'recorded site'}</div>
+                <div className="text-2xs text-slate-500">{Object.keys(e.variables).length} variable(s) · {Object.keys(e.secretHints).length} secret(s)</div>
               </button>
             ))}
-            {!items.length && <div className="text-xs text-slate-500 border border-dashed border-slate-300 rounded p-3">No environments yet. Add <b>staging</b> with its URL to start.</div>}
+            {!items.length && <div className="text-xs text-slate-500 border border-dashed border-slate-300 rounded-md p-3">No environments yet. Add <b>staging</b> with its URL to start.</div>}
             {canEdit && <Btn data-testid="env-add" className="w-full" onClick={() => { setSelected('new'); setError(null); setNotice(null); }}>+ Add environment</Btn>}
           </div>
           <div className="flex-1 min-w-0">
@@ -119,8 +120,8 @@ function EnvForm({ workspaceId, existing, owner, readOnly, first, onSaved, onErr
 
   const hints = existing?.secretHints ?? {};
   return (
-    <div className="bg-white border border-slate-200 rounded p-3 space-y-3" data-testid="env-form">
-      {readOnly && existing?.protected && <div className="text-xs bg-red-50 border border-red-200 text-red-800 rounded p-2">🔒 Protected environment: only workspace owners can change it, and every run must confirm it.</div>}
+    <div className="card p-4 space-y-3" data-testid="env-form">
+      {readOnly && existing?.protected && <div className="text-xs bg-red-50 border border-red-200 text-red-800 rounded-md p-2"><Icon name="lock" /> Protected environment: only workspace owners can change it, and every run must confirm it.</div>}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Name"><input data-testid="env-name" className="inp" value={name} disabled={readOnly} placeholder="staging" onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Base URL (the site this environment runs on)"><input data-testid="env-url" className="inp" value={baseUrl} disabled={readOnly} placeholder="https://staging.example.com" onChange={(e) => setBaseUrl(e.target.value)} /></Field>
@@ -145,7 +146,7 @@ function EnvForm({ workspaceId, existing, owner, readOnly, first, onSaved, onErr
             <div className="flex items-center gap-2 text-xs">
               <input data-testid="env-secret-name" className="inp !w-40" placeholder="PASSWORD" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} />
               <input data-testid="env-secret-value" className="inp !w-48" type="password" placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} />
-              <span className="text-slate-400">add a secret</span>
+              <span className="text-slate-500">add a secret</span>
             </div>
           )}
         </div>
@@ -157,13 +158,13 @@ function EnvForm({ workspaceId, existing, owner, readOnly, first, onSaved, onErr
           </select>
         </label>
         <label className="flex items-center gap-1"><input data-testid="env-default" type="checkbox" checked={isDefault} disabled={readOnly} onChange={(e) => setIsDefault(e.target.checked)} /> Use by default for runs</label>
-        <label className={`flex items-center gap-1 ${owner ? '' : 'text-slate-400'}`} title={owner ? '' : 'Only workspace owners can protect an environment'}>
+        <label className={`flex items-center gap-1 ${owner ? '' : 'text-slate-500'}`} title={owner ? '' : 'Only workspace owners can protect an environment'}>
           <input data-testid="env-protected" type="checkbox" checked={prot} disabled={!owner || readOnly} onChange={(e) => setProt(e.target.checked)} /> Protected (production): runs must confirm
         </label>
       </div>
       {!readOnly && (
         <div className="flex gap-2 justify-end">
-          {onDelete && <Btn variant="danger" onClick={onDelete}>Delete</Btn>}
+          {onDelete && <Btn variant="remove" onClick={onDelete}>Delete</Btn>}
           {onCancel && <Btn onClick={onCancel}>Cancel</Btn>}
           <Btn data-testid="env-save" variant="primary" disabled={busy || !name.trim()} onClick={() => void save()}>{existing ? 'Save changes' : 'Add environment'}</Btn>
         </div>
@@ -179,7 +180,7 @@ function PreviewBox({ env, tests }: { env: Environment; tests: TestCase[] }) {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { setP(null); setErr(null); if (testId) envApi.preview(testId, env.id).then(setP).catch((e) => setErr(e.message)); }, [testId, env.id, env.updatedAt]);
   return (
-    <div className="bg-white border border-slate-200 rounded p-3 mt-3 space-y-2 text-xs" data-testid="env-preview">
+    <div className="card p-4 mt-3 space-y-2 text-xs" data-testid="env-preview">
       <div className="flex items-center gap-2">
         <span className="font-medium text-sm">Check a test against {env.name}</span>
         <select data-testid="env-preview-test" className="inp !w-64" value={testId} onChange={(e) => setTestId(e.target.value)}>
@@ -187,14 +188,14 @@ function PreviewBox({ env, tests }: { env: Environment; tests: TestCase[] }) {
           {tests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
       </div>
-      {err && <div className="text-red-700">⚠ {err}</div>}
+      {err && <div className="text-red-700"><Icon name="warn" /> {err}</div>}
       {p && (
         <>
           <div>Recorded on <code>{p.recordedOn ?? '?'}</code> → runs on <code data-testid="env-preview-runs-on">{p.runsOn ?? '?'}</code></div>
-          {p.urls.length > 0 && <ul className="list-disc pl-5 text-slate-600">{p.urls.map((u) => <li key={u.step}>Step {u.step}: {u.from === u.to ? <code>{u.to}</code> : <><code className="line-through text-slate-400">{u.from}</code> → <code>{u.to}</code></>}</li>)}</ul>}
+          {p.urls.length > 0 && <ul className="list-disc pl-5 text-slate-600">{p.urls.map((u) => <li key={u.step}>Step {u.step}: {u.from === u.to ? <code>{u.to}</code> : <><code className="line-through text-slate-500">{u.from}</code> → <code>{u.to}</code></>}</li>)}</ul>}
           {p.variables.length > 0 && (
             <table className="w-full"><tbody>
-              {p.variables.map((v) => <tr key={v.name} className="border-t border-slate-100"><td className="py-0.5"><code>{'${' + v.name + '}'}</code></td><td>{v.value ?? <span className="text-red-700">not set</span>}</td><td className="text-slate-400">{v.from}</td></tr>)}
+              {p.variables.map((v) => <tr key={v.name} className="border-t border-slate-100"><td className="py-0.5"><code>{'${' + v.name + '}'}</code></td><td>{v.value ?? <span className="text-red-700">not set</span>}</td><td className="text-slate-500">{v.from}</td></tr>)}
             </tbody></table>
           )}
           {p.missingSecrets.length > 0
@@ -222,10 +223,10 @@ export function EnvRunPicker({ workspaceId, refreshKey, value, confirmed, onChan
       <select data-testid="run-env" className="inp !w-36 !py-0.5 text-xs" value={value ?? (def ? def.id : '')} title="Where to run: the recorded site, or an environment"
         onChange={(e) => onChange(e.target.value, false)}>
         <option value="">recorded site</option>
-        {items.map((e) => <option key={e.id} value={e.id}>{e.protected ? '🔒 ' : ''}{e.name}{e.isDefault ? ' (default)' : ''}</option>)}
+        {items.map((e) => <option key={e.id} value={e.id}>{e.name}{e.protected ? ' (protected)' : ''}{e.isDefault ? ' (default)' : ''}</option>)}
       </select>
       {chosen?.protected && (
-        <label className="text-[11px] text-red-700 flex items-center gap-0.5" title={`${chosen.name} is protected: confirm you mean to run against it`}>
+        <label className="text-2xs text-red-700 flex items-center gap-0.5" title={`${chosen.name} is protected: confirm you mean to run against it`}>
           <input data-testid="run-env-confirm" type="checkbox" checked={confirmed} onChange={(e) => onChange(value ?? chosen.id, e.target.checked)} />sure?
         </label>
       )}

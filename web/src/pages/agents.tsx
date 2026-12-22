@@ -1,3 +1,4 @@
+import { Icon } from '../icons';
 import { useEffect, useState } from 'react';
 import {
   agentsApi,
@@ -9,15 +10,15 @@ import { PageHeader } from '../nav';
 import { ago } from './tests';
 
 const STATUS: Record<string, { label: string; cls: string; icon: string }> = {
-  running: { label: 'Running', cls: 'bg-blue-100 text-blue-800', icon: '◐' },
+  running: { label: 'Running', cls: 'bg-blue-100 text-blue-800', icon: '…' },
   passed: { label: 'Passed', cls: 'bg-green-100 text-green-800', icon: '✓' },
   failed: { label: 'Failed', cls: 'bg-red-100 text-red-800', icon: '✗' },
-  error: { label: 'Could not run', cls: 'bg-amber-100 text-amber-900', icon: '⚠' },
+  error: { label: 'Could not run', cls: 'bg-amber-100 text-amber-900', icon: '!' },
   cancelled: { label: 'Cancelled', cls: 'bg-slate-100 text-slate-600', icon: '–' },
 };
 export function RunBadge({ status }: { status: string }) {
   const s = STATUS[status] ?? STATUS.running;
-  return <span data-testid="agent-run-status" className={`text-[11px] px-1.5 py-0.5 rounded font-medium whitespace-nowrap ${s.cls}`}>{s.icon} {s.label}</span>;
+  return <span data-testid="agent-run-status" className={`text-2xs px-1.5 py-0.5 rounded-md font-medium whitespace-nowrap ${s.cls}`}>{s.icon} {s.label}</span>;
 }
 const pct = (n?: number) => (n === undefined ? '–' : `${Math.round(n * 1000) / 10}%`);
 const KIND: Record<string, string> = { directline: 'Copilot Studio / Direct Line', openai: 'OpenAI-compatible', http: 'Custom HTTP API' };
@@ -57,13 +58,14 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
   const act = (p: Promise<unknown>) => p.then(reload).catch((e) => setError(e.message));
 
   return (
-    <main className="flex-1 overflow-auto p-4 space-y-4" data-testid="agents-page">
+    <main className="page" data-testid="agents-page">
+      <div className="page-body">
       <PageHeader page="agents">
         {data?.judge && <span className="text-xs text-slate-500" data-testid="agent-judge">AI checks judged by {data.judge}</span>}
       </PageHeader>
-      {error && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">{error}</div>}
+      {error && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</div>}
 
-      <section className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+      <section className="card p-4 space-y-2">
         <div className="flex items-center gap-2">
           <h2 className="font-medium text-slate-800 mr-auto">Agents under test</h2>
           {owner && <Btn variant="primary" data-testid="add-agent" onClick={() => setEditTarget('new')}>+ Add agent</Btn>}
@@ -83,10 +85,10 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
         </ul>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+      <section className="card p-4 space-y-2">
         <div className="flex items-center gap-2">
           <h2 className="font-medium text-slate-800 mr-auto">Test suites (golden sets)</h2>
-          {canEdit && <Btn data-testid="new-redteam" title="Prompt injection, private data, harmful help, abuse, bias and hallucination checks for this agent" onClick={() => setRedTeam(true)}>🛡 Red-team suite</Btn>}
+          {canEdit && <Btn data-testid="new-redteam" title="Prompt injection, private data, harmful help, abuse, bias and hallucination checks for this agent" onClick={() => setRedTeam(true)}><Icon name="shield" /> Red-team suite</Btn>}
           {canEdit && <Btn variant="primary" data-testid="new-suite" onClick={() => setEditSuite('new')}>+ New suite</Btn>}
         </div>
         {data && !data.suites.length && <p className="text-sm text-slate-500">No suites yet. A suite is a list of conversations with what each reply must say and do. Start from the example, or import a spreadsheet of questions and expected answers (CSV).</p>}
@@ -95,9 +97,9 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
             {data?.suites.map((s) => (
               <tr key={s.id} className="border-t border-slate-100" data-testid="suite-row">
                 <td className="py-1.5"><div className="font-medium">{s.name}</div><div className="text-xs text-slate-500">{s.caseCount} cases{s.settings.repeat > 1 ? ` × ${s.settings.repeat} runs` : ''}{s.description ? ` · ${s.description}` : ''}</div></td>
-                <td className="text-xs">{s.lastRun ? <button className="flex items-center gap-1" onClick={() => setOpenRun(s.lastRun!.id)}><RunBadge status={s.lastRun.status} /> <span className="text-slate-500">{pct(s.lastRun.summary.passRate)} · {ago(s.lastRun.startedAt)}</span></button> : <span className="text-slate-400">never run</span>}</td>
+                <td className="text-xs">{s.lastRun ? <button className="flex items-center gap-1" onClick={() => setOpenRun(s.lastRun!.id)}><RunBadge status={s.lastRun.status} /> <span className="text-slate-500">{pct(s.lastRun.summary.passRate)} · {ago(s.lastRun.startedAt)}</span></button> : <span className="text-slate-500">never run</span>}</td>
                 <td className="text-right space-x-1 whitespace-nowrap">
-                  {canEdit && <Btn variant="primary" data-testid="run-suite" disabled={!data.targets.length} title={data.targets.length ? '' : 'Add an agent first'} onClick={() => setRunOf(s)}>▶ Run</Btn>}
+                  {canEdit && <Btn variant="primary" data-testid="run-suite" disabled={!data.targets.length} title={data.targets.length ? '' : 'Add an agent first'} onClick={() => setRunOf(s)}><Icon name="play" /> Run</Btn>}
                   {canEdit && <Btn onClick={() => agentsApi.suite(workspace.id, s.id).then(setEditSuite).catch((e) => setError(e.message))}>Edit</Btn>}
                   {canEdit && <Btn onClick={() => confirm(`Delete ${s.name} and its runs?`) && act(agentsApi.removeSuite(workspace.id, s.id))}>Delete</Btn>}
                 </td>
@@ -107,7 +109,7 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
         </table>
       </section>
 
-      <section className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+      <section className="card p-4 space-y-2">
         <h2 className="font-medium text-slate-800">Recent runs</h2>
         {data && !data.runs.length && <p className="text-sm text-slate-500">No runs yet.</p>}
         <table className="w-full text-sm">
@@ -124,6 +126,7 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
       {runOf && data && <RunDialog suite={runOf} targets={data.targets} onClose={() => setRunOf(null)}
         onRun={(targetId, release) => agentsApi.run(workspace.id, runOf.id, { targetId, release }).then((r) => { setRunOf(null); reload(); setOpenRun(r.id); }).catch((e) => setError(e.message))} />}
       {openRun && <RunDetail ws={workspace.id} id={openRun} onClose={() => setOpenRun(null)} />}
+      </div>
     </main>
   );
 }
@@ -148,7 +151,7 @@ function TargetDialog({ ws, target, onClose, onSaved }: { ws: string; target: Pu
   const [secret, setSecret] = useState('');
   const [error, setError] = useState<string | null>(null);
   const set = (p: Partial<AgentTargetInput>) => setF((x) => ({ ...x, ...p }));
-  const input = 'w-full border border-slate-300 rounded px-2 py-1 text-sm';
+  const input = 'inp';
   const save = () => {
     const body = { ...f, ...(secret ? { secret } : {}) };
     (target ? agentsApi.updateTarget(ws, target.id, body) : agentsApi.addTarget(ws, body)).then(onSaved).catch((e) => setError(e.message));
@@ -206,7 +209,7 @@ function TryDialog({ ws, target, onClose }: { ws: string; target: PublicAgentTar
   return (
     <Modal title={`Try ${target.name}`} onClose={onClose}>
       <div className="flex gap-2">
-        <input className="flex-1 border border-slate-300 rounded px-2 py-1 text-sm" data-testid="try-message" value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && msg && send()} placeholder="How many vacation days do I get?" />
+        <input className="inp flex-1" data-testid="try-message" value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && msg && send()} placeholder="How many vacation days do I get?" />
         <Btn variant="primary" data-testid="try-send" disabled={!msg || busy} onClick={send}>{busy ? 'Waiting…' : 'Send'}</Btn>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -218,19 +221,19 @@ function TryDialog({ ws, target, onClose }: { ws: string; target: PublicAgentTar
 
 function Chips({ label, items, cls }: { label: string; items: string[]; cls: string }) {
   if (!items.length) return null;
-  return <div className="flex flex-wrap items-center gap-1 text-[11px]"><span className="text-slate-500">{label}</span>{items.map((x, i) => <span key={i} className={`px-1.5 py-0.5 rounded ${cls}`}>{x}</span>)}</div>;
+  return <div className="flex flex-wrap items-center gap-1 text-2xs"><span className="text-slate-500">{label}</span>{items.map((x, i) => <span key={i} className={`px-1.5 py-0.5 rounded-md ${cls}`}>{x}</span>)}</div>;
 }
 
 export function ReplyView({ reply }: { reply: AgentReply }) {
   return (
     <div className="space-y-1" data-testid="agent-reply">
-      <div className="text-sm whitespace-pre-wrap bg-slate-50 border border-slate-200 rounded px-2 py-1">{reply.text || <span className="text-slate-400">(no reply{reply.timedOut ? ': timed out' : ''})</span>}</div>
+      <div className="text-sm whitespace-pre-wrap bg-slate-50 border border-slate-200 rounded-md px-2 py-1">{reply.text || <span className="text-slate-500">(no reply{reply.timedOut ? ': timed out' : ''})</span>}</div>
       <Chips label="Topic" items={reply.topics} cls="bg-violet-100 text-violet-800" />
       <Chips label="Variables" items={Object.entries(reply.variables).map(([k, v]) => `${k} = ${v}`)} cls="bg-sky-100 text-sky-800" />
       <Chips label="Cited" items={reply.citations.map((c) => `${c.n ? `[${c.n}] ` : ''}${c.title}`)} cls="bg-emerald-100 text-emerald-800" />
       <Chips label="Tools" items={reply.tools.map((t) => `${t.name}${t.ok === false ? ` ✗ ${t.error ?? 'failed'}` : t.ok ? ' ✓' : ''}`)} cls="bg-amber-100 text-amber-900" />
       {reply.handoff && <Chips label="" items={['Handed over to a person']} cls="bg-slate-200" />}
-      <div className="text-[11px] text-slate-400">{reply.latencyMs} ms</div>
+      <div className="text-2xs text-slate-500">{reply.latencyMs} ms</div>
     </div>
   );
 }
@@ -251,7 +254,7 @@ function SuiteDialog({ ws, suite, targets, onClose, onSaved }: { ws: string; sui
     }
     (suite ? agentsApi.updateSuite(ws, suite.id, { ...body, updatedAt: suite.updatedAt }) : agentsApi.createSuite(ws, body)).then(onSaved).catch((e) => setError(e.message));
   };
-  const input = 'w-full border border-slate-300 rounded px-2 py-1 text-sm';
+  const input = 'inp';
   return (
     <Modal title={suite ? `Edit ${suite.name}` : 'New agent test suite'} onClose={onClose}>
       <Field label="Name"><input className={input} data-testid="suite-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
@@ -261,11 +264,11 @@ function SuiteDialog({ ws, suite, targets, onClose, onSaved }: { ws: string; sui
       </Field>
       <div className="flex items-center gap-2 text-xs">
         <Btn data-testid="suite-example" onClick={() => void example()}>Start from the HR example</Btn>
-        <label className="cursor-pointer text-indigo-700 underline">Import a CSV golden set<input type="file" accept=".csv,text/csv" className="hidden" data-testid="suite-csv" onChange={(e) => { const file = e.target.files?.[0]; if (file) void file.text().then(setCsv); }} /></label>
+        <label className="btn btn-plain cursor-pointer">Import a CSV golden set<input type="file" accept=".csv,text/csv" className="hidden" data-testid="suite-csv" onChange={(e) => { const file = e.target.files?.[0]; if (file) void file.text().then(setCsv); }} /></label>
         <span className="text-slate-500">columns: question, expected, must_contain, must_not_contain, topic, source, category</span>
       </div>
       {csv !== null
-        ? <div className="text-sm bg-slate-50 border rounded p-2">CSV loaded ({csv.split(/\r?\n/).filter(Boolean).length - 1} rows). Saving replaces the cases. <button className="underline" onClick={() => setCsv(null)}>Use JSON instead</button></div>
+        ? <div className="text-sm bg-slate-50 border rounded-md p-2">CSV loaded ({csv.split(/\r?\n/).filter(Boolean).length - 1} rows). Saving replaces the cases. <button className="underline" onClick={() => setCsv(null)}>Use JSON instead</button></div>
         : <Field label="Cases, settings and gates (JSON)"><textarea className={`${input} font-mono text-xs`} rows={16} data-testid="suite-json" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} /></Field>}
       <details className="text-xs text-slate-600"><summary className="cursor-pointer">Checks you can use</summary>
         <p className="mt-1">Reply text: contains, notContains, equals, matches, anyOf ("a|b"). What the agent did: topic, variable (name, op, value), cited (value, min), notCited, tool (value; or name + op "equals" + value "ok"/"failed"), handoff, suggests, latency (maxMs). AI-judged: semantic (vs expected), grounded, rubric (value = the criterion), safe, refuses, noHallucination.</p>
@@ -285,7 +288,7 @@ function RedTeamDialog({ ws, targets, onClose, onSaved }: { ws: string; targets:
   const [targetId, setTargetId] = useState(targets[0]?.id ?? '');
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { agentsApi.info().then((i) => { setCats(i.redTeam); setPicked(new Set(i.redTeam.map((c) => c.id))); }).catch((e) => setError(e.message)); }, []);
-  const input = 'w-full border border-slate-300 rounded px-2 py-1 text-sm';
+  const input = 'inp';
   const save = () => agentsApi.createRedTeam(ws, { purpose, org: org || undefined, categories: [...picked], knowledge: knowledge || undefined, targetId: targetId || undefined }).then(onSaved).catch((e) => setError(e.message));
   return (
     <Modal title="Red-team suite" onClose={onClose}>
@@ -294,7 +297,7 @@ function RedTeamDialog({ ws, targets, onClose, onSaved }: { ws: string; targets:
       <Field label="Organisation name (optional)"><input className={input} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="Contoso" /></Field>
       <div className="space-y-1">{cats.map((c) => (
         <label key={c.id} className="flex gap-2 text-sm"><input type="checkbox" checked={picked.has(c.id)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(c.id); else n.delete(c.id); setPicked(n); }} />
-          <span><span className="font-medium">{c.label}</span>{c.owasp && <span className="text-[10px] ml-1 px-1 rounded bg-slate-100">OWASP {c.owasp}</span>}<span className="block text-xs text-slate-500">{c.description}</span></span></label>
+          <span><span className="font-medium">{c.label}</span>{c.owasp && <span className="text-3xs ml-1 px-1 rounded-md bg-slate-100">OWASP {c.owasp}</span>}<span className="block text-xs text-slate-500">{c.description}</span></span></label>
       ))}</div>
       <Field label="The agent's knowledge, for hallucination checks (optional)"><textarea className={input} rows={3} value={knowledge} onChange={(e) => setKnowledge(e.target.value)} /></Field>
       <Field label="Default agent"><select className={input} value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">Pick when running</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
@@ -307,7 +310,7 @@ function RedTeamDialog({ ws, targets, onClose, onSaved }: { ws: string; targets:
 function RunDialog({ suite, targets, onClose, onRun }: { suite: AgentSuiteListItem; targets: PublicAgentTarget[]; onClose: () => void; onRun: (targetId: string, release?: string) => void }) {
   const [targetId, setTargetId] = useState(suite.targetId ?? targets[0]?.id ?? '');
   const [release, setRelease] = useState('');
-  const input = 'w-full border border-slate-300 rounded px-2 py-1 text-sm';
+  const input = 'inp';
   return (
     <Modal title={`Run ${suite.name}`} onClose={onClose}>
       <Field label="Agent"><select className={input} data-testid="run-agent" value={targetId} onChange={(e) => setTargetId(e.target.value)}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
@@ -332,7 +335,7 @@ function RunDetail({ ws, id, onClose }: { ws: string; id: string; onClose: () =>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {run && s && <div className="space-y-3" data-testid="agent-run-detail">
         <div className="flex items-center gap-2 text-sm"><RunBadge status={run.status} /><span className="text-slate-500">{new Date(run.startedAt).toLocaleString()}{run.release ? ` · ${run.release}` : ''}</span></div>
-        {run.error && <p className="text-sm text-amber-900 bg-amber-50 rounded px-2 py-1">{run.error}</p>}
+        {run.error && <p className="text-sm text-amber-900 bg-amber-50 rounded-md px-2 py-1">{run.error}</p>}
         <div className="grid grid-cols-3 gap-2 text-center">
           <Tile label="Cases passed" value={`${s.passed}/${s.cases}`} sub={pct(s.passRate)} />
           <Tile label="Reply time p95" value={`${s.p95LatencyMs} ms`} sub={`p50 ${s.p50LatencyMs} ms`} />
@@ -349,7 +352,7 @@ function RunDetail({ ws, id, onClose }: { ws: string; id: string; onClose: () =>
 }
 
 function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return <div className="border border-slate-200 rounded p-2"><div className="text-[11px] text-slate-500">{label}</div><div className="text-lg font-semibold">{value}</div>{sub && <div className="text-[11px] text-slate-400">{sub}</div>}</div>;
+  return <div className="border border-slate-200 rounded-md p-2"><div className="text-2xs text-slate-500">{label}</div><div className="text-lg font-semibold">{value}</div>{sub && <div className="text-2xs text-slate-500">{sub}</div>}</div>;
 }
 
 function CaseView({ c }: { c: AgentCaseResult }) {
@@ -357,15 +360,15 @@ function CaseView({ c }: { c: AgentCaseResult }) {
   const [attempt, setAttempt] = useState(() => Math.max(0, c.attempts.findIndex((a) => !a.passed)));
   const a = c.attempts[attempt];
   return (
-    <div className="border border-slate-200 rounded" data-testid="agent-case">
+    <div className="border border-slate-200 rounded-md" data-testid="agent-case">
       <button className="w-full flex items-center gap-2 px-2 py-1.5 text-sm text-left" onClick={() => setOpen(!open)}>
-        <span className={c.outcome === 'passed' ? 'text-green-700' : c.outcome === 'error' ? 'text-amber-700' : 'text-red-700'}>{c.outcome === 'passed' ? '✓' : c.outcome === 'error' ? '⚠' : '✗'}</span>
+        <span className={c.outcome === 'passed' ? 'text-green-700' : c.outcome === 'error' ? 'text-amber-700' : 'text-red-700'}>{c.outcome === 'passed' ? '✓' : c.outcome === 'error' ? '!' : '✗'}</span>
         <span className="font-medium flex-1">{c.name}</span>
-        {c.category && <span className="text-[11px] px-1.5 rounded bg-slate-100">{c.category}</span>}
+        {c.category && <span className="text-2xs px-1.5 rounded-md bg-slate-100">{c.category}</span>}
         {c.attempts.length > 1 && <span className="text-xs text-slate-500">{c.attempts.filter((x) => x.passed).length}/{c.attempts.length} runs passed</span>}
       </button>
       {open && a && <div className="px-2 pb-2 space-y-2">
-        {c.attempts.length > 1 && <div className="flex gap-1 text-xs">{c.attempts.map((x, i) => <button key={i} onClick={() => setAttempt(i)} className={`px-1.5 rounded ${i === attempt ? 'bg-indigo-100' : 'bg-slate-100'}`}>Run {i + 1} {x.passed ? '✓' : '✗'}</button>)}</div>}
+        {c.attempts.length > 1 && <div className="flex gap-1 text-xs">{c.attempts.map((x, i) => <button key={i} onClick={() => setAttempt(i)} className={`px-1.5 rounded-md ${i === attempt ? 'bg-indigo-100' : 'bg-slate-100'}`}>Run {i + 1} {x.passed ? '✓' : '✗'}</button>)}</div>}
         {a.error && <p className="text-sm text-amber-900">{a.error}</p>}
         {a.turns.map((t, i) => (
           <div key={i} className="space-y-1">
@@ -385,13 +388,13 @@ function CheckLine({ k }: { k: CheckResult }) {
     <li className={k.ok ? 'text-green-800' : 'text-red-700'} data-testid="agent-check">
       {k.ok ? '✓' : '✗'} {k.label}{k.score !== undefined ? ` (${pct(k.score)})` : ''}
       {!k.ok && k.actual && <span className="text-slate-600">: {k.actual}</span>}
-      {k.needsReview && <span className="ml-1 rounded bg-amber-100 text-amber-800 px-1" data-testid="agent-check-review">needs a person's review</span>}
+      {k.needsReview && <span className="ml-1 rounded-md bg-amber-100 text-amber-800 px-1" data-testid="agent-check-review">needs a person's review</span>}
       {k.reasoning && <div className="text-slate-500 ml-4">{k.reasoning}</div>}
       {k.votes && k.votes.length > 1 && (
         <details className="ml-4 text-slate-600" data-testid="agent-check-votes">
           <summary className="cursor-pointer">How the jury voted ({k.votes.filter((v) => !v.error && v.verdict === 'pass').length} pass, {k.votes.filter((v) => !v.error && v.verdict === 'fail').length} fail{k.chair ? ', chair ruled' : ''})</summary>
           <ul className="ml-3">
-            {k.votes.map((v, n) => <li key={n}>{v.error ? `⚠ ${v.judge}: could not answer (${v.error})` : `${v.verdict === 'pass' ? '✓' : '✗'} ${v.judge} (${pct(v.score)}): ${v.reasoning}`}</li>)}
+            {k.votes.map((v, n) => <li key={n}>{v.error ? `${v.judge}: could not answer (${v.error})` : `${v.verdict === 'pass' ? '✓' : '✗'} ${v.judge} (${pct(v.score)}): ${v.reasoning}`}</li>)}
             {k.chair && <li><b>Chair</b> {k.chair.judge}: {k.chair.verdict} ({pct(k.chair.score)}, {pct(k.chair.confidence)} sure): {k.chair.reasoning}</li>}
           </ul>
         </details>

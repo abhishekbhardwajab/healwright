@@ -1,3 +1,4 @@
+import { Icon } from '../icons';
 import { useEffect, useMemo, useState } from 'react';
 import { integrationsApi, scriptsApi, type Integration, type PublicSuite, type RuntimePreset, type ScriptRun, type ScriptRunSummary, type SuiteInput, type SuiteNotify, type Workspace } from '../api';
 import { Btn, Field, Modal } from '../panels';
@@ -17,7 +18,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 export function RunBadge({ status }: { status: string }) {
   const s = STATUS[status] ?? STATUS.queued;
-  return <span data-testid="script-run-status" className={`text-[11px] px-1.5 py-0.5 rounded font-medium whitespace-nowrap ${s.cls}`}>{s.label}</span>;
+  return <span data-testid="script-run-status" className={`text-2xs px-1.5 py-0.5 rounded-md font-medium whitespace-nowrap ${s.cls}`}>{s.label}</span>;
 }
 
 const CRON_PRESETS: Array<[string, string]> = [
@@ -63,35 +64,35 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
   const suiteName = (id: string) => suites?.find((s) => s.id === id)?.name ?? 'Deleted suite';
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50" data-testid="scripts-page">
-      <div className="max-w-6xl mx-auto p-4 space-y-4">
+    <div className="page" data-testid="scripts-page">
+      <div className="page-body">
         <PageHeader page="scripts">
-          {info && <span className="text-xs text-slate-500" title={info.executor.description}>Runs in: {info.executor.id === 'docker' ? '🐳 Docker' : '💻 this machine'}{info.running ? ` · ${info.running} running` : ''}{info.queued ? ` · ${info.queued} waiting` : ''}</span>}
+          {info && <span className="text-xs text-slate-500" title={info.executor.description}>Runs in: {info.executor.id === 'docker' ? 'Docker' : 'this machine'}{info.running ? ` · ${info.running} running` : ''}{info.queued ? ` · ${info.queued} waiting` : ''}</span>}
           {owner && <Btn variant="primary" data-testid="new-suite" onClick={() => setEditing('new')}>+ Add a suite</Btn>}
         </PageHeader>
-        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2" role="alert">⚠ {error}</div>}
+        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2" role="alert"><Icon name="warn" /> {error}</div>}
 
         {suites && suites.length === 0 && <Empty info={info} owner={owner} onNew={() => setEditing('new')} />}
 
         {suites && suites.length > 0 && (
-          <div className="grid gap-3 md:grid-cols-2" data-testid="suite-list">
+          <div className="grid gap-3 @3xl:grid-cols-2" data-testid="suite-list">
             {suites.map((s) => (
               <div key={s.id} data-testid="suite-card" className={`bg-white border rounded-lg p-3 space-y-2 ${selected === s.id ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-slate-200'}`}>
                 <div className="flex items-start gap-2">
                   <div className="flex-1 min-w-0">
                     <button className="font-medium text-left hover:underline" onClick={() => setSelected(selected === s.id ? null : s.id)}>{s.name}</button>
-                    {!s.enabled && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">Off</span>}
+                    {!s.enabled && <span className="ml-2 text-3xs px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500">Off</span>}
                     <div className="text-xs text-slate-500 truncate">{[s.framework, info?.runtimes.find((r) => r.id === s.runtime)?.label.split(' (')[0], sourceText(s)].filter(Boolean).join(' · ')}</div>
                   </div>
                   {s.lastRun && <RunBadge status={s.lastRun.status} />}
                 </div>
                 <div className="text-xs text-slate-600 space-y-0.5">
-                  <div>⏱ {s.schedules.filter((x) => x.enabled).length ? s.schedules.filter((x) => x.enabled).map((x) => <ScheduleText key={x.id} cron={x.cron} tz={x.timezone} next={x.nextRunAt} />) : <span className="text-slate-400">No schedule: runs when someone presses Run</span>}</div>
-                  <div>📣 {s.notify.length ? s.notify.map((n) => integrations.find((i) => i.id === n.integrationId)?.name ?? 'destination').join(', ') : <span className="text-slate-400">No destinations</span>}</div>
+                  <div><Icon name="clock" /> {s.schedules.filter((x) => x.enabled).length ? s.schedules.filter((x) => x.enabled).map((x) => <ScheduleText key={x.id} cron={x.cron} tz={x.timezone} next={x.nextRunAt} />) : <span className="text-slate-500">No schedule: runs when someone presses Run</span>}</div>
+                  <div><Icon name="megaphone" /> {s.notify.length ? s.notify.map((n) => integrations.find((i) => i.id === n.integrationId)?.name ?? 'destination').join(', ') : <span className="text-slate-500">No destinations</span>}</div>
                   {s.lastRun && <div className="text-slate-500">Last run {ago(s.lastRun.at)}{s.lastRun.totals?.total ? `: ${s.lastRun.totals.passed + s.lastRun.totals.flaky}/${s.lastRun.totals.total - s.lastRun.totals.skipped} passed` : ''}</div>}
                 </div>
                 <div className="flex gap-2">
-                  {canRun && <Btn data-testid="run-suite" disabled={!s.enabled} onClick={() => void runNow(s)}>▶ Run now</Btn>}
+                  {canRun && <Btn data-testid="run-suite" disabled={!s.enabled} onClick={() => void runNow(s)}><Icon name="play" /> Run now</Btn>}
                   {owner && <Btn data-testid="edit-suite" onClick={() => setEditing(s)}>Edit</Btn>}
                   <Btn variant="ghost" onClick={() => setSelected(selected === s.id ? null : s.id)}>{selected === s.id ? 'All runs' : 'History'}</Btn>
                 </div>
@@ -101,12 +102,12 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
         )}
 
         {suites && suites.length > 0 && (
-          <div className="bg-white border border-slate-200 rounded-lg" data-testid="script-runs">
+          <div className="card" data-testid="script-runs">
             <div className="px-3 py-2 border-b border-slate-100 text-sm font-medium flex items-center gap-2">
               {selected ? `Runs of ${suiteName(selected)}` : 'Recent runs'}
               {selected && <button className="text-xs text-indigo-700 hover:underline" onClick={() => setSelected(null)}>show all</button>}
             </div>
-            {runs.length === 0 && <p className="px-3 py-4 text-sm text-slate-500">No runs yet. Press ▶ Run now, or add a schedule.</p>}
+            {runs.length === 0 && <p className="px-3 py-4 text-sm text-slate-500">No runs yet. Press Run now, or add a schedule.</p>}
             <div className="divide-y divide-slate-100">
               {runs.map((r) => (
                 <div key={r.id}>
@@ -114,12 +115,12 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
                     <span className="w-24"><RunBadge status={r.status} /></span>
                     <span className="flex-1 min-w-0">
                       <span className="text-sm font-medium">{r.suiteName}</span>
-                      <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{r.trigger === 'schedule' ? '⏱ scheduled' : r.trigger === 'api' ? 'API' : r.trigger === 'local' ? `💻 from IDE${r.local?.label ? `: ${r.local.label}` : ''}` : 'by hand'}</span>
+                      <span className="ml-2 text-3xs px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">{r.trigger === 'schedule' ? 'scheduled' : r.trigger === 'api' ? 'API' : r.trigger === 'local' ? `from IDE${r.local?.label ? `: ${r.local.label}` : ''}` : 'by hand'}</span>
                       {(r.reason || r.failures.length > 0) && <span className="block text-xs text-red-700 truncate">{r.failures.length ? `✗ ${r.failures.join(', ')}` : r.reason}</span>}
                     </span>
                     <span className="text-xs text-slate-600 w-28 text-right">{r.totals?.total ? `${r.totals.passed + r.totals.flaky}/${r.totals.total - r.totals.skipped} passed` : ''}</span>
                     <span className="text-xs text-slate-500 w-16 text-right">{r.startedAt ? dur((r.finishedAt ?? Date.now()) - r.startedAt) : '–'}</span>
-                    <span className="text-xs w-10 text-right" title={(r.notified ?? []).map((n) => `${integrations.find((i) => i.id === n.integrationId)?.name ?? 'destination'}: ${n.ok ? 'sent' : n.detail ?? 'failed'}`).join('\n')}>{r.notified?.length ? (r.notified.every((n) => n.ok) ? '📣' : '⚠️') : ''}</span>
+                    <span className="text-xs w-10 text-right" title={(r.notified ?? []).map((n) => `${integrations.find((i) => i.id === n.integrationId)?.name ?? 'destination'}: ${n.ok ? 'sent' : n.detail ?? 'failed'}`).join('\n')}>{r.notified?.length ? (r.notified.every((n) => n.ok) ? <Icon name="megaphone" /> : <Icon name="warn" className="text-amber-700" />) : ''}</span>
                     <span className="text-xs text-slate-500 w-24 text-right">{ago(r.queuedAt)}</span>
                   </button>
                   {openRun === r.id && <RunDetail workspace={workspace} id={r.id} canRun={canRun} tick={`${tick}:${r.status}:${r.notified?.length ?? 0}`} onChanged={() => setTick((n) => n + 1)} />}
@@ -138,26 +139,26 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
   );
 }
 
-const sourceText = (s: PublicSuite) => (s.source.kind === 'upload' ? `📦 ${s.source.fileName} (${s.source.files} files)` : s.source.kind === 'git' ? `🔀 ${s.source.url.replace(/^https?:\/\//, '')}${s.source.ref ? ` @ ${s.source.ref}` : ''}` : '');
+const sourceText = (s: PublicSuite) => (s.source.kind === 'upload' ? `${s.source.fileName} (${s.source.files} files)` : s.source.kind === 'git' ? `${s.source.url.replace(/^https?:\/\//, '')}${s.source.ref ? ` @ ${s.source.ref}` : ''}` : '');
 
 function ScheduleText({ cron, tz, next }: { cron: string; tz: string; next?: number }) {
   const [desc, setDesc] = useState(cron);
   useEffect(() => { scriptsApi.cron(cron, tz).then((r) => setDesc(r.description)).catch(() => {}); }, [cron, tz]);
-  return <span className="mr-2">{desc}{tz !== 'UTC' ? ` (${tz})` : ' UTC'}{next ? <span className="text-slate-400"> · next {new Date(next).toLocaleString()}</span> : null}</span>;
+  return <span className="mr-2">{desc}{tz !== 'UTC' ? ` (${tz})` : ' UTC'}{next ? <span className="text-slate-500"> · next {new Date(next).toLocaleString()}</span> : null}</span>;
 }
 
 function Empty({ info, owner, onNew }: { info: Info | null; owner: boolean; onNew: () => void }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-4" data-testid="scripts-empty">
+    <div className="card p-6 space-y-4" data-testid="scripts-empty">
       <div className="text-center space-y-1">
-        <div className="text-3xl">🧪</div>
+        <div className="empty-icon"><Icon name="scripts" size={20} /></div>
         <p className="font-medium">Run the tests you already have</p>
         <p className="text-sm text-slate-500 max-w-xl mx-auto">Selenium in Java, Python, JavaScript or C#, Cypress, Playwright, WebdriverIO, pytest, Robot Framework, or any script. Upload the project or point at its git repository, run it here or on a schedule, and send the results to Slack, Teams, email or a webhook.</p>
       </div>
-      <ol className="grid md:grid-cols-3 gap-3 text-sm">
-        <li className="border border-slate-200 rounded p-3"><b>1. Add the project.</b> Upload a .zip, or give the git URL. Say how to install and run it, e.g. <code className="text-xs">mvn test</code>.</li>
-        <li className="border border-slate-200 rounded p-3"><b>2. Point at the results.</b> JUnit XML (every major framework writes it), TRX for .NET, or none: the exit code decides.</li>
-        <li className="border border-slate-200 rounded p-3"><b>3. Schedule and share.</b> Pick when it runs and where results go: every run, only failures, or only when something changes.</li>
+      <ol className="grid @3xl:grid-cols-3 gap-3 text-sm">
+        <li className="border border-slate-200 rounded-md p-3"><b>1. Add the project.</b> Upload a .zip, or give the git URL. Say how to install and run it, e.g. <code className="text-xs">mvn test</code>.</li>
+        <li className="border border-slate-200 rounded-md p-3"><b>2. Point at the results.</b> JUnit XML (every major framework writes it), TRX for .NET, or none: the exit code decides.</li>
+        <li className="border border-slate-200 rounded-md p-3"><b>3. Schedule and share.</b> Pick when it runs and where results go: every run, only failures, or only when something changes.</li>
       </ol>
       {info && <p className="text-xs text-slate-500 text-center">Ready for: {info.runtimes.flatMap((r) => r.frameworks).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</p>}
       {owner ? <div className="text-center"><Btn variant="primary" onClick={onNew}>+ Add your first suite</Btn></div> : <p className="text-center text-sm text-slate-500">Ask a workspace owner to add a suite.</p>}
@@ -178,7 +179,7 @@ function RunDetail({ workspace, id, canRun, tick, onChanged }: { workspace: Work
   return (
     <div className="px-3 pb-3 space-y-2 bg-slate-50/60" data-testid="script-run-detail">
       <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap pt-2">
-        {run.reason && <span className="text-amber-900 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">{run.reason}</span>}
+        {run.reason && <span className="text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-0.5">{run.reason}</span>}
         {run.exitCode !== undefined && run.exitCode !== null && <span>Exit code {run.exitCode}</span>}
         {run.commit && <span>Commit <code>{run.commit.slice(0, 10)}</code></span>}
         <span>{run.executor === 'docker' ? 'In a container' : 'On the studio machine'}</span>
@@ -188,27 +189,27 @@ function RunDetail({ workspace, id, canRun, tick, onChanged }: { workspace: Work
         {canRun && (run.status === 'running' || run.status === 'queued') && <Btn variant="danger" data-testid="cancel-run" onClick={() => void scriptsApi.cancel(workspace.id, run.id).then(onChanged)}>Stop</Btn>}
       </div>
       <div className="flex gap-1 text-xs">
-        <button className={`px-2 py-1 rounded ${tab === 'tests' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} onClick={() => setTab('tests')}>Tests ({run.tests.length})</button>
-        <button className={`px-2 py-1 rounded ${tab === 'log' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} data-testid="run-log-tab" onClick={() => setTab('log')}>Output</button>
+        <button className={`px-2 py-1 rounded-md ${tab === 'tests' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} onClick={() => setTab('tests')}>Tests ({run.tests.length})</button>
+        <button className={`px-2 py-1 rounded-md ${tab === 'log' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} data-testid="run-log-tab" onClick={() => setTab('log')}>Output</button>
       </div>
       {tab === 'tests' && (
-        <div className="bg-white border border-slate-200 rounded divide-y divide-slate-100 max-h-96 overflow-auto" data-testid="run-tests">
+        <div className="card divide-y divide-slate-100 max-h-96 overflow-auto" data-testid="run-tests">
           {!run.tests.length && <p className="px-3 py-2 text-sm text-slate-500">No result files were found, so the exit code decided the result.</p>}
           {[...failed, ...others].map((t) => (
             <div key={t.id} className="px-3 py-1.5 text-sm">
               <div className="flex items-center gap-2">
-                <span className={t.outcome === 'failed' ? 'text-red-700' : t.outcome === 'skipped' ? 'text-slate-400' : t.outcome === 'flaky' ? 'text-amber-700' : 'text-green-700'}>{t.outcome === 'failed' ? '✗' : t.outcome === 'skipped' ? '–' : t.outcome === 'flaky' ? '↻' : '✓'}</span>
-                <span className="flex-1 min-w-0 truncate">{t.name}{t.group && <span className="text-xs text-slate-400 ml-2">{t.group}</span>}</span>
+                <span className={t.outcome === 'failed' ? 'text-red-700' : t.outcome === 'skipped' ? 'text-slate-500' : t.outcome === 'flaky' ? 'text-amber-700' : 'text-green-700'}>{t.outcome === 'failed' ? '✗' : t.outcome === 'skipped' ? '–' : t.outcome === 'flaky' ? '↻' : '✓'}</span>
+                <span className="flex-1 min-w-0 truncate">{t.name}{t.group && <span className="text-xs text-slate-500 ml-2">{t.group}</span>}</span>
                 <span className="text-xs text-slate-500">{dur(t.durationMs)}</span>
               </div>
-              {t.error && <pre className="mt-1 text-xs text-red-800 bg-red-50 rounded p-2 whitespace-pre-wrap max-h-40 overflow-auto">{t.error}</pre>}
+              {t.error && <pre className="mt-1 text-xs text-red-800 bg-red-50 rounded-md p-2 whitespace-pre-wrap max-h-40 overflow-auto">{t.error}</pre>}
             </div>
           ))}
         </div>
       )}
       {tab === 'log' && (
         <div className="space-y-1">
-          <pre data-testid="run-log" className="text-xs bg-slate-900 text-slate-100 rounded p-3 max-h-96 overflow-auto whitespace-pre-wrap">{fullLog ?? run.log ?? ''}</pre>
+          <pre data-testid="run-log" className="text-xs bg-slate-900 text-slate-100 rounded-md p-3 max-h-96 overflow-auto whitespace-pre-wrap">{fullLog ?? run.log ?? ''}</pre>
           {(run.logTruncated || (run.log?.length ?? 0) >= 60_000) && fullLog === null && <button className="text-xs text-indigo-700 hover:underline" onClick={() => void scriptsApi.log(workspace.id, run.id).then(setFullLog)}>Show the full output</button>}
         </div>
       )}
@@ -288,7 +289,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
             {info.runtimes.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
         </Field>
-        <fieldset className="border border-slate-200 rounded p-2 space-y-2">
+        <fieldset className="border border-slate-200 rounded-md p-2 space-y-2">
           <legend className="text-xs text-slate-600 px-1">Where the tests are</legend>
           <div className="flex gap-3 text-sm">
             {(['upload', 'git', 'none'] as const).map((k) => <label key={k} className="flex items-center gap-1"><input type="radio" name="src" checked={sourceKind === k} onChange={() => setSourceKind(k)} />{k === 'upload' ? 'Upload a .zip / .tar.gz' : k === 'git' ? 'Git repository' : 'Nothing to fetch'}</label>)}
@@ -323,7 +324,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
           </div>
         </div>
 
-        <fieldset className="border border-slate-200 rounded p-2 space-y-2" data-testid="suite-schedules">
+        <fieldset className="border border-slate-200 rounded-md p-2 space-y-2" data-testid="suite-schedules">
           <legend className="text-xs text-slate-600 px-1">When it runs</legend>
           {schedules.length === 0 && <p className="text-xs text-slate-500">Only when someone presses Run (or from the API).</p>}
           {schedules.map((s, i) => (
@@ -332,22 +333,22 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
               <input className="inp !w-40" aria-label="Time zone" value={s.timezone} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, timezone: e.target.value } : x)))} />
               <CronPreview cron={s.cron} tz={s.timezone} />
               <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={s.enabled} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)))} />on</label>
-              <button className="text-xs text-red-700" aria-label="Remove schedule" onClick={() => setSchedules(schedules.filter((_, j) => j !== i))}>✕</button>
+              <button className="text-xs text-red-700" aria-label="Remove schedule" onClick={() => setSchedules(schedules.filter((_, j) => j !== i))}><Icon name="close" /></button>
             </div>
           ))}
           <div className="flex gap-1 flex-wrap">
-            {CRON_PRESETS.map(([label, cron]) => <button key={cron} data-testid="schedule-preset" className="text-xs px-2 py-0.5 rounded border border-slate-300 hover:bg-slate-100" onClick={() => setSchedules([...schedules, { cron, timezone: localZone(), enabled: true }])}>+ {label}</button>)}
+            {CRON_PRESETS.map(([label, cron]) => <button key={cron} data-testid="schedule-preset" className="btn btn-plain btn-sm" onClick={() => setSchedules([...schedules, { cron, timezone: localZone(), enabled: true }])}>+ {label}</button>)}
           </div>
         </fieldset>
 
-        <fieldset className="border border-slate-200 rounded p-2 space-y-2" data-testid="suite-notify">
+        <fieldset className="border border-slate-200 rounded-md p-2 space-y-2" data-testid="suite-notify">
           <legend className="text-xs text-slate-600 px-1">Where results go</legend>
-          {reachable.length === 0 && <p className="text-xs text-slate-500">No destinations yet. <button className="text-indigo-700 hover:underline" onClick={onAlerts}>Add Slack, Teams, email or a webhook in 🔔 Alerts</button>, then come back.</p>}
+          {reachable.length === 0 && <p className="text-xs text-slate-500">No destinations yet. <button className="text-indigo-700 hover:underline" onClick={onAlerts}>Add Slack, Teams, email or a webhook in Alerts</button>, then come back.</p>}
           {reachable.map((i) => {
             const cur = notify.find((n) => n.integrationId === i.id);
             return (
               <div key={i.id} className="flex items-center gap-2 text-sm">
-                <label className="flex items-center gap-2 flex-1"><input type="checkbox" data-testid="notify-pick" checked={!!cur} onChange={(e) => setNotify(e.target.checked ? [...notify, { integrationId: i.id, when: 'always' }] : notify.filter((n) => n.integrationId !== i.id))} />{i.name} <span className="text-xs text-slate-400">{i.kind}</span></label>
+                <label className="flex items-center gap-2 flex-1"><input type="checkbox" data-testid="notify-pick" checked={!!cur} onChange={(e) => setNotify(e.target.checked ? [...notify, { integrationId: i.id, when: 'always' }] : notify.filter((n) => n.integrationId !== i.id))} />{i.name} <span className="text-xs text-slate-500">{i.kind}</span></label>
                 {cur && <select className="inp !w-56" aria-label={`When ${i.name} hears about runs`} value={cur.when} onChange={(e) => setNotify(notify.map((n) => (n.integrationId === i.id ? { ...n, when: e.target.value as SuiteNotify['when'] } : n)))}>
                   {Object.entries(WHEN_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>}
@@ -357,10 +358,10 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
         </fieldset>
 
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />Suite is on (off keeps history but stops runs and schedules)</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="suite-local-runs" checked={localRuns} onChange={(e) => setLocalRuns(e.target.checked)} />Developers may run these settings on the files open in their IDE (<code>healwright run-scripts</code>; editors' runs get no secrets)</label>
-        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2" role="alert" data-testid="suite-error">⚠ {error}</div>}
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="suite-local-runs" checked={localRuns} onChange={(e) => setLocalRuns(e.target.checked)} /><span>Developers may run these settings on the files open in their IDE (<code>healwright run-scripts</code>; editors' runs get no secrets)</span></label>
+        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2" role="alert" data-testid="suite-error"><Icon name="warn" /> {error}</div>}
         <div className="flex gap-2 justify-end">
-          {suite && <Btn variant="danger" onClick={() => { if (confirm(`Delete ${suite.name} and its run history?`)) void scriptsApi.remove(workspace.id, suite.id).then(onDeleted).catch((e) => setError(e.message)); }}>Delete</Btn>}
+          {suite && <Btn variant="remove" onClick={() => { if (confirm(`Delete ${suite.name} and its run history?`)) void scriptsApi.remove(workspace.id, suite.id).then(onDeleted).catch((e) => setError(e.message)); }}>Delete</Btn>}
           <span className="flex-1" />
           <Btn onClick={onClose}>Cancel</Btn>
           <Btn variant="primary" data-testid="save-suite" disabled={busy || !name.trim() || !command.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Btn>
@@ -373,8 +374,8 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
 function CronPreview({ cron, tz }: { cron: string; tz: string }) {
   const [text, setText] = useState('');
   useEffect(() => {
-    const t = setTimeout(() => scriptsApi.cron(cron, tz).then((r) => setText(`${r.description}${r.next[0] ? ` · next ${new Date(r.next[0]).toLocaleString()}` : ''}`)).catch((e) => setText(`⚠ ${e.message}`)), 250);
+    const t = setTimeout(() => scriptsApi.cron(cron, tz).then((r) => setText(`${r.description}${r.next[0] ? ` · next ${new Date(r.next[0]).toLocaleString()}` : ''}`)).catch((e) => setText(`Not valid: ${e.message}`)), 250);
     return () => clearTimeout(t);
   }, [cron, tz]);
-  return <span className={`text-xs flex-1 truncate ${text.startsWith('⚠') ? 'text-red-700' : 'text-slate-500'}`} title={text}>{text}</span>;
+  return <span className={`text-xs flex-1 truncate ${text.startsWith('Not valid') ? 'text-red-700' : 'text-slate-500'}`} title={text}>{text}</span>;
 }

@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { AREAS, featureDef, FEATURES, type FeatureId, type FeatureState, type WorkspaceFeaturesView } from '@features/catalog';
 import { featuresApi, type Workspace } from './api';
@@ -49,8 +50,8 @@ export function FeatureOff({ id, view, workspace, onChanged, onFeatures }: {
   const f = featureDef(id)!;
   const s = view?.features.find((x) => x.id === id);
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="feature-off">
-      <div className="max-w-xl mx-auto mt-10 bg-white border border-slate-200 rounded-lg p-6 space-y-3 text-sm">
+    <div className="page" data-testid="feature-off">
+      <div className="max-w-xl mx-auto mt-10 card p-6 space-y-3 text-sm">
         <h1 className="text-lg font-semibold">{f.label} is off</h1>
         <p className="text-slate-600">{f.blurb}</p>
         <p className="text-slate-600">{s?.unavailable ? 'It is turned off for this whole server, by whoever runs it.'
@@ -80,8 +81,8 @@ export function FeaturesPage({ workspace, view, onChanged }: { workspace: Worksp
   const count = view?.features.filter((f) => f.on).length ?? 0;
   const isDefault = !!view?.features.every((f) => f.chosen === f.default || featureDef(f.id)!.server || f.unavailable);
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="features-page">
-      <div className="max-w-4xl mx-auto space-y-4">
+    <div className="page" data-testid="features-page">
+      <div className="page-body">
         <PageHeader page="features">
           {view && <span className="text-xs text-slate-500" data-testid="features-count">{count} of {view.features.length} on</span>}
           {view?.canChange && !isDefault && (confirmReset
@@ -92,9 +93,9 @@ export function FeaturesPage({ workspace, view, onChanged }: { workspace: Worksp
           {view && !view.canChange ? 'These are the features this workspace uses. Only a workspace owner can change them.'
             : 'Changes apply to everyone in this workspace. Turning a feature off hides it and keeps its data, and tests that already use it still run.'}
         </p>
-        {error && <p role="alert" className="text-sm text-red-700" data-testid="features-error">⚠ {error}</p>}
+        {error && <p role="alert" className="text-sm text-red-700" data-testid="features-error"><Icon name="warn" /> {error}</p>}
         {view && AREAS.map((area) => (
-          <section key={area.id} aria-labelledby={`area-${area.id}`} className="bg-white border border-slate-200 rounded-lg">
+          <section key={area.id} aria-labelledby={`area-${area.id}`} className="card">
             <h2 id={`area-${area.id}`} className="px-4 py-2 font-semibold text-sm border-b border-slate-100">{area.label}</h2>
             <ul className="divide-y divide-slate-100">
               {FEATURES.filter((f) => f.area === area.id && byId.has(f.id)).map((f) => (
@@ -125,8 +126,8 @@ function FeatureRow({ id, state, canChange, busy, onSwitch }: { id: FeatureId; s
       </div>
       {fixed ? <span className="text-xs text-slate-500 whitespace-nowrap pt-0.5">{fixed}</span> : (
         <button role="switch" aria-checked={checked} aria-labelledby={`feature-${id}-label`} data-testid={`switch-${id}`} disabled={!canChange || busy} onClick={() => onSwitch(!checked)}
-          className={`relative mt-0.5 w-10 h-6 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed ${canChange ? '' : 'opacity-60'} ${checked ? 'bg-indigo-600' : 'bg-slate-400'}`}>
-          <span aria-hidden className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : ''}`} />
+          className={`relative mt-0.5 w-9 h-5 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed ${canChange ? '' : 'opacity-60'} ${checked ? 'bg-slate-900' : 'bg-slate-300'}`}>
+          <span aria-hidden className={`absolute top-0.5 left-0.5 w-4 h-4 shadow-sm rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : ''}`} />
         </button>
       )}
     </li>

@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useEffect, useMemo, useState } from 'react';
 import type { Execution } from '@model/actions';
 import type { FindingStatus, KnownLogError, LogDecisionAction, LogFinding, LogLevel, PublicLogSource } from '@logs/types';
@@ -15,7 +16,7 @@ const STATUS_STYLE: Record<FindingStatus, string> = {
   new: 'bg-red-600 text-white', linked: 'bg-violet-600 text-white', passed: 'bg-slate-200 text-slate-700', ignored: 'bg-slate-100 text-slate-500',
 };
 const STATUS_LABEL: Record<FindingStatus, string> = { new: 'new', linked: 'known bug', passed: 'expected', ignored: 'ignored' };
-const LEVEL_STYLE: Record<LogLevel, string> = { fatal: 'text-red-800 font-semibold', error: 'text-red-700', warn: 'text-amber-700', info: 'text-slate-600', debug: 'text-slate-400' };
+const LEVEL_STYLE: Record<LogLevel, string> = { fatal: 'text-red-800 font-semibold', error: 'text-red-700', warn: 'text-amber-700', info: 'text-slate-600', debug: 'text-slate-500' };
 const ORIGIN: Record<string, string> = { manual: 'chosen by a person', 'bug-report': 'learned from a filed bug', 'jira-alert': 'learned from a Jira alert', file: 'from healwright.logs.json' };
 const ago = (t: number) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 90 ? `${s}s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
 
@@ -44,19 +45,19 @@ function DecideButtons({ ws, fp, current, suggestion, onDone, onError, compact }
         </span>
       ) : (
         <>
-          <Btn data-testid="log-link" title={ACTION_HINT.link} className={current === 'link' ? '!border-violet-500' : ''} onClick={() => setLinking(true)}>🔗 {compact ? 'Link' : ACTION_LABEL.link}</Btn>
-          <Btn data-testid="log-ignore" title={ACTION_HINT.ignore} className={current === 'ignore' ? '!border-violet-500' : ''} onClick={() => void go('ignore')}>🙈 {compact ? 'Ignore' : ACTION_LABEL.ignore}</Btn>
-          <Btn data-testid="log-pass" title={ACTION_HINT.pass} className={current === 'pass' ? '!border-violet-500' : ''} onClick={() => void go('pass')}>➡️ {compact ? 'Pass' : ACTION_LABEL.pass}</Btn>
+          <Btn data-testid="log-link" title={ACTION_HINT.link} className={current === 'link' ? '!border-violet-500' : ''} onClick={() => setLinking(true)}><Icon name="link" /> {compact ? 'Link' : ACTION_LABEL.link}</Btn>
+          <Btn data-testid="log-ignore" title={ACTION_HINT.ignore} className={current === 'ignore' ? '!border-violet-500' : ''} onClick={() => void go('ignore')}><Icon name="hide" /> {compact ? 'Ignore' : ACTION_LABEL.ignore}</Btn>
+          <Btn data-testid="log-pass" title={ACTION_HINT.pass} className={current === 'pass' ? '!border-violet-500' : ''} onClick={() => void go('pass')}><Icon name="pass" /> {compact ? 'Pass' : ACTION_LABEL.pass}</Btn>
           {current && <Btn data-testid="log-clear" title="Forget the decision: the error counts as new again" onClick={() => void go(null)}>Clear</Btn>}
         </>
       )}
       {found && (
         <ul className="w-full text-xs mt-1 space-y-0.5" data-testid="log-jira-results">
-          {!found.length && <li className="text-slate-500">No open issue mentions this error. Type a key, or file a bug from the run (🐞).</li>}
+          {!found.length && <li className="text-slate-500">No open issue mentions this error. Type a key, or file a bug from the run.</li>}
           {found.map((i) => (
             <li key={i.key} className="flex items-center gap-2">
               <button className="underline text-indigo-700" onClick={() => void go('link', i.key)}>{i.key}</button>
-              <span className="truncate">{i.summary}</span><span className="text-slate-400">{i.status}</span>
+              <span className="truncate">{i.summary}</span><span className="text-slate-500">{i.status}</span>
             </li>
           ))}
         </ul>
@@ -80,23 +81,23 @@ export function ServerLogsCard({ execution, stepNames }: { execution: Execution;
     issueKey: k.decision?.issueKey, needsReview: false, suggestion: undefined, decidedBy: k.decision?.origin,
   }));
   return (
-    <div className="border border-slate-200 rounded p-2 space-y-2" data-testid="server-logs">
+    <div className="border border-slate-200 rounded-md p-2 space-y-2" data-testid="server-logs">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="font-medium text-slate-800">🪵 Server logs</span>
+        <span className="font-medium text-slate-800"><Icon name="logs" /> Server logs</span>
         <span className="text-xs text-slate-500" data-testid="server-logs-summary">
           {findings.length ? `${findings.length} error${findings.length === 1 ? '' : 's'}${fresh ? `, ${fresh} new` : ''}` : 'No errors'}
           {logs.ignored ? `, ${logs.ignored} ignored` : ''} · {logs.sources.map((s) => s.name).join(', ')} · {new Date(logs.window.from).toLocaleTimeString()}–{new Date(logs.window.to).toLocaleTimeString()}
         </span>
         <a className="ml-auto text-xs underline text-indigo-700" href="#/logs">All known errors</a>
       </div>
-      {failedSources.map((s) => <div key={s.id} className="text-xs text-amber-800 bg-amber-50 rounded px-2 py-1">⚠ {s.name}: {s.detail}</div>)}
+      {failedSources.map((s) => <div key={s.id} className="text-xs text-amber-800 bg-amber-50 rounded-md px-2 py-1"><Icon name="warn" /> {s.name}: {s.detail}</div>)}
       {error && <div className="text-xs text-red-700" role="alert">{error}</div>}
       <ul className="space-y-1">
         {findings.map((f) => (
           <li key={f.fingerprint} className="text-xs border-t border-slate-100 pt-1" data-testid="server-log">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className={`text-[10px] uppercase rounded px-1.5 py-0.5 ${STATUS_STYLE[f.status]}`} data-testid="server-log-status">{f.status === 'linked' ? `known bug ${f.issueKey}` : STATUS_LABEL[f.status]}</span>
-              {f.needsReview && <span className="text-[10px] rounded px-1 bg-amber-100 text-amber-800" title={ORIGIN[f.decidedBy ?? 'manual']}>learned, review</span>}
+              <span className={`text-3xs uppercase rounded-md px-1.5 py-0.5 ${STATUS_STYLE[f.status]}`} data-testid="server-log-status">{f.status === 'linked' ? `known bug ${f.issueKey}` : STATUS_LABEL[f.status]}</span>
+              {f.needsReview && <span className="text-3xs rounded-md px-1 bg-amber-100 text-amber-800" title={ORIGIN[f.decidedBy ?? 'manual']}>learned, review</span>}
               <span className="text-slate-500">{f.step !== undefined ? `Step ${f.step + 1}${stepNames[f.step] ? ` · ${stepNames[f.step]}` : ''}` : 'Outside a step'}</span>
               <span className={LEVEL_STYLE[f.level]}>{f.level.toUpperCase()}</span>
               {f.service && <code className="text-slate-600">{f.service}</code>}
@@ -104,9 +105,9 @@ export function ServerLogsCard({ execution, stepNames }: { execution: Execution;
               {f.issueUrl && <a className="underline text-violet-700" href={f.issueUrl} target="_blank" rel="noreferrer">{f.issueKey}</a>}
               {ws && <button className="ml-auto text-indigo-700 underline" onClick={() => setOpen(open === f.fingerprint ? null : f.fingerprint)}>{open === f.fingerprint ? 'Close' : 'Decide'}</button>}
             </div>
-            <pre className="whitespace-pre-wrap break-words text-[11px] text-slate-800 bg-slate-50 rounded p-1 mt-0.5 max-h-32 overflow-auto">{f.message}</pre>
-            <div className="text-[11px] text-slate-500">{new Date(f.ts).toLocaleTimeString()} · {f.sourceName}{f.host ? ` · ${f.host}` : ''}{f.traceId ? ` · trace ${f.traceId}` : ''}</div>
-            {f.suggestion && f.status === 'new' && <div className="text-[11px] text-indigo-800" data-testid="server-log-suggestion">💡 {f.suggestion.why}</div>}
+            <pre className="whitespace-pre-wrap break-words text-2xs text-slate-800 bg-slate-50 rounded-md p-1 mt-0.5 max-h-32 overflow-auto">{f.message}</pre>
+            <div className="text-2xs text-slate-500">{new Date(f.ts).toLocaleTimeString()} · {f.sourceName}{f.host ? ` · ${f.host}` : ''}{f.traceId ? ` · trace ${f.traceId}` : ''}</div>
+            {f.suggestion && f.status === 'new' && <div className="text-2xs text-indigo-800" data-testid="server-log-suggestion"><Icon name="idea" /> {f.suggestion.why}</div>}
             {open === f.fingerprint && ws && (
               <DecideButtons ws={ws} fp={f.fingerprint} compact suggestion={f.status === 'new' ? f.suggestion : undefined}
                 current={f.status === 'linked' ? 'link' : f.status === 'passed' ? 'pass' : f.status === 'ignored' ? 'ignore' : undefined}
@@ -131,14 +132,16 @@ export function LogsPage({ workspace, refreshKey }: { workspace: { id: string; n
   const [tab, setTab] = useState<'errors' | 'sources'>('errors');
   const canEdit = workspace.role !== 'viewer';
   return (
-    <div className="flex-1 min-h-0 overflow-auto p-4 space-y-3" data-testid="logs-page">
+    <div className="page" data-testid="logs-page">
+      <div className="page-body">
       <PageHeader page="logs">
-        <div className="flex gap-1" role="tablist">
-          <Btn role="tab" aria-selected={tab === 'errors'} data-testid="logs-tab-errors" variant={tab === 'errors' ? 'primary' : 'ghost'} onClick={() => setTab('errors')}>Known errors</Btn>
-          {canEdit && <Btn role="tab" aria-selected={tab === 'sources'} data-testid="logs-tab-sources" variant={tab === 'sources' ? 'primary' : 'ghost'} onClick={() => setTab('sources')}>Log sources</Btn>}
+        <div className="seg" role="tablist">
+          <button role="tab" aria-selected={tab === 'errors'} data-testid="logs-tab-errors" onClick={() => setTab('errors')}>Known errors</button>
+          {canEdit && <button role="tab" aria-selected={tab === 'sources'} data-testid="logs-tab-sources" onClick={() => setTab('sources')}>Log sources</button>}
         </div>
       </PageHeader>
       {tab === 'errors' ? <KnownErrors ws={workspace.id} canEdit={canEdit} refreshKey={refreshKey} onSources={() => setTab('sources')} /> : <Sources ws={workspace.id} isOwner={workspace.role === 'owner'} />}
+      </div>
     </div>
   );
 }
@@ -157,43 +160,45 @@ function KnownErrors({ ws, canEdit, refreshKey, onSources }: { ws: string; canEd
   };
   return (
     <div className="space-y-3">
-      <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded p-2">
+      <div className="max-w-[84ch] text-sm text-slate-600">
         After every run, healwright reads the errors your servers logged while it ran and puts each one next to the step it happened in.
         Decide once what an error means: <b>known bug</b> (linked to a Jira issue), <b>ignore</b> (noise) or <b>pass through</b> (expected).
         The next run that hits the same error follows that decision automatically. Filing a bug from a run teaches it too; those decisions wait here for review.
       </div>
       <div className="flex items-center gap-1 flex-wrap">
-        {FILTERS.map((f) => (
-          <Btn key={f.id} data-testid={`logs-filter-${f.id}`} variant={filter === f.id ? 'primary' : 'ghost'} onClick={() => setFilter(f.id)}>
-            {f.label}{data ? ` (${data.counts[f.id] ?? 0})` : ''}
-          </Btn>
-        ))}
+        <div className="seg" role="group" aria-label="Which errors to show">
+          {FILTERS.map((f) => (
+            <button key={f.id} data-testid={`logs-filter-${f.id}`} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+              {f.label}{data ? ` (${data.counts[f.id] ?? 0})` : ''}
+            </button>
+          ))}
+        </div>
         <input className="inp !w-56 ml-2" placeholder="Search message, service or issue" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search known errors" />
-        <Btn className="ml-auto" onClick={() => void download()} title="The decided errors as healwright.logs.json's known list, so CLI runs follow the same decisions">⬇ Decisions for the CLI</Btn>
+        <Btn className="ml-auto" onClick={() => void download()} title="The decided errors as healwright.logs.json's known list, so CLI runs follow the same decisions"><Icon name="download" /> Decisions for the CLI</Btn>
       </div>
       {error && <div className="text-xs text-red-700" role="alert">{error}</div>}
       {data && !data.counts.all && (
-        <div className="text-sm text-slate-600 border border-dashed rounded p-4" data-testid="logs-empty">
+        <div className="text-sm text-slate-600 border border-dashed rounded-md p-4" data-testid="logs-empty">
           No server errors seen yet. {canEdit ? <>Connect <button className="underline text-indigo-700" onClick={onSources}>a log source</button> (Splunk, Grafana Loki, Datadog, Elasticsearch or any JSON API) and run a test.</> : 'An editor can connect a log source.'}
         </div>
       )}
       <ul className="space-y-2">
         {data?.items.map((k) => (
-          <li key={k.fingerprint} className="border border-slate-200 rounded p-2 bg-white text-xs space-y-1" data-testid="known-error">
+          <li key={k.fingerprint} className="border border-slate-200 rounded-md p-2 bg-white text-xs space-y-1" data-testid="known-error">
             <div className="flex items-center gap-2 flex-wrap">
               {k.decision ? (
-                <span className="text-[10px] uppercase rounded px-1.5 py-0.5 bg-violet-600 text-white" data-testid="known-error-decision">{k.decision.action === 'link' ? `known bug ${k.decision.issueKey}` : k.decision.action === 'ignore' ? 'ignored' : 'passed through'}</span>
-              ) : <span className="text-[10px] uppercase rounded px-1.5 py-0.5 bg-red-600 text-white">new</span>}
-              {k.decision && !k.decision.reviewed && <span className="text-[10px] rounded px-1 bg-amber-100 text-amber-800">{ORIGIN[k.decision.origin]}: review</span>}
+                <span className="text-3xs uppercase rounded-md px-1.5 py-0.5 bg-violet-600 text-white" data-testid="known-error-decision">{k.decision.action === 'link' ? `known bug ${k.decision.issueKey}` : k.decision.action === 'ignore' ? 'ignored' : 'passed through'}</span>
+              ) : <span className="text-3xs uppercase rounded-md px-1.5 py-0.5 bg-red-600 text-white">new</span>}
+              {k.decision && !k.decision.reviewed && <span className="text-3xs rounded-md px-1 bg-amber-100 text-amber-800">{ORIGIN[k.decision.origin]}: review</span>}
               <span className={LEVEL_STYLE[k.level]}>{k.level.toUpperCase()}</span>
               {k.service && <code>{k.service}</code>}
               <span className="text-slate-500">seen in {k.failedRuns} failed and {k.passedRuns} passed run{k.failedRuns + k.passedRuns === 1 ? '' : 's'}, last {ago(k.lastSeen)}</span>
               {k.decision?.issueUrl && <a className="underline text-violet-700" href={k.decision.issueUrl} target="_blank" rel="noreferrer">{k.decision.issueKey}</a>}
             </div>
-            <pre className="whitespace-pre-wrap break-words bg-slate-50 rounded p-1 text-[11px]">{k.sample}</pre>
-            <div className="text-[11px] text-slate-500">Pattern: <code>{k.pattern}</code></div>
-            {k.tests.length > 0 && <div className="text-[11px] text-slate-500">Tests: {k.tests.slice(0, 6).map((t) => t.name).join(', ')}{k.tests.length > 6 ? ` and ${k.tests.length - 6} more` : ''}</div>}
-            {k.decision?.note && <div className="text-[11px] text-slate-600">Note: {k.decision.note}</div>}
+            <pre className="whitespace-pre-wrap break-words bg-slate-50 rounded-md p-1 text-2xs">{k.sample}</pre>
+            <div className="text-2xs text-slate-500">Pattern: <code>{k.pattern}</code></div>
+            {k.tests.length > 0 && <div className="text-2xs text-slate-500">Tests: {k.tests.slice(0, 6).map((t) => t.name).join(', ')}{k.tests.length > 6 ? ` and ${k.tests.length - 6} more` : ''}</div>}
+            {k.decision?.note && <div className="text-2xs text-slate-600">Note: {k.decision.note}</div>}
             {canEdit && (
               <div className="flex items-center gap-1 flex-wrap">
                 <DecideButtons ws={ws} fp={k.fingerprint} current={k.decision?.action} onDone={() => void load()} onError={setError} />
@@ -202,7 +207,7 @@ function KnownErrors({ ws, canEdit, refreshKey, onSources }: { ws: string; canEd
               </div>
             )}
             {k.history.length > 0 && (
-              <details className="text-[11px] text-slate-500"><summary className="cursor-pointer">Earlier decisions ({k.history.length})</summary>
+              <details className="text-2xs text-slate-500"><summary className="cursor-pointer">Earlier decisions ({k.history.length})</summary>
                 <ul className="pl-4 list-disc">{k.history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString()}: {h.action}{h.issueKey ? ` ${h.issueKey}` : ''} ({ORIGIN[h.origin]})</li>)}</ul>
               </details>
             )}
@@ -229,25 +234,25 @@ function Sources({ ws, isOwner }: { ws: string; isOwner: boolean }) {
       {!sources.length && <p className="text-sm text-slate-600">No log sources yet. {isOwner ? 'Add one below.' : 'A workspace owner can add one.'}</p>}
       <ul className="space-y-2">
         {sources.map((s) => (
-          <li key={s.id} className="border border-slate-200 rounded p-2 bg-white text-xs space-y-1" data-testid="log-source">
+          <li key={s.id} className="border border-slate-200 rounded-md p-2 bg-white text-xs space-y-1" data-testid="log-source">
             <div className="flex items-center gap-2 flex-wrap">
               <b className="text-sm">{s.name}</b><span className="text-slate-500">{label(s.kind)}</span>
-              {!s.enabled && <span className="px-1 rounded bg-slate-200">off</span>}
+              {!s.enabled && <span className="px-1 rounded-md bg-slate-200">off</span>}
               <span className="text-slate-500">{s.minLevel}+ · {s.environments.length ? `only ${s.environments.join(', ')}` : 'every environment'} · window −{s.padBeforeSec}s/+{s.padAfterSec}s</span>
-              {s.lastCheck && <span className={s.lastCheck.ok ? 'text-emerald-700' : 'text-red-700'} title={new Date(s.lastCheck.at).toLocaleString()}>{s.lastCheck.ok ? '●' : '⚠'} {s.lastCheck.detail}</span>}
+              {s.lastCheck && <span className={s.lastCheck.ok ? 'text-emerald-700' : 'text-red-700'} title={new Date(s.lastCheck.at).toLocaleString()}>{s.lastCheck.ok ? '✓' : '✗'} {s.lastCheck.detail}</span>}
               {isOwner && (
                 <span className="ml-auto flex gap-1">
                   <Btn data-testid="log-source-test" onClick={() => logsApi.testSource(ws, s.id).then((r) => { setTested((t) => ({ ...t, [s.id]: r })); void load(); }, (e: Error) => setError(e.message))}>Test</Btn>
                   <Btn onClick={() => setEditing(s)}>Edit</Btn>
-                  <Btn variant="danger" onClick={() => logsApi.removeSource(ws, s.id).then(load, (e: Error) => setError(e.message))}>Remove</Btn>
+                  <Btn variant="remove" onClick={() => logsApi.removeSource(ws, s.id).then(load, (e: Error) => setError(e.message))}>Remove</Btn>
                 </span>
               )}
             </div>
-            {s.query && <div><code className="text-[11px]">{s.query}</code></div>}
+            {s.query && <div><code className="text-2xs">{s.query}</code></div>}
             {tested[s.id] && (
-              <div className={`rounded p-1 ${tested[s.id].ok ? 'bg-emerald-50' : 'bg-red-50'}`} data-testid="log-source-tested">
+              <div className={`rounded-md p-1 ${tested[s.id].ok ? 'bg-emerald-50' : 'bg-red-50'}`} data-testid="log-source-tested">
                 {tested[s.id].detail}
-                {tested[s.id].sample.map((x, i) => <div key={i} className="font-mono text-[11px] truncate">{new Date(x.ts).toLocaleTimeString()} {x.level.toUpperCase()} {x.service ? `${x.service}: ` : ''}{x.message}</div>)}
+                {tested[s.id].sample.map((x, i) => <div key={i} className="font-mono text-2xs truncate">{new Date(x.ts).toLocaleTimeString()} {x.level.toUpperCase()} {x.service ? `${x.service}: ` : ''}{x.message}</div>)}
               </div>
             )}
           </li>
@@ -287,7 +292,7 @@ function SourceForm({ ws, connector, levels, source, onClose, onSaved }: { ws: s
     try { if (source) await logsApi.updateSource(ws, source.id, body); else await logsApi.addSource(ws, body); onSaved(); } catch (e) { setError((e as Error).message); }
   };
   return (
-    <div className="border border-indigo-200 bg-indigo-50/40 rounded p-3 space-y-2 text-xs" data-testid="log-source-form">
+    <div className="border border-indigo-200 bg-indigo-50/40 rounded-md p-3 space-y-2 text-xs" data-testid="log-source-form">
       <div className="font-medium text-sm">{source ? `Edit ${source.name}` : `Add ${connector.label}`}</div>
       <p className="text-slate-600">{connector.description}</p>
       <label className="block">Name <input className="inp" value={name} onChange={(e) => setName(e.target.value)} data-testid="log-source-name" /></label>
@@ -300,11 +305,11 @@ function SourceForm({ ws, connector, levels, source, onClose, onSaved }: { ws: s
           ) : (
             <input className="inp" data-testid={`log-field-${f.key}`} placeholder={f.placeholder} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} />
           )}
-          {f.help && <span className="block text-[11px] text-slate-500">{f.help}</span>}
+          {f.help && <span className="block text-2xs text-slate-500">{f.help}</span>}
         </label>
       ))}
       <label className="block">Query <input className="inp font-mono" data-testid="log-source-query" placeholder={connector.queryPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
-        <span className="block text-[11px] text-slate-500">{connector.queryHelp}</span></label>
+        <span className="block text-2xs text-slate-500">{connector.queryHelp}</span></label>
       <div className="flex gap-3 flex-wrap">
         <label>Lowest level <select className="inp !w-24" value={minLevel} onChange={(e) => setMinLevel(e.target.value as LogLevel)}>{levels.map((l) => <option key={l}>{l}</option>)}</select></label>
         <label>Only environments <input className="inp !w-40" placeholder="staging, qa (empty = all)" value={envs} onChange={(e) => setEnvs(e.target.value)} /></label>
@@ -312,7 +317,7 @@ function SourceForm({ ws, connector, levels, source, onClose, onSaved }: { ws: s
         <label>to (s after run) <input className="inp !w-16" type="number" min={0} max={600} value={pad.after} onChange={(e) => setPad({ ...pad, after: Number(e.target.value) })} /></label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On</label>
       </div>
-      <p className="text-[11px] text-slate-500">Secrets are encrypted and never shown again. Changing the address of a source means entering its secrets again.</p>
+      <p className="text-2xs text-slate-500">Secrets are encrypted and never shown again. Changing the address of a source means entering its secrets again.</p>
       {error && <div className="text-red-700" role="alert">{error}</div>}
       <div className="flex gap-1"><Btn variant="primary" data-testid="log-source-save" onClick={() => void save()}>Save</Btn><Btn onClick={onClose}>Cancel</Btn></div>
     </div>

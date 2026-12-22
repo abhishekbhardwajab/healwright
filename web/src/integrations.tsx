@@ -33,28 +33,28 @@ export function IntegrationsModal({ workspace, onClose }: { workspace: Workspace
       <p className="text-xs text-slate-600">Send flaky tests, real failures and AI fixes waiting for review to your team's tools. Alerts come from CI result uploads (and studio runs, if you turn that on).</p>
       <div className="space-y-2" data-testid="integrations">
         {items.map((i) => (
-          <div key={i.id} className="border border-slate-200 rounded p-2 text-sm" data-testid="integration-row">
+          <div key={i.id} className="border border-slate-200 rounded-md p-2 text-sm" data-testid="integration-row">
             <div className="flex items-center gap-2">
               <span className="font-medium">{i.name}</span>
-              <span className="text-[11px] px-1.5 rounded bg-slate-100 text-slate-600">{prov(i.kind)?.label ?? i.kind}</span>
-              {!i.enabled && <span className="text-[11px] px-1.5 rounded bg-amber-100 text-amber-800">off</span>}
+              <span className="text-2xs px-1.5 rounded-md bg-slate-100 text-slate-600">{prov(i.kind)?.label ?? i.kind}</span>
+              {!i.enabled && <span className="text-2xs px-1.5 rounded-md bg-amber-100 text-amber-800">off</span>}
               <div className="flex-1" />
               {owner && <Btn data-testid="integration-test" onClick={act(async () => { const d = await integrationsApi.test(workspace.id, i.id); setNotice({ ok: d.ok, text: d.ok ? `Delivered: ${d.detail ?? 'ok'}` : `Not delivered: ${d.detail ?? 'error'}` }); })}>Send test</Btn>}
               <Btn onClick={act(async () => setLog(log?.id === i.id ? null : { id: i.id, rows: await integrationsApi.deliveries(workspace.id, i.id) }))}>Log</Btn>
               {owner && <Btn onClick={act(() => integrationsApi.update(workspace.id, i.id, { enabled: !i.enabled }))}>{i.enabled ? 'Turn off' : 'Turn on'}</Btn>}
               {owner && <Btn onClick={() => setEditing({ kind: i.kind, existing: i })}>Edit</Btn>}
-              {owner && <Btn variant="danger" onClick={act(() => integrationsApi.remove(workspace.id, i.id))}>Delete</Btn>}
+              {owner && <Btn variant="remove" onClick={act(() => integrationsApi.remove(workspace.id, i.id))}>Delete</Btn>}
             </div>
-            <div className="text-[11px] text-slate-500 mt-1">
+            <div className="text-2xs text-slate-500 mt-1">
               {i.events.map(label).join(' · ')} — from {(i.filters.sources ?? ['ci']).map((x) => (x === 'ci' ? 'CI' : 'studio runs')).join(' and ')}{i.filters.branches?.length ? ` on ${i.filters.branches.join(', ')}` : ''}{i.cooldownMinutes ? `, at most once per ${i.cooldownMinutes} min per test` : ''}
             </div>
             {i.lastDelivery && (
-              <div className={`text-[11px] mt-0.5 ${i.lastDelivery.ok ? 'text-emerald-700' : 'text-red-700'}`} data-testid="integration-last">
+              <div className={`text-2xs mt-0.5 ${i.lastDelivery.ok ? 'text-emerald-700' : 'text-red-700'}`} data-testid="integration-last">
                 Last: {i.lastDelivery.ok ? 'delivered' : 'failed'} {label(i.lastDelivery.kind).toLowerCase()} · {when(i.lastDelivery.at)}{i.lastDelivery.detail ? ` · ${i.lastDelivery.detail}` : ''}
               </div>
             )}
             {log?.id === i.id && (
-              <table className="w-full text-[11px] mt-2" data-testid="delivery-log">
+              <table className="w-full text-2xs mt-2" data-testid="delivery-log">
                 <tbody>
                   {log.rows.map((d) => (
                     <tr key={d.id} className="border-t border-slate-100">
@@ -78,7 +78,7 @@ export function IntegrationsModal({ workspace, onClose }: { workspace: Workspace
           {catalog.providers.map((p) => <Btn key={p.kind} data-testid={`add-${p.kind}`} title={p.description} onClick={() => setEditing({ kind: p.kind })}>+ {p.label}</Btn>)}
         </div>
       )}
-      {!owner && <p className="text-[11px] text-slate-500">Only workspace owners can change alerts.</p>}
+      {!owner && <p className="text-2xs text-slate-500">Only workspace owners can change alerts.</p>}
       {notice && <p className={`text-xs ${notice.ok ? 'text-emerald-700' : 'text-red-700'}`} data-testid="integration-notice">{notice.text}</p>}
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-end"><Btn onClick={onClose}>Close</Btn></div>
@@ -132,7 +132,7 @@ function IntegrationForm({ workspace, provider, existing, catalog, onDone, onCan
             ) : (
               <input className="inp" aria-label={f.label} data-testid={`field-${f.key}`} placeholder={f.placeholder} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} />
             )}
-            {f.help && <span className="block text-[11px] text-slate-500">{f.help}</span>}
+            {f.help && <span className="block text-2xs text-slate-500">{f.help}</span>}
           </Field>
         ))}
         <fieldset className="text-xs space-y-1">
@@ -150,7 +150,7 @@ function IntegrationForm({ workspace, provider, existing, catalog, onDone, onCan
           <Field label="CI branches (blank = all; * wildcard)"><input className="inp" value={branches} placeholder="main, release/*" onChange={(e) => setBranches(e.target.value)} /></Field>
           <Field label="Repeat after (minutes)"><input className="inp !w-24" type="number" min={0} value={cooldown} onChange={(e) => setCooldown(e.target.value)} /></Field>
         </div>
-        <p className="text-[11px] text-slate-500">Secrets are encrypted on the server and never shown again. A failing test is reported again only after the repeat time, or as soon as it breaks again after passing.</p>
+        <p className="text-2xs text-slate-500">Secrets are encrypted on the server and never shown again. A failing test is reported again only after the repeat time, or as soon as it breaks again after passing.</p>
         {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
         <div className="flex justify-end gap-2">
           <Btn type="button" onClick={onCancel}>Cancel</Btn>

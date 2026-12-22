@@ -1,3 +1,4 @@
+import { Icon, type IconName } from '../icons';
 import { useEffect, useMemo, useState } from 'react';
 import { CASE_TYPE_INFO, CASE_TYPES, DOC_KINDS, PRIORITIES } from '@planner/types';
 import {
@@ -24,12 +25,12 @@ const TYPE_STYLE: Record<CaseType, string> = {
 };
 const PRIO_STYLE: Record<string, string> = { P0: 'bg-red-600 text-white', P1: 'bg-orange-500 text-white', P2: 'bg-slate-500 text-white', P3: 'bg-slate-300 text-slate-700' };
 const RISK_STYLE: Record<string, string> = { high: 'bg-red-100 text-red-800', medium: 'bg-amber-100 text-amber-800', low: 'bg-emerald-100 text-emerald-800' };
-const ORIGIN_ICON: Record<string, string> = { pdf: '📄', text: '📝', confluence: '🌀', mcp: '🔌' };
+const ORIGIN_ICON: Record<string, IconName> = { pdf: 'pdf', text: 'text', confluence: 'wiki', mcp: 'mcp' };
 
 export function TypeBadge({ type }: { type: CaseType }) {
-  return <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap ${TYPE_STYLE[type]}`} title={CASE_TYPE_INFO[type].blurb}>{CASE_TYPE_INFO[type].label}</span>;
+  return <span className={`text-3xs font-semibold px-1.5 py-0.5 rounded-md whitespace-nowrap ${TYPE_STYLE[type]}`} title={CASE_TYPE_INFO[type].blurb}>{CASE_TYPE_INFO[type].label}</span>;
 }
-const Prio = ({ p }: { p: string }) => <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${PRIO_STYLE[p]}`}>{p}</span>;
+const Prio = ({ p }: { p: string }) => <span className={`text-3xs font-bold px-1.5 py-0.5 rounded-md ${PRIO_STYLE[p]}`}>{p}</span>;
 
 export function PlannerPage({ workspace, canEdit, onOpenTest, onTestsChanged, onError }: {
   workspace: Workspace; canEdit: boolean;
@@ -50,20 +51,20 @@ export function PlannerPage({ workspace, canEdit, onOpenTest, onTestsChanged, on
   if (!data) return <div className="flex-1 p-6 text-sm text-slate-500" data-testid="planner-page">Loading…</div>;
   const tabs: Array<[Tab, string, number]> = [['plans', 'Test plans', data.plans.length], ['docs', 'Documents', data.docs.length], ['knowledge', 'Knowledge packs', data.domains.length]];
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50" data-testid="planner-page">
-      <div className="max-w-6xl mx-auto p-4 space-y-3">
+    <div className="page" data-testid="planner-page">
+      <div className="page-body">
         <PageHeader page="planner">
-          <span data-testid="planner-ai" className={`text-xs px-2 py-1 rounded border ${data.ai.enabled ? 'bg-violet-50 border-violet-200 text-violet-800' : 'bg-slate-100 border-slate-200 text-slate-600'}`}
+          <span data-testid="planner-ai" className={`text-xs px-2 py-1 rounded-md border ${data.ai.enabled ? 'bg-violet-50 border-violet-200 text-violet-800' : 'bg-slate-100 border-slate-200 text-slate-600'}`}
             title={data.ai.enabled ? 'Plans are written by the AI from your documents' : 'Choose an AI model on the AI model page to have the AI write plans. Without it you get a rule-based draft.'}>
-            {data.ai.enabled ? `✨ AI planner: ${data.ai.model}` : 'AI off: rule-based drafts'}
+            {data.ai.enabled ? `AI planner: ${data.ai.model}` : 'AI off: rule-based drafts'}
           </span>
           {canEdit && <Btn variant="primary" data-testid="new-plan" onClick={() => { setTab('plans'); setCreating(true); }}>+ New test plan</Btn>}
         </PageHeader>
-        <div role="tablist" className="flex gap-1 border-b border-slate-200">
+        <div role="tablist" className="tabs">
           {tabs.map(([t, label, n]) => (
             <button key={t} role="tab" aria-selected={tab === t} data-testid={`planner-tab-${t}`} onClick={() => setTab(t)}
-              className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${tab === t ? 'border-indigo-600 text-indigo-700 font-medium' : 'border-transparent text-slate-600 hover:text-slate-800'}`}>
-              {label} <span className="text-[10px] text-slate-400">{n}</span>
+              className="tab">
+              {label} <span className="text-3xs text-slate-500">{n}</span>
             </button>
           ))}
         </div>
@@ -117,12 +118,12 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
     <div className="space-y-3">
       {canEdit && features('mcp') && <McpPlannerCard workspaceId={ws} canEdit={canEdit} aiEnabled={data.ai.enabled} onAdded={() => void reload()} />}
       {canEdit && (
-        <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-3" data-testid="add-doc">
+        <div className="card p-4 space-y-3" data-testid="add-doc">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-medium mr-2">Add a document</span>
-            {([['file', '📄 Upload PDF or text file'], ['confluence', '🌀 Confluence page'], ['paste', '📝 Paste text']] as const).map(([m, l]) => (
+            {([['file', 'Upload PDF or text file'], ['confluence', 'Confluence page'], ['paste', 'Paste text']] as const).map(([m, l]) => (
               <button key={m} onClick={() => setMode(m)} aria-pressed={mode === m} data-testid={`doc-mode-${m}`}
-                className={`text-xs px-2 py-1 rounded border ${mode === m ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-300'}`}>{l}</button>
+                className={`text-xs px-2 py-1 rounded-md border ${mode === m ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-300'}`}>{l}</button>
             ))}
             <label className="ml-auto text-xs text-slate-600 flex items-center gap-1">What is it?
               <select className="inp !w-auto" aria-label="Document type" value={kind} onChange={(e) => setKind(e.target.value as DocKind)}>
@@ -135,7 +136,7 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
               onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files); }}>
               <input type="file" className="hidden" multiple accept=".pdf,.txt,.md,.markdown,.html,.htm,application/pdf,text/plain,text/markdown" data-testid="doc-file" onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
               Drop PDFs, Markdown or text files here, or <span className="text-indigo-700 underline">choose files</span>
-              <span className="block text-xs text-slate-400 mt-1">Requirements (BRD, PRD, user stories), developer implementation notes, policies. PDFs up to 10 MB with a text layer.</span>
+              <span className="block text-xs text-slate-500 mt-1">Requirements (BRD, PRD, user stories), developer implementation notes, policies. PDFs up to 10 MB with a text layer.</span>
             </label>
           )}
           {mode === 'confluence' && (
@@ -160,25 +161,25 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
         </div>
       )}
       {data.docs.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2" data-testid="docs-empty">
-          <div className="text-3xl">📚</div>
+        <div className="empty" data-testid="docs-empty">
+          <div className="empty-icon"><Icon name="wiki" size={20} /></div>
           <p className="font-medium">Start with the documents a tester would read</p>
           <p className="text-sm text-slate-500 max-w-xl mx-auto">The planner finds every testable statement (“must”, “shall”, acceptance criteria), every limit worth testing at its edges, and wording too vague to test. Then it writes the plan like a QA lead would.</p>
         </div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100" data-testid="docs-list">
+        <div className="card divide-y divide-slate-100" data-testid="docs-list">
           {data.docs.map((d) => (
             <div key={d.id} data-testid="doc-row">
               <div className="flex items-center gap-3 px-3 py-2">
-                <span aria-hidden>{ORIGIN_ICON[d.origin]}</span>
+                <span aria-hidden><Icon name={ORIGIN_ICON[d.origin] ?? 'text'} /></span>
                 <button className="flex-1 min-w-0 text-left" onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>
                   <span className="font-medium text-sm">{d.title}</span>
                   <span className="block text-xs text-slate-500 truncate">{d.preview.replace(/\n+/g, ' · ')}</span>
                 </button>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 whitespace-nowrap">{DOC_KINDS[d.kind].split(' (')[0]}</span>
+                <span className="text-3xs px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 whitespace-nowrap">{DOC_KINDS[d.kind].split(' (')[0]}</span>
                 <span className="text-xs text-slate-500 whitespace-nowrap" title="Testable statements and limits found">{d.requirementCount} req · {d.limitCount} limits</span>
-                <span className="text-xs text-slate-400 w-20 text-right">{ago(d.createdAt)}</span>
-                {canEdit && <button className="text-xs text-slate-400 hover:text-red-700" aria-label={`Delete ${d.title}`} onClick={() => { if (confirm(`Delete "${d.title}"?`)) void run('Deleting…', () => plannerApi.deleteDoc(ws, d.id)); }}>✕</button>}
+                <span className="text-xs text-slate-500 w-20 text-right">{ago(d.createdAt)}</span>
+                {canEdit && <button className="text-xs text-slate-500 hover:text-red-700" aria-label={`Delete ${d.title}`} onClick={() => { if (confirm(`Delete "${d.title}"?`)) void run('Deleting…', () => plannerApi.deleteDoc(ws, d.id)); }}><Icon name="close" /></button>}
               </div>
               {open === d.id && <DocDetail ws={ws} doc={d} />}
             </div>
@@ -199,7 +200,7 @@ function DocDetail({ ws, doc }: { ws: string; doc: SourceDocSummary }) {
       <div>
         <div className="font-semibold text-slate-700 mb-1">Testable statements ({d.requirements.length})</div>
         <ul className="space-y-1 max-h-64 overflow-auto">
-          {d.requirements.map((r) => <li key={r.id}><span className="text-slate-400 mr-1">{r.id.replace(/^D-/, '')}</span>{r.text}{r.vague && <span className="ml-1 text-amber-700" title="Too vague to test as written">⚠ {r.vague}</span>}</li>)}
+          {d.requirements.map((r) => <li key={r.id}><span className="text-slate-500 mr-1">{r.id.replace(/^D-/, '')}</span>{r.text}{r.vague && <span className="ml-1 text-amber-700" title="Too vague to test as written"><Icon name="warn" /> {r.vague}</span>}</li>)}
           {!d.requirements.length && <li className="text-slate-500">None found. Requirements are sentences with “must”, “shall”, “should”, acceptance criteria (Given/When/Then) or ids like REQ-12.</li>}
         </ul>
       </div>
@@ -227,13 +228,13 @@ function KnowledgeTab({ ws, packs, canEdit, reload, onError }: { ws: string; pac
       <p className="text-sm text-slate-600">What an experienced tester already knows about each kind of system: its workflows, rules, regulations, typical risks and the cases every such system needs. Picked packs are added to the plan, so the standard checks are not forgotten when the spec is silent.</p>
       <div className="grid grid-cols-3 gap-3" data-testid="packs">
         {packs.map((p) => (
-          <button key={p.id} data-testid="pack-card" onClick={() => setOpen(p)} className="text-left bg-white border border-slate-200 rounded-lg p-3 hover:border-indigo-300 space-y-1">
-            <div className="flex items-center gap-2"><span className="text-xl" aria-hidden>{p.icon}</span><span className="font-medium text-sm">{p.name}</span>{!p.builtIn && <span className="ml-auto text-[10px] px-1.5 rounded bg-indigo-100 text-indigo-800">custom</span>}</div>
+          <button key={p.id} data-testid="pack-card" onClick={() => setOpen(p)} className="text-left card p-4 hover:border-indigo-300 space-y-1">
+            <div className="flex items-center gap-2"><span className="text-xl" aria-hidden>{p.icon}</span><span className="font-medium text-sm">{p.name}</span>{!p.builtIn && <span className="ml-auto text-3xs px-1.5 rounded-md bg-indigo-100 text-indigo-800">custom</span>}</div>
             <p className="text-xs text-slate-500 line-clamp-2">{p.summary}</p>
-            <p className="text-[10px] text-slate-400">{p.workflows.length} workflows · {p.rules.length} rules · {p.risks.length} risks · {p.cases.length} standard cases</p>
+            <p className="text-3xs text-slate-500">{p.workflows.length} workflows · {p.rules.length} rules · {p.risks.length} risks · {p.cases.length} standard cases</p>
           </button>
         ))}
-        {canEdit && <button data-testid="new-pack" onClick={() => setEditing({ icon: '📘', name: '', summary: '' })} className="border-2 border-dashed border-slate-300 rounded-lg p-3 text-sm text-slate-600 hover:bg-white">+ Your own system<br /><span className="text-xs text-slate-400">e.g. your claims, booking or MES system</span></button>}
+        {canEdit && <button data-testid="new-pack" onClick={() => setEditing({ icon: '📘', name: '', summary: '' })} className="border-2 border-dashed border-slate-300 rounded-lg p-3 text-sm text-slate-600 hover:bg-white">+ Your own system<br /><span className="text-xs text-slate-500">e.g. your claims, booking or MES system</span></button>}
       </div>
       {open && (
         <Modal title={`${open.icon} ${open.name}`} onClose={() => setOpen(null)}>
@@ -250,7 +251,7 @@ function KnowledgeTab({ ws, packs, canEdit, reload, onError }: { ws: string; pac
             <ul className="space-y-0.5">{open.cases.map((c) => <li key={c.title} className="flex gap-2 items-center"><TypeBadge type={c.type} />{c.title}</li>)}</ul>
           </div>
           <div className="flex justify-end gap-2">
-            {canEdit && !open.builtIn && <Btn variant="danger" onClick={() => void plannerApi.deletePack(ws, open.id).then(reload).then(() => setOpen(null)).catch((e) => onError(e.message))}>Delete</Btn>}
+            {canEdit && !open.builtIn && <Btn variant="remove" onClick={() => void plannerApi.deletePack(ws, open.id).then(reload).then(() => setOpen(null)).catch((e) => onError(e.message))}>Delete</Btn>}
             {canEdit && <Btn onClick={() => { setEditing(open.builtIn ? { ...open, id: undefined, name: `${open.name} (our version)`, builtIn: false } : open); setOpen(null); }}>{open.builtIn ? 'Copy and adapt' : 'Edit'}</Btn>}
             <Btn onClick={() => setOpen(null)}>Close</Btn>
           </div>
@@ -327,7 +328,7 @@ function NewPlanForm({ ws, data, onCancel, onCreated, onError }: { ws: string; d
     finally { setBusy(false); }
   };
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-4 space-y-4" data-testid="new-plan-form">
+    <div className="card p-4 space-y-4" data-testid="new-plan-form">
       <div className="grid grid-cols-2 gap-3">
         <Field label="Plan name"><input className="inp" data-testid="plan-name" placeholder="e.g. Release 4.2 test plan" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Release / sprint (optional)"><input className="inp" value={f.release} onChange={(e) => setF({ ...f, release: e.target.value })} /></Field>
@@ -338,30 +339,30 @@ function NewPlanForm({ ws, data, onCancel, onCreated, onError }: { ws: string; d
         <h3 className="text-sm font-medium mb-1">1. Documents to read</h3>
         {data.docs.length === 0 && <p className="text-xs text-slate-500">No documents yet. You can still plan from the focus and knowledge packs, but plans are much better with the requirements.</p>}
         <div className="flex flex-wrap gap-2">{data.docs.map((d) => (
-          <label key={d.id} className={`text-xs px-2 py-1 rounded border cursor-pointer ${docIds.includes(d.id) ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-300'}`}>
-            <input type="checkbox" className="mr-1" checked={docIds.includes(d.id)} onChange={() => setDocIds(toggle(docIds, d.id))} />{ORIGIN_ICON[d.origin]} {d.title}
+          <label key={d.id} className={`chip ${docIds.includes(d.id) ? 'chip-on' : ''}`}>
+            <input type="checkbox" checked={docIds.includes(d.id)} onChange={() => setDocIds(toggle(docIds, d.id))} /><Icon name={ORIGIN_ICON[d.origin] ?? 'text'} /> {d.title}
           </label>))}</div>
       </section>
       <section>
         <h3 className="text-sm font-medium mb-1">2. What kind of system is it? <span className="text-xs text-slate-500 font-normal">(✦ suggested from your documents)</span></h3>
         <div className="flex flex-wrap gap-2" data-testid="plan-packs">{data.domains.map((p) => (
-          <label key={p.id} className={`text-xs px-2 py-1 rounded border cursor-pointer ${domainIds.includes(p.id) ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-300'}`}>
-            <input type="checkbox" className="mr-1" checked={domainIds.includes(p.id)} onChange={() => setDomainIds(toggle(domainIds, p.id))} />{p.icon} {p.name}{suggested.includes(p.id) && <span className="ml-1 text-indigo-600" title="Suggested from your documents">✦</span>}
+          <label key={p.id} className={`chip ${domainIds.includes(p.id) ? 'chip-on' : ''}`}>
+            <input type="checkbox" checked={domainIds.includes(p.id)} onChange={() => setDomainIds(toggle(domainIds, p.id))} />{p.icon} {p.name}{suggested.includes(p.id) && <span className="ml-1 text-indigo-600" title="Suggested from your documents">✦</span>}
           </label>))}</div>
       </section>
       <section>
         <h3 className="text-sm font-medium mb-1">3. Which tests?</h3>
         <div className="flex flex-wrap gap-2">{CASE_TYPES.map((t) => (
-          <label key={t} title={CASE_TYPE_INFO[t].blurb} className={`text-xs px-2 py-1 rounded border cursor-pointer ${types.includes(t) ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-300'}`}>
-            <input type="checkbox" className="mr-1" checked={types.includes(t)} onChange={() => setTypes(toggle(types, t))} />{CASE_TYPE_INFO[t].label}
+          <label key={t} title={CASE_TYPE_INFO[t].blurb} className={`chip ${types.includes(t) ? 'chip-on' : ''}`}>
+            <input type="checkbox" checked={types.includes(t)} onChange={() => setTypes(toggle(types, t))} />{CASE_TYPE_INFO[t].label}
           </label>))}
           <label className="text-xs text-slate-600 flex items-center gap-1 ml-2">Up to <input type="number" min={5} max={200} className="inp !w-16" value={f.maxCases} onChange={(e) => setF({ ...f, maxCases: Number(e.target.value) })} /> cases</label>
         </div>
       </section>
       <div className="flex items-center gap-3 border-t border-slate-100 pt-3">
-        <label className={`text-sm flex items-center gap-2 ${data.ai.enabled ? '' : 'text-slate-400'}`} title={data.ai.enabled ? '' : 'Choose an AI model on the AI model page to use the AI planner'}>
+        <label className={`text-sm flex items-center gap-2 ${data.ai.enabled ? '' : 'text-slate-500'}`} title={data.ai.enabled ? '' : 'Choose an AI model on the AI model page to use the AI planner'}>
           <input type="checkbox" data-testid="plan-ai" disabled={!data.ai.enabled} checked={useAi && data.ai.enabled} onChange={(e) => setUseAi(e.target.checked)} />
-          ✨ Let the AI write the plan {data.ai.enabled ? `(${data.ai.model})` : '(not set up: you get a rule-based draft)'}
+          <Icon name="sparkle" /> Let the AI write the plan {data.ai.enabled ? `(${data.ai.model})` : '(not set up: you get a rule-based draft)'}
         </label>
         <div className="flex-1" />
         <Btn onClick={onCancel}>Cancel</Btn>
@@ -386,8 +387,8 @@ function PlansTab({ ws, data, planId, setPlanId, canEdit, reload, onNew, onAddDo
   const [plan, setPlan] = useState<PlanWithCoverage | null>(null);
   useEffect(() => { if (planId) plannerApi.plan(ws, planId).then(setPlan).catch((e) => onError(e.message)); else setPlan(null); }, [ws, planId]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!data.plans.length) return (
-    <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-3" data-testid="plans-empty">
-      <div className="text-3xl">🧠</div>
+    <div className="card p-8 text-center space-y-3" data-testid="plans-empty">
+      <div className="empty-icon"><Icon name="planner" size={20} /></div>
       <p className="font-medium">Your QA planner</p>
       <ol className="text-sm text-slate-600 inline-block text-left list-decimal pl-5 space-y-0.5">
         <li>Add the requirements, developer notes and policies (PDF, Confluence or text).</li>
@@ -399,14 +400,14 @@ function PlansTab({ ws, data, planId, setPlanId, canEdit, reload, onNew, onAddDo
     </div>
   );
   return (
-    <div className="flex gap-3 items-start">
-      <div className="w-56 shrink-0 bg-white border border-slate-200 rounded-lg divide-y divide-slate-100" data-testid="plans-list">
+    <div className="split">
+      <div className="split-list w-60 card divide-y divide-slate-100" data-testid="plans-list">
         {data.plans.map((p) => (
           <button key={p.id} onClick={() => setPlanId(p.id)} aria-current={p.id === planId ? 'true' : undefined}
             className={`w-full text-left px-3 py-2 ${p.id === planId ? 'bg-indigo-50' : 'hover:bg-slate-50'}`}>
             <span className="block text-sm font-medium truncate">{p.name}</span>
-            <span className="block text-[11px] text-slate-500">{p.caseCount} cases · {p.highRisks} high risks · {p.generator.kind === 'ai' ? '✨ AI' : 'rules'}</span>
-            <span className="block text-[10px] text-slate-400">{ago(p.createdAt)}</span>
+            <span className="block text-2xs text-slate-500">{p.caseCount} cases · {p.highRisks} high risks · {p.generator.kind === 'ai' ? 'AI' : 'rules'}</span>
+            <span className="block text-3xs text-slate-500">{ago(p.createdAt)}</span>
           </button>
         ))}
       </div>
@@ -431,16 +432,16 @@ function PlanDetail({ ws, plan, setPlan, canEdit, onOpenTest, onTestsChanged, on
   const views: Array<[PlanView, string]> = [['cases', `Test cases (${plan.cases.length})`], ['risks', `Risks (${plan.risks.length})`], ['trace', 'Traceability'], ['questions', `Open questions (${plan.questions.length})`], ['strategy', 'Scope & strategy']];
   return (
     <div className="space-y-3" data-testid="plan-detail">
-      <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+      <div className="card p-4 space-y-2">
         <div className="flex items-start gap-2">
           <div className="flex-1 min-w-0">
             <h2 className="font-semibold text-slate-800" data-testid="plan-title">{plan.name}</h2>
-            <p className="text-[11px] text-slate-500">
-              {plan.generator.kind === 'ai' ? <span className="text-violet-700" data-testid="plan-generator">✨ Written by AI ({plan.generator.model})</span> : <span data-testid="plan-generator">Rule-based draft (no AI)</span>}
+            <p className="text-2xs text-slate-500">
+              {plan.generator.kind === 'ai' ? <span className="text-violet-700" data-testid="plan-generator"><Icon name="sparkle" /> Written by AI ({plan.generator.model})</span> : <span data-testid="plan-generator">Rule-based draft (no AI)</span>}
               {' · '}{new Date(plan.createdAt).toLocaleString()} · {plan.requirements.length} requirements · {plan.limits.length} limits
             </p>
           </div>
-          <MenuButton label="Export ▾" testid="plan-export">{(close) => (<>
+          <MenuButton label="Export" testid="plan-export">{(close) => (<>
             <MenuItem onClick={() => { close(); void plannerApi.download(ws, plan.id, 'md').catch((e) => onError(e.message)); }}>Markdown (Confluence, wiki)</MenuItem>
             <MenuItem onClick={() => { close(); void plannerApi.download(ws, plan.id, 'csv').catch((e) => onError(e.message)); }}>CSV (TestRail, Xray, Zephyr, Excel)</MenuItem>
             <MenuItem onClick={() => { close(); void plannerApi.download(ws, plan.id, 'spec').catch((e) => onError(e.message)); }}>Playwright skeleton (.spec.ts)</MenuItem>
@@ -450,25 +451,25 @@ function PlanDetail({ ws, plan, setPlan, canEdit, onOpenTest, onTestsChanged, on
             title="Creates a healwright test for every case marked “automate”, with its steps as a checklist comment to record against"
             onClick={() => void plannerApi.makeTests(ws, plan.id).then(async (r) => { await refresh(); onTestsChanged(); void reload(); if (!r.created) onError('No new tests to create'); }).catch((e) => onError(e.message))}>
             Create {automatable} tests</Btn>}
-          {canEdit && <MenuButton label="⋯">{(close) => <MenuItem danger onClick={() => { close(); if (confirm(`Delete "${plan.name}"?`)) void plannerApi.deletePlan(ws, plan.id).then(onDeleted).catch((e) => onError(e.message)); }}>Delete plan</MenuItem>}</MenuButton>}
+          {canEdit && <MenuButton label="More" icon="more">{(close) => <MenuItem danger onClick={() => { close(); if (confirm(`Delete "${plan.name}"?`)) void plannerApi.deletePlan(ws, plan.id).then(onDeleted).catch((e) => onError(e.message)); }}>Delete plan</MenuItem>}</MenuButton>}
         </div>
         <p className="text-sm text-slate-700" data-testid="plan-summary">{plan.summary}</p>
         <div className="flex flex-wrap gap-1.5 items-center">
           {counts.map(([t, n]) => <span key={t} className="flex items-center gap-1"><TypeBadge type={t} /><span className="text-xs text-slate-600">{n}</span></span>)}
           <span className="flex-1" />
-          <span className="text-xs text-slate-600" title="Requirements with at least one case">📎 {plan.requirements.filter((r) => covered.has(r.id)).length}/{plan.requirements.length} requirements covered</span>
-          <span className="text-xs text-slate-600" data-testid="plan-coverage" title="Cases turned into healwright tests, and how many of those passed their last run">🧪 {linked.length} tests · {passing} passing</span>
+          <span className="text-xs text-slate-600" title="Requirements with at least one case"><Icon name="attach" /> {plan.requirements.filter((r) => covered.has(r.id)).length}/{plan.requirements.length} requirements covered</span>
+          <span className="text-xs text-slate-600" data-testid="plan-coverage" title="Cases turned into healwright tests, and how many of those passed their last run"><Icon name="tests" /> {linked.length} tests · {passing} passing</span>
         </div>
-        {plan.notes.length > 0 && <ul className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-1.5 space-y-0.5" data-testid="plan-notes">{plan.notes.map((n) => <li key={n}>ⓘ {n}</li>)}</ul>}
+        {plan.notes.length > 0 && <ul className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5 space-y-0.5" data-testid="plan-notes">{plan.notes.map((n) => <li key={n}>ⓘ {n}</li>)}</ul>}
       </div>
       <div role="tablist" className="flex gap-1">
-        {views.map(([v, l]) => <button key={v} role="tab" aria-selected={view === v} data-testid={`plan-view-${v}`} onClick={() => setView(v)} className={`text-xs px-2.5 py-1 rounded ${view === v ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'}`}>{l}</button>)}
+        {views.map(([v, l]) => <button key={v} role="tab" aria-selected={view === v} data-testid={`plan-view-${v}`} onClick={() => setView(v)} className={`text-xs px-2.5 py-1 rounded-md ${view === v ? 'bg-slate-800 text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'}`}>{l}</button>)}
       </div>
       {view === 'cases' && <CasesView ws={ws} plan={plan} canEdit={canEdit} refresh={refresh} onOpenTest={onOpenTest} onTestsChanged={onTestsChanged} onError={onError} />}
       {view === 'risks' && <RisksView plan={plan} />}
       {view === 'trace' && <TraceView plan={plan} />}
       {view === 'questions' && (
-        <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2" data-testid="plan-questions">
+        <div className="card p-4 space-y-2" data-testid="plan-questions">
           <div className="flex items-center"><p className="text-xs text-slate-500 flex-1">Ambiguities and gaps to raise with the business analyst or developers before testing starts.</p>
             <Btn onClick={() => void navigator.clipboard?.writeText(plan.questions.map((q, i) => `${i + 1}. ${q}`).join('\n'))}>Copy all</Btn></div>
           <ol className="list-decimal pl-5 text-sm space-y-1">{plan.questions.map((q) => <li key={q}>{q}</li>)}</ol>
@@ -476,7 +477,7 @@ function PlanDetail({ ws, plan, setPlan, canEdit, onOpenTest, onTestsChanged, on
         </div>
       )}
       {view === 'strategy' && (
-        <div className="bg-white border border-slate-200 rounded-lg p-3 grid grid-cols-2 gap-4 text-sm" data-testid="plan-strategy">
+        <div className="card p-4 grid grid-cols-2 gap-4 text-sm" data-testid="plan-strategy">
           <div><h4 className="font-medium text-xs text-slate-500 uppercase">In scope</h4><ul className="list-disc pl-5">{plan.scope.inScope.map((s) => <li key={s}>{s}</li>)}</ul></div>
           <div><h4 className="font-medium text-xs text-slate-500 uppercase">Out of scope</h4><ul className="list-disc pl-5">{plan.scope.outOfScope.map((s) => <li key={s}>{s}</li>)}</ul></div>
           <div className="col-span-2"><h4 className="font-medium text-xs text-slate-500 uppercase">Approach</h4><p>{plan.strategy.approach}</p></div>
@@ -508,21 +509,21 @@ function CasesView({ ws, plan, canEdit, refresh, onOpenTest, onTestsChanged, onE
         </select>
         <span className="text-xs text-slate-500">{rows.length} of {plan.cases.length}</span>
       </div>
-      <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100" data-testid="cases-list">
+      <div className="card divide-y divide-slate-100" data-testid="cases-list">
         {rows.map((c) => {
           const cv = cov.get(c.id);
           return (
             <div key={c.id} data-testid="case-row" className={c.status === 'rejected' ? 'opacity-50' : ''}>
               <button className="w-full flex items-center gap-2 px-3 py-1.5 text-left hover:bg-slate-50" aria-expanded={open === c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
-                <span className="text-[11px] text-slate-400 w-12 font-mono">{c.key}</span>
+                <span className="text-2xs text-slate-500 w-12 font-mono">{c.key}</span>
                 <span className="w-20"><TypeBadge type={c.type} /></span>
                 <Prio p={c.priority} />
                 <span className="flex-1 min-w-0 text-sm truncate">{c.title}</span>
-                {c.riskIds.length > 0 && <span className="text-[10px] text-slate-500 whitespace-nowrap">{c.riskIds.join(' ')}</span>}
-                {c.origin === 'ai' && <span className="text-[10px] text-violet-600" title="Written by the AI">✨</span>}
-                {c.automation === 'manual' && <span className="text-[10px] px-1 rounded bg-slate-100 text-slate-600">manual</span>}
-                {c.status === 'approved' && <span className="text-[10px] text-emerald-700" title="Approved">✓</span>}
-                {cv && <span className={`text-[10px] px-1.5 rounded ${cv.outcome === 'passed' ? 'bg-emerald-100 text-emerald-800' : cv.outcome === 'failed' ? 'bg-red-100 text-red-800' : cv.outcome === 'flaky' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700'}`}>{cv.missing ? 'test deleted' : cv.outcome ?? 'test, not run'}</span>}
+                {c.riskIds.length > 0 && <span className="text-3xs text-slate-500 whitespace-nowrap">{c.riskIds.join(' ')}</span>}
+                {c.origin === 'ai' && <span className="text-3xs text-violet-600" title="Written by the AI"><Icon name="sparkle" /></span>}
+                {c.automation === 'manual' && <span className="text-3xs px-1 rounded-md bg-slate-100 text-slate-600">manual</span>}
+                {c.status === 'approved' && <span className="text-3xs text-emerald-700" title="Approved">✓</span>}
+                {cv && <span className={`text-3xs px-1.5 rounded-md ${cv.outcome === 'passed' ? 'bg-emerald-100 text-emerald-800' : cv.outcome === 'failed' ? 'bg-red-100 text-red-800' : cv.outcome === 'flaky' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700'}`}>{cv.missing ? 'test deleted' : cv.outcome ?? 'test, not run'}</span>}
               </button>
               {open === c.id && (
                 <div className="px-3 pb-3 pl-16 space-y-2 text-sm" data-testid="case-detail">
@@ -530,10 +531,10 @@ function CasesView({ ws, plan, canEdit, refresh, onOpenTest, onTestsChanged, onE
                   {c.preconditions.length > 0 && <div className="text-xs"><b>Preconditions:</b> {c.preconditions.join(' · ')}</div>}
                   {c.steps.length > 0 && (
                     <table className="w-full text-xs border border-slate-200"><thead className="bg-slate-50"><tr><th className="w-6 p-1">#</th><th className="text-left p-1">Action</th><th className="text-left p-1">Expected result</th></tr></thead>
-                      <tbody>{c.steps.map((s, i) => <tr key={i} className="border-t border-slate-100 align-top"><td className="p-1 text-center text-slate-400">{i + 1}</td><td className="p-1">{s.action}</td><td className="p-1">{s.expected}</td></tr>)}</tbody></table>
+                      <tbody>{c.steps.map((s, i) => <tr key={i} className="border-t border-slate-100 align-top"><td className="p-1 text-center text-slate-500">{i + 1}</td><td className="p-1">{s.action}</td><td className="p-1">{s.expected}</td></tr>)}</tbody></table>
                   )}
                   {c.testData && <div className="text-xs"><b>Test data:</b> <span className="font-mono">{c.testData}</span></div>}
-                  <div className="text-[11px] text-slate-500">{c.requirementIds.length > 0 && <>Requirements: {c.requirementIds.map((id) => <span key={id} title={plan.requirements.find((r) => r.id === id)?.text} className="underline decoration-dotted mr-1">{id}</span>)} </>}{c.tags.length > 0 && <>Tags: {c.tags.join(', ')}</>}</div>
+                  <div className="text-2xs text-slate-500">{c.requirementIds.length > 0 && <>Requirements: {c.requirementIds.map((id) => <span key={id} title={plan.requirements.find((r) => r.id === id)?.text} className="underline decoration-dotted mr-1">{id}</span>)} </>}{c.tags.length > 0 && <>Tags: {c.tags.join(', ')}</>}</div>
                   <div className="flex gap-2">
                     {c.testId && !cv?.missing ? <Btn variant="primary" data-testid="open-case-test" onClick={() => onOpenTest(c.testId!)}>Open test in recorder</Btn>
                       : canEdit && <Btn variant="primary" data-testid="case-to-test" onClick={() => void plannerApi.caseToTest(ws, plan.id, c.id).then(async (r) => { await refresh(); onTestsChanged(); onOpenTest(r.test.id); }).catch((e) => onError(e.message))}>Create test and record it</Btn>}
@@ -557,27 +558,27 @@ function RisksView({ plan }: { plan: PlanWithCoverage }) {
   const tone = (s: number) => (s >= 15 ? 'bg-red-100' : s >= 8 ? 'bg-amber-50' : 'bg-emerald-50');
   return (
     <div className="grid grid-cols-[auto_1fr] gap-4 items-start" data-testid="plan-risks">
-      <div className="bg-white border border-slate-200 rounded-lg p-3">
+      <div className="card p-4">
         <div className="text-xs font-medium text-slate-600 mb-1">Risk matrix (likelihood × impact)</div>
         <div className="flex">
-          <div className="flex flex-col justify-between text-[10px] text-slate-500 pr-1 py-1" style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>Likelihood →</div>
+          <div className="flex flex-col justify-between text-3xs text-slate-500 pr-1 py-1" style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>Likelihood →</div>
           <table className="border-collapse" data-testid="risk-matrix"><tbody>
             {[5, 4, 3, 2, 1].map((l) => (
-              <tr key={l}><td className="text-[10px] text-slate-400 pr-1">{l}</td>
-                {[1, 2, 3, 4, 5].map((i) => <td key={i} className={`w-14 h-11 border border-white text-[10px] text-center align-middle ${tone(l * i)}`}>{cell(l, i).map((r) => <span key={r.id} title={`${r.area}: ${r.description}`} className="inline-block px-0.5 font-semibold">{r.id}</span>)}</td>)}
+              <tr key={l}><td className="text-3xs text-slate-500 pr-1">{l}</td>
+                {[1, 2, 3, 4, 5].map((i) => <td key={i} className={`w-14 h-11 border border-white text-3xs text-center align-middle ${tone(l * i)}`}>{cell(l, i).map((r) => <span key={r.id} title={`${r.area}: ${r.description}`} className="inline-block px-0.5 font-semibold">{r.id}</span>)}</td>)}
               </tr>
             ))}
-            <tr><td /><td colSpan={5} className="text-[10px] text-slate-500 text-center pt-1">1 · 2 · 3 · 4 · 5   Impact →</td></tr>
+            <tr><td /><td colSpan={5} className="text-3xs text-slate-500 text-center pt-1">1 · 2 · 3 · 4 · 5   Impact →</td></tr>
           </tbody></table>
         </div>
       </div>
-      <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100">
+      <div className="card divide-y divide-slate-100">
         {plan.risks.map((r) => {
           const n = plan.cases.filter((c) => c.riskIds.includes(r.id)).length;
           return (
             <div key={r.id} className="px-3 py-2 flex gap-3 items-start" data-testid="risk-row">
               <span className="text-xs font-mono text-slate-500 w-7">{r.id}</span>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${RISK_STYLE[r.level]}`}>{r.score}</span>
+              <span className={`text-3xs px-1.5 py-0.5 rounded-md font-semibold ${RISK_STYLE[r.level]}`}>{r.score}</span>
               <div className="flex-1 min-w-0 text-sm"><b>{r.area}</b>: {r.description}{r.mitigation && <span className="block text-xs text-slate-500">Mitigation: {r.mitigation}</span>}</div>
               <span className={`text-xs whitespace-nowrap ${n ? 'text-slate-600' : 'text-red-700 font-medium'}`}>{n ? `${n} cases` : 'no cases'}</span>
             </div>
@@ -591,7 +592,7 @@ function RisksView({ plan }: { plan: PlanWithCoverage }) {
 function TraceView({ plan }: { plan: PlanWithCoverage }) {
   const docs = [...new Set(plan.requirements.map((r) => r.docTitle))];
   return (
-    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden" data-testid="plan-trace">
+    <div className="card overflow-hidden" data-testid="plan-trace">
       <table className="w-full text-xs">
         <thead className="bg-slate-50 text-slate-600"><tr><th className="text-left p-2 w-20">ID</th><th className="text-left p-2">Requirement</th><th className="text-left p-2 w-56">Covered by</th></tr></thead>
         <tbody>
@@ -602,7 +603,7 @@ function TraceView({ plan }: { plan: PlanWithCoverage }) {
               return (
                 <tr key={r.id} className="border-t border-slate-100 align-top">
                   <td className="p-2 font-mono text-slate-500">{r.id}</td>
-                  <td className="p-2">{r.text}{r.vague && <span className="ml-1 text-amber-700">⚠ {r.vague}</span>}</td>
+                  <td className="p-2">{r.text}{r.vague && <span className="ml-1 text-amber-700"><Icon name="warn" /> {r.vague}</span>}</td>
                   <td className="p-2">{cs.length ? cs.map((c) => <span key={c.id} className="inline-block mr-1 mb-0.5 font-mono" title={c.title}>{c.key}</span>) : <span className="text-red-700 font-medium">not covered</span>}</td>
                 </tr>
               );

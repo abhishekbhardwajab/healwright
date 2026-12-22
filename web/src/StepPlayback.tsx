@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useEffect, useRef, useState } from 'react';
 
 export interface PlaybackFrame {
@@ -49,30 +50,30 @@ export function StepPlayback({ frames, source, live, selected, onSelect, onClose
 
   return (
     <div ref={surface} tabIndex={0} data-testid="playback"
-      className="flex-1 min-h-0 flex flex-col gap-2 bg-slate-800 rounded p-2 outline-none focus:ring-2 focus:ring-indigo-400"
+      className="flex-1 min-h-0 flex flex-col gap-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
       onKeyDown={(e) => {
         if (e.key === 'ArrowLeft') { e.preventDefault(); go(pos - 1); }
         else if (e.key === 'ArrowRight') { e.preventDefault(); go(pos + 1); }
         else if (e.key === ' ') { e.preventDefault(); if (playing) setPlaying(false); else play(); }
       }}>
-      <div className="flex items-center gap-2 text-xs text-slate-200">
-        <span className="px-1.5 py-0.5 rounded bg-slate-700 whitespace-nowrap" data-testid="playback-source">
-          {source === 'run' ? (live ? '● Running: following each step' : 'Last run, step by step') : 'Recording, step by step'}
+      <div className="flex items-center gap-2 px-1 text-xs text-slate-600">
+        <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-2xs text-slate-600" data-testid="playback-source">
+          {source === 'run' ? (live ? 'Running: following each step' : 'Last run, step by step') : 'Recording, step by step'}
         </span>
         <span className="truncate flex-1" data-testid="playback-caption">
           <b>Step {frame.index + 1}</b>{frame.status && <span aria-hidden className={`ml-1.5 mr-1 inline-block w-2 h-2 rounded-full align-middle ${STATUS_CLASS[frame.status] ?? 'bg-slate-400'}`} />}{frame.status ? ` ${frame.status}` : ''} · {frame.title}
         </span>
-        <a className="underline whitespace-nowrap hover:text-white" href={`/artifacts/${frame.shot}`} target="_blank" rel="noreferrer">Open full size</a>
-        <button className="px-1.5 rounded hover:bg-slate-700" title="Hide the playback" aria-label="Hide the playback" onClick={onClose}>✕</button>
+        <a className="underline whitespace-nowrap hover:text-slate-900" href={`/artifacts/${frame.shot}`} target="_blank" rel="noreferrer">Open full size</a>
+        <button className="btn btn-icon btn-sm hover:bg-slate-100" title="Hide the playback" aria-label="Hide the playback" onClick={onClose}><Icon name="close" /></button>
       </div>
-      <div className="flex-1 min-h-0 flex items-start justify-center overflow-hidden">
-        <img data-testid="playback-image" src={`/artifacts/${frame.shot}`} alt={`Screenshot after step ${frame.index + 1}`} className="max-w-full max-h-full object-contain bg-white rounded shadow" />
+      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-slate-100 p-3">
+        <img data-testid="playback-image" src={`/artifacts/${frame.shot}`} alt={`Screenshot after step ${frame.index + 1}`} className="max-w-full max-h-full rounded-sm bg-white object-contain shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_6px_20px_-8px_rgb(0_0_0/0.2)]" />
       </div>
-      <div className="flex items-center gap-2 text-xs text-slate-200">
-        <button data-testid="playback-prev" className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40" disabled={pos === 0} onClick={() => go(pos - 1)} aria-label="Previous step">◀</button>
-        <button data-testid="playback-play" className="px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 w-16" disabled={frames.length < 2} onClick={() => (playing ? setPlaying(false) : play())}>{playing ? '❚❚ Pause' : '▶ Play'}</button>
-        <button data-testid="playback-next" className="px-2 py-1 rounded bg-slate-700 hover:bg-slate-600 disabled:opacity-40" disabled={pos >= frames.length - 1} onClick={() => go(pos + 1)} aria-label="Next step">▶</button>
-        <input type="range" className="flex-1 accent-indigo-500" min={0} max={Math.max(0, frames.length - 1)} value={pos} aria-label="Step"
+      <div className="flex items-center gap-2 px-1 text-xs text-slate-600">
+        <button data-testid="playback-prev" className="btn btn-plain btn-icon btn-sm" disabled={pos === 0} onClick={() => go(pos - 1)} aria-label="Previous step"><Icon name="prev" /></button>
+        <button data-testid="playback-play" className="btn btn-primary btn-sm w-20" disabled={frames.length < 2} onClick={() => (playing ? setPlaying(false) : play())}>{playing ? <><Icon name="pause" /> Pause</> : <><Icon name="play" /> Play</>}</button>
+        <button data-testid="playback-next" className="btn btn-plain btn-icon btn-sm" disabled={pos >= frames.length - 1} onClick={() => go(pos + 1)} aria-label="Next step"><Icon name="next" /></button>
+        <input type="range" className="flex-1 accent-slate-900" min={0} max={Math.max(0, frames.length - 1)} value={pos} aria-label="Step"
           onChange={(e) => go(Number(e.target.value))} />
         <span className="whitespace-nowrap tabular-nums" data-testid="playback-position">{pos + 1} / {frames.length}</span>
       </div>

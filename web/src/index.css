@@ -1,3 +1,134 @@
 @import "tailwindcss";
-html, body, #root { height: 100%; }
-.inp { @apply border border-slate-300 rounded px-2 py-1 text-sm w-full bg-white; }
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+/*
+ * healwright's design tokens. docs/DESIGN.md explains the choices.
+ *
+ * The studio's screens use Tailwind's colour names. The scales are redefined
+ * here, so changing a value changes every screen: slate is the neutral, indigo
+ * the one accent (selection, links, focus), emerald/red/amber are test results
+ * and nothing else, violet marks what an AI wrote.
+ */
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-3xs: 0.6875rem; --text-3xs--line-height: 1rem;
+  --text-2xs: 0.75rem;   --text-2xs--line-height: 1.125rem;
+  --text-xs: 0.8125rem;  --text-xs--line-height: 1.25rem;
+  --text-sm: 0.875rem;   --text-sm--line-height: 1.375rem;
+  --text-lg: 1.0625rem;  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.375rem;   --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;   --text-2xl--line-height: 2.125rem;
+
+  --radius-sm: 4px; --radius-md: 7px; --radius-lg: 10px; --radius-xl: 14px;
+
+  --color-slate-50: #fafaf9;  --color-slate-100: #f3f3f1; --color-slate-200: #e6e6e3; --color-slate-300: #d5d5d1; --color-slate-400: #a3a39d;
+  --color-slate-500: #6b6b66; --color-slate-600: #52524e; --color-slate-700: #3c3c39; --color-slate-800: #252523; --color-slate-900: #171716; --color-slate-950: #0d0d0c;
+
+  --color-indigo-50: #f0f4ff;  --color-indigo-100: #e0e8ff; --color-indigo-200: #c5d3ff; --color-indigo-300: #9cb4fd; --color-indigo-400: #6c8cf6;
+  --color-indigo-500: #4569ea; --color-indigo-600: #2f53d7; --color-indigo-700: #2843b3; --color-indigo-800: #253b90; --color-indigo-900: #223472;
+  --color-blue-50: #f0f4ff;    --color-blue-100: #e0e8ff;   --color-blue-700: #2843b3;  --color-blue-800: #253b90;
+  --color-sky-50: #f0f4ff;     --color-sky-100: #e0e8ff;    --color-sky-800: #253b90;   --color-sky-900: #223472;
+
+  --color-emerald-50: #effaf3; --color-emerald-100: #dcf4e5; --color-emerald-200: #b5e5c8; --color-emerald-300: #82d1a3; --color-emerald-400: #46b87a; --color-emerald-500: #21a05f;
+  --color-emerald-600: #15824b; --color-emerald-700: #126a3f; --color-emerald-800: #115434; --color-emerald-900: #10452d;
+  --color-green-50: #effaf3;   --color-green-100: #dcf4e5;  --color-green-500: #21a05f; --color-green-600: #15824b; --color-green-700: #126a3f; --color-green-800: #115434;
+
+  --color-red-50: #fef3f2; --color-red-100: #fde4e1; --color-red-200: #f9cbc6; --color-red-300: #f2a49c; --color-red-400: #e8746a; --color-red-500: #db4a3f;
+  --color-red-600: #c7362b; --color-red-700: #a82a21; --color-red-800: #8a261f; --color-red-900: #73251f;
+
+  --color-amber-50: #fff9eb; --color-amber-100: #fdefc8; --color-amber-200: #f8dc93; --color-amber-300: #f2c55a; --color-amber-400: #e9ab2c; --color-amber-500: #d18f13;
+  --color-amber-600: #ac6d0c; --color-amber-700: #88540e; --color-amber-800: #6f4512; --color-amber-900: #5d3a13;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  body { @apply bg-slate-50 text-slate-800 text-sm; font-feature-settings: "ss01", "cv11"; }
+  /* A border with no colour is a hairline, never black. */
+  *, ::before, ::after, ::backdrop { border-color: var(--color-slate-200); }
+  h1, h2, h3 { text-wrap: balance; }
+  table { font-variant-numeric: tabular-nums; }
+  button:not(:disabled), summary, select, [role="button"] { cursor: pointer; }
+  a, button, input, select, textarea, summary, [tabindex] { outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--color-indigo-500); }
+  code, kbd, samp, pre { font-size: 0.93em; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--color-indigo-600); width: 0.95rem; height: 0.95rem; flex-shrink: 0; }
+  ::placeholder { color: var(--color-slate-400); }
+}
+
+@layer components {
+  /* Text boxes and dropdowns. In a layer, so a width class next to it wins. */
+  .inp {
+    @apply w-full min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 transition-[border-color,box-shadow] duration-100;
+  }
+  input.inp, select.inp { @apply h-8 py-0; }
+  .inp:hover:not(:disabled) { @apply border-slate-400; }
+  .inp:focus-visible { outline: none; @apply border-indigo-500 ring-3 ring-indigo-100; }
+  .inp:disabled, .inp:read-only:not(select) { @apply bg-slate-50 text-slate-600; }
+  select.inp:not([multiple]) {
+    appearance: none; text-overflow: ellipsis; padding-right: 1.75rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%236b6b66' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 0.45rem center;
+  }
+
+  /* Buttons. The Btn component picks one; links and file pickers that look like buttons use the class. */
+  .btn {
+    @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 text-xs font-medium whitespace-nowrap select-none;
+    transition: background-color 100ms, border-color 100ms, transform 100ms;
+  }
+  .btn:active:not(:disabled) { transform: scale(0.98); }
+  .btn:disabled { @apply opacity-45 cursor-not-allowed; }
+  .btn-plain { @apply border-slate-300 bg-white text-slate-700; }
+  .btn-plain:hover:not(:disabled) { @apply bg-slate-100 border-slate-400/70 text-slate-900; }
+  .btn-primary { @apply bg-slate-900 text-white; }
+  .btn-primary:hover:not(:disabled) { @apply bg-slate-700; }
+  .btn-remove { @apply border-slate-300 bg-white text-red-700; }
+  .btn-remove:hover:not(:disabled) { @apply border-red-300 bg-red-50; }
+  .btn-danger { @apply bg-red-600 text-white; }
+  .btn-danger:hover:not(:disabled) { @apply bg-red-700; }
+  .btn-icon { @apply w-8 px-0; }
+  .btn-sm, td .btn, li .btn { @apply h-7 px-2.5; }
+  .btn-icon.btn-sm, td .btn-icon, li .btn-icon { @apply w-7 px-0; }
+
+  /* A checkbox drawn as a chip. */
+  .chip { @apply inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs; }
+  .chip-on { @apply border-indigo-300 bg-indigo-50; }
+  input[type="file"]::file-selector-button { @apply mr-2 h-7 cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700; }
+
+  /* A row of choices where one is on: a filter, a time range, a language. */
+  .seg { @apply inline-flex max-w-full flex-wrap gap-0.5 rounded-lg bg-slate-200/60 p-0.5; }
+  .seg > button { @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-slate-600; }
+  .seg > button:hover { @apply text-slate-900; }
+  .seg > button:is([aria-pressed="true"], [aria-selected="true"]) { @apply bg-white text-slate-900 shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.07)]; }
+
+  /* A page: scrolls on its own, one width, one margin, whatever it shows. */
+  .page { @apply flex-1 min-h-0 min-w-0 overflow-y-auto; container-type: inline-size; }
+  .page-body { @apply mx-auto w-full max-w-[1200px] space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-7; }
+  /* Running text keeps a readable line length. */
+  .page-body > p { max-width: 84ch; }
+  /* A list on the left and what is picked on the right; stacked when the page is narrow. */
+  .split { @apply flex flex-col gap-4 @3xl:flex-row @3xl:items-start; }
+  .split-list { @apply shrink-0 @max-3xl:!w-full @max-3xl:max-h-72 @max-3xl:overflow-y-auto; }
+  .card { @apply rounded-lg border border-slate-200 bg-white; }
+  .empty { @apply flex flex-col items-center gap-2 rounded-lg border border-slate-200 bg-white px-6 py-12 text-center; }
+  .empty-icon { @apply mx-auto mb-1 flex size-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600; }
+
+  /* Tables: quiet header, room to read. */
+  /* Columns never touch, whatever a table forgets to say. */
+  :where(.page, [role="dialog"]) :where(th, td):not(:last-child) { padding-right: 0.75rem; }
+  .table-card { @apply overflow-x-auto rounded-lg border border-slate-200 bg-white; }
+  .table-card :where(th, td) { @apply px-4 py-2.5 align-middle; }
+  .page thead th { @apply text-2xs font-medium text-slate-500; }
+
+  .tabs { @apply flex overflow-x-auto border-b border-slate-200; scrollbar-width: none; }
+  .tab { @apply inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-xs font-medium whitespace-nowrap text-slate-500; }
+  .tab:hover { @apply text-slate-900; }
+  .tab[aria-selected="true"], .tab[aria-pressed="true"] { @apply border-slate-900 text-slate-900; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

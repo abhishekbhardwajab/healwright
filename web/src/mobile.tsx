@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import type { AppTarget, DeviceSetting, TestCase, TestPlatform } from '@model/actions';
 import { useFeatures } from './features';
@@ -44,14 +45,14 @@ export function TargetPicker({ value, devices, disabled, onChange, onAppSettings
   return (
     <div className="flex items-center gap-1">
       <select data-testid="target-select" className="inp !w-40 min-w-0 text-xs" value={valueOf(value)} disabled={disabled} onChange={(e) => pick(e.target.value)} aria-label="Run on" title="Where this test records and runs">
-        <option value="web">🖥 Desktop browser</option>
+        <option value="web">Desktop browser</option>
         {featured.length > 0 && <optgroup label="Mobile web (emulated)">
-          {featured.map((d) => <option key={d.name} value={`web:${d.name}`}>📱 {d.name}</option>)}
+          {featured.map((d) => <option key={d.name} value={`web:${d.name}`}><Icon name="phone" /> {d.name}</option>)}
         </optgroup>}
-        {others.length > 0 && <optgroup label="More devices">{others.map((d) => <option key={d.name} value={`web:${d.name}`}>📱 {d.name}</option>)}</optgroup>}
+        {others.length > 0 && <optgroup label="More devices">{others.map((d) => <option key={d.name} value={`web:${d.name}`}><Icon name="phone" /> {d.name}</option>)}</optgroup>}
         {nativeOk && <optgroup label="Native app (Appium)">
-          <option value="android">🤖 Android app</option>
-          <option value="ios">🍏 iOS app</option>
+          <option value="android">Android app</option>
+          <option value="ios">iOS app</option>
         </optgroup>}
       </select>
       {value.device && !native && (
@@ -59,7 +60,7 @@ export function TargetPicker({ value, devices, disabled, onChange, onAppSettings
           <input data-testid="landscape" type="checkbox" disabled={disabled} checked={!!value.device.landscape} onChange={(e) => onChange({ ...value, device: { ...value.device!, landscape: e.target.checked || undefined } as DeviceSetting })} /> Landscape
         </label>
       )}
-      {native && <Btn data-testid="app-settings" disabled={disabled} onClick={onAppSettings} title="Appium server and capabilities">⚙ App</Btn>}
+      {native && <Btn data-testid="app-settings" disabled={disabled} onClick={onAppSettings} title="Appium server and capabilities"><Icon name="settings" /> App</Btn>}
     </div>
   );
 }
@@ -89,11 +90,11 @@ export function AppSettingsModal({ platform, app, servers, onSave, onClose }: {
           {servers.slice(1).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
       </Field>
-      <p className="text-[11px] text-slate-500 -mt-1">An admin adds servers (and device-cloud credentials) with APPIUM_URL / APPIUM_ALLOWED_URLS. Tests never store credentials.</p>
+      <p className="text-2xs text-slate-500 -mt-1">An admin adds servers (and device-cloud credentials) with APPIUM_URL / APPIUM_ALLOWED_URLS. Tests never store credentials.</p>
       <Field label="Capabilities (JSON)">
         <textarea data-testid="app-caps" className="inp font-mono text-xs h-48" value={caps} onChange={(e) => setCaps(e.target.value)} spellCheck={false} />
       </Field>
-      <p className="text-[11px] text-slate-500 -mt-1">
+      <p className="text-2xs text-slate-500 -mt-1">
         {platform === 'android' ? 'appPackage + appActivity start an installed app; "appium:app" installs an .apk.' : 'bundleId starts an installed app; "appium:app" installs an .app/.ipa.'} Keys without a prefix get "appium:".
       </p>
       {error && <p className="text-xs text-red-700">{error}</p>}

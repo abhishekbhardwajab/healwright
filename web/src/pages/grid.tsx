@@ -1,3 +1,4 @@
+import { Icon } from '../icons';
 import { useEffect, useMemo, useState } from 'react';
 import { gridApi, type GridCommand, type GridSession, type GridStatus, type Me, type Workspace } from '../api';
 import { Btn } from '../panels';
@@ -39,12 +40,12 @@ export function GridPage({ me, workspace, canEdit, onTokens }: { me: Me; workspa
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50" data-testid="grid-page">
-      <div className="max-w-6xl mx-auto p-4 space-y-4">
+    <div className="page" data-testid="grid-page">
+      <div className="page-body">
         <PageHeader page="grid">
           {status && <GridHealth status={status} />}
         </PageHeader>
-        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">⚠ {error}</div>}
+        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"><Icon name="warn" /> {error}</div>}
         <Connect me={me} workspace={workspace} status={status} onTokens={onTokens} />
         <div className="flex items-center gap-2 flex-wrap">
           <select className="inp !w-40" aria-label="Session status" data-testid="grid-filter" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
@@ -56,21 +57,21 @@ export function GridPage({ me, workspace, canEdit, onTokens }: { me: Me; workspa
           {sessions && <span className="text-xs text-slate-500">{sessions.length} session{sessions.length === 1 ? '' : 's'}</span>}
         </div>
         {sessions && sessions.length === 0 && (
-          <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-1" data-testid="grid-empty">
-            <div className="text-3xl">🕸</div>
+          <div className="empty" data-testid="grid-empty">
+            <div className="empty-icon"><Icon name="grid" size={20} /></div>
             <p className="font-medium">No grid sessions{filter !== 'all' || build ? ' match' : ' yet'}</p>
             <p className="text-sm text-slate-500">Point a Selenium, WebdriverIO or Appium test at the address above and its session shows up here, live.</p>
           </div>
         )}
         {sessions && sessions.length > 0 && (
-          <div className="bg-white border border-slate-200 rounded-lg divide-y divide-slate-100" data-testid="grid-sessions">
+          <div className="card divide-y divide-slate-100" data-testid="grid-sessions">
             {sessions.map((s) => (
               <div key={s.id} data-testid="grid-row">
                 <button className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={open === s.id} onClick={() => openSession(open === s.id ? null : s.id)}>
                   <span className="w-20"><GridBadge s={s} /></span>
                   <span className="flex-1 min-w-0">
                     <span className="font-medium text-sm">{s.name ?? <span className="text-slate-500">Unnamed session</span>}</span>
-                    {s.build && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">{s.build}</span>}
+                    {s.build && <span className="ml-2 text-3xs px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600">{s.build}</span>}
                     {s.reason && <span className={`block text-xs truncate ${s.status === 'passed' ? 'text-slate-500' : 'text-red-700'}`}>{s.reason}</span>}
                   </span>
                   <span className="text-xs text-slate-600 whitespace-nowrap" title={s.platformName}>{browserLabel(s)}</span>
@@ -95,7 +96,7 @@ const STYLE: Record<string, string> = {
 };
 const LABEL: Record<string, string> = { error: 'not started', done: 'done' };
 function GridBadge({ s }: { s: GridSession }) {
-  return <span data-testid="grid-status" className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded ${STYLE[s.status] ?? ''}`}>{LABEL[s.status] ?? s.status}</span>;
+  return <span data-testid="grid-status" className={`text-3xs font-medium capitalize px-1.5 py-0.5 rounded-full ${STYLE[s.status] ?? ''}`}>{LABEL[s.status] ?? s.status}</span>;
 }
 
 const NAMES: Record<string, string> = { chrome: 'Chrome', chromium: 'Chromium', MicrosoftEdge: 'Edge', firefox: 'Firefox', safari: 'Safari' };
@@ -157,12 +158,12 @@ driver = webdriver.Remote("${hub}", options=options)` },
   };
   const copy = () => { void navigator.clipboard?.writeText(code[lang].text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); };
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-2" data-testid="grid-connect">
+    <div className="card p-4 space-y-2" data-testid="grid-connect">
       <div className="flex items-start gap-3 flex-wrap">
         <div className="flex-1 min-w-[18rem] space-y-1">
           <div className="text-sm font-medium">Run your existing tests here</div>
           <p className="text-xs text-slate-600">Set the remote WebDriver URL of a Selenium (Java, Python, JavaScript, C#), WebdriverIO or Appium test to:</p>
-          <code className="block text-xs bg-slate-100 rounded px-2 py-1 break-all" data-testid="grid-url">{hub}</code>
+          <code className="block text-xs bg-slate-100 rounded-md px-2 py-1 break-all" data-testid="grid-url">{hub}</code>
           {team && <p className="text-xs text-slate-600">Use a personal API token as the password. <button className="text-indigo-700 underline" onClick={onTokens}>Create a token</button></p>}
         </div>
         {status && (
@@ -175,15 +176,16 @@ driver = webdriver.Remote("${hub}", options=options)` },
           </div>
         )}
       </div>
-      <div className="flex gap-1 flex-wrap" role="tablist">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="seg" role="tablist">
         {(Object.keys(code) as Lang[]).map((k) => (
-          <button key={k} role="tab" aria-selected={lang === k} data-testid={`grid-lang-${k}`} onClick={() => setLang(k)} className={`text-xs px-2 py-1 rounded ${lang === k ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>{code[k].label}</button>
+          <button key={k} role="tab" aria-selected={lang === k} data-testid={`grid-lang-${k}`} onClick={() => setLang(k)}>{code[k].label}</button>
         ))}
-        <span className="flex-1" />
-        <Btn onClick={copy}>{copied ? 'Copied' : 'Copy'}</Btn>
+        </div>
+        <Btn className="ml-auto" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Btn>
       </div>
-      <pre className="text-xs bg-slate-900 text-slate-100 rounded p-3 overflow-auto" data-testid="grid-snippet">{code[lang].text}</pre>
-      <p className="text-[11px] text-slate-500">Pick a browser with <code>browserName</code> (chrome, chromium, MicrosoftEdge) and <code>browserVersion</code> (stable, beta, dev, a version like 158, or latest-1). See docs/GRID.md for every option.</p>
+      <pre className="text-xs bg-slate-900 text-slate-100 rounded-md p-3 overflow-auto" data-testid="grid-snippet">{code[lang].text}</pre>
+      <p className="text-2xs text-slate-500">Pick a browser with <code>browserName</code> (chrome, chromium, MicrosoftEdge) and <code>browserVersion</code> (stable, beta, dev, a version like 158, or latest-1). See docs/GRID.md for every option.</p>
     </div>
   );
 }
@@ -215,7 +217,7 @@ function SessionDetail({ id, canEdit, onChanged, onDeleted }: { id: string; canE
   }, [id, data?.session.video, live]);
   useEffect(() => () => { if (shot) URL.revokeObjectURL(shot.url); }, [shot]);
 
-  if (error) return <div className="px-3 pb-3 text-sm text-red-700">⚠ {error}</div>;
+  if (error) return <div className="px-3 pb-3 text-sm text-red-700"><Icon name="warn" /> {error}</div>;
   if (!data) return <div className="px-3 pb-3 text-xs text-slate-500">Loading…</div>;
   const { session: s, commands } = data;
   const showShot = async (c: GridCommand) => {
@@ -240,21 +242,21 @@ function SessionDetail({ id, canEdit, onChanged, onDeleted }: { id: string; canE
       </div>
       {s.annotations && s.annotations.length > 0 && (
         <ul className="text-xs space-y-0.5" data-testid="grid-notes">
-          {s.annotations.map((a, i) => <li key={i} className={a.level === 'error' ? 'text-red-700' : a.level === 'warn' ? 'text-amber-700' : 'text-slate-700'}>📝 {dur(a.at - t0)} · {a.text}</li>)}
+          {s.annotations.map((a, i) => <li key={i} className={a.level === 'error' ? 'text-red-700' : a.level === 'warn' ? 'text-amber-700' : 'text-slate-700'}><Icon name="text" /> {dur(a.at - t0)} · {a.text}</li>)}
         </ul>
       )}
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid gap-3 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-2">
-          {video && <video data-testid="grid-video" src={video} controls className="w-full rounded border border-slate-200 bg-black" />}
+          {video && <video data-testid="grid-video" src={video} controls className="w-full rounded-md border border-slate-200 bg-black" />}
           {live && s.node === 'local' && <div className="text-xs text-slate-500">The video is ready when the session ends.</div>}
           {!s.video && !live && <div className="text-xs text-slate-500">{s.node === 'local' ? 'No video for this session.' : 'Relay sessions are not recorded; screenshots are below.'}</div>}
           {shot && (
             <figure className="space-y-1" data-testid="grid-shot">
-              <img src={shot.url} alt={`Screenshot after command ${shot.n + 1}`} className="w-full rounded border border-slate-200" />
-              <figcaption className="text-[11px] text-slate-500">After command {shot.n + 1}: {commands.find((c) => c.n === shot.n)?.name}</figcaption>
+              <img src={shot.url} alt={`Screenshot after command ${shot.n + 1}`} className="w-full rounded-md border border-slate-200" />
+              <figcaption className="text-2xs text-slate-500">After command {shot.n + 1}: {commands.find((c) => c.n === shot.n)?.name}</figcaption>
             </figure>
           )}
-          <details className="text-xs"><summary className="cursor-pointer text-slate-600">Requested capabilities</summary><pre className="bg-slate-50 border rounded p-2 overflow-auto max-h-60">{requested}</pre></details>
+          <details className="text-xs"><summary className="cursor-pointer text-slate-600">Requested capabilities</summary><pre className="bg-slate-50 border rounded-md p-2 overflow-auto max-h-60">{requested}</pre></details>
         </div>
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2 text-xs">
@@ -263,18 +265,18 @@ function SessionDetail({ id, canEdit, onChanged, onDeleted }: { id: string; canE
             <span className="flex-1" />
             <label className="flex items-center gap-1 text-slate-600"><input type="checkbox" checked={onlyErrors} onChange={(e) => setOnlyErrors(e.target.checked)} /> Only failed</label>
           </div>
-          <ol className="text-xs border border-slate-200 rounded divide-y divide-slate-100 max-h-[28rem] overflow-auto bg-white" data-testid="grid-commands">
+          <ol className="text-xs border border-slate-200 rounded-md divide-y divide-slate-100 max-h-[28rem] overflow-auto bg-white" data-testid="grid-commands">
             {rows.map((c) => (
               <li key={c.n} data-testid="grid-command" className={`flex items-start gap-2 px-2 py-1 ${c.error ? 'bg-red-50' : ''} ${shot?.n === c.n ? 'ring-1 ring-indigo-300' : ''}`}>
-                <span className="w-8 text-right text-slate-400 tabular-nums">{c.n + 1}</span>
-                <span className="w-14 text-slate-400 tabular-nums">{dur(Math.max(0, c.at - t0))}</span>
+                <span className="w-8 text-right text-slate-500 tabular-nums">{c.n + 1}</span>
+                <span className="w-14 text-slate-500 tabular-nums">{dur(Math.max(0, c.at - t0))}</span>
                 <span className="flex-1 min-w-0">
                   <span className={c.error ? 'text-red-800 font-medium' : 'text-slate-800'}>{c.name}</span>
                   {c.detail && <span className="text-slate-500 break-all"> · {c.detail}</span>}
                   {c.error && <span className="block text-red-700 break-words">{c.error}</span>}
                 </span>
-                <span className="text-slate-400 tabular-nums">{dur(c.durationMs)}</span>
-                {c.screenshot ? <button className="text-indigo-700" title="Show the screenshot taken after this command" data-testid="grid-shot-btn" onClick={() => void showShot(c)}>📷</button> : <span className="w-4" />}
+                <span className="text-slate-500 tabular-nums">{dur(c.durationMs)}</span>
+                {c.screenshot ? <button className="text-indigo-700" title="Show the screenshot taken after this command" data-testid="grid-shot-btn" onClick={() => void showShot(c)} aria-label="Show the screenshot"><Icon name="camera" /></button> : <span className="w-4" />}
               </li>
             ))}
             {rows.length === 0 && <li className="px-2 py-3 text-center text-slate-500">{onlyErrors ? 'No failed commands.' : 'No commands yet.'}</li>}

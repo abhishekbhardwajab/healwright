@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import { PageHeader } from './nav';
 import { aiApi, type AiProviderId, type AiSecretsInput, type AiSettingsInput, type Role, type WorkspaceAiView } from './api';
@@ -35,7 +36,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
     setSecrets({});
   };
   useEffect(() => { setError(null); setNotice(null); aiApi.get(workspace.id).then(apply).catch((e) => setError(e.message)); }, [workspace.id]);
-  if (!view) return <div className="flex-1 p-4 text-sm text-slate-500" data-testid="ai-page">{error ? `⚠ ${error}` : 'Loading…'}</div>;
+  if (!view) return <div className="page p-8 text-sm text-slate-500" data-testid="ai-page">{error ? error : 'Loading…'}</div>;
 
   const info = view.providers.find((p) => p.id === form.provider) ?? view.providers[0];
   const set = (patch: Partial<AiSettingsInput>) => setForm((f) => ({ ...f, ...patch }));
@@ -69,8 +70,8 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
   );
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="ai-page">
-      <div className="max-w-3xl mx-auto space-y-4">
+    <div className="page" data-testid="ai-page">
+      <div className="page-body">
         <PageHeader page="ai" />
         <p className="text-sm text-slate-600">
           healwright's AI features (self-healing, edit with a prompt, test plans, accessibility advice, visual review, defect drafts) work with
@@ -78,7 +79,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
           OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, LiteLLM).
         </p>
 
-        <div className="bg-white border border-slate-200 rounded p-3 text-sm" data-testid="ai-effective">
+        <div className="card p-4 text-sm" data-testid="ai-effective">
           {view.effective.enabled
             ? <>Now answering: <b data-testid="ai-effective-model">{view.effective.model}</b> <span className="text-slate-500">({SOURCE[view.effective.source]})</span></>
             : <><b>AI is off</b> for this workspace{view.effective.error ? ':' : '.'} {view.effective.error && <span className="text-red-700">{view.effective.error}</span>}</>}
@@ -89,7 +90,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
         {view.policy.workspaceSettings && !view.canEdit && <div className="text-xs text-slate-600">Only workspace owners can change the AI model.</div>}
 
         {view.policy.workspaceSettings && (
-          <fieldset className="bg-white border border-slate-200 rounded p-3 space-y-3" disabled={!view.canEdit || busy}>
+          <fieldset className="card p-4 space-y-3" disabled={!view.canEdit || busy}>
             <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="AI for this workspace">
               {([['default', `Studio default${view.studioDefault ? ` (${view.studioDefault.model})` : ' (none set)'}`], ['custom', 'Our own provider and model'], ['off', 'Off: never send data to a model']] as Array<[Mode, string]>).map(([m, label]) => (
                 <label key={m} className="flex items-center gap-1.5"><input type="radio" name="ai-mode" data-testid={`ai-mode-${m}`} checked={mode === m} onChange={() => setMode(m)} />{label}</label>
@@ -151,7 +152,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
           </fieldset>
         )}
         {notice && <div className="text-sm text-emerald-700" data-testid="ai-notice">{notice}</div>}
-        {error && <div className="text-sm text-red-700" data-testid="ai-error">⚠ {error}</div>}
+        {error && <div className="text-sm text-red-700" data-testid="ai-error"><Icon name="warn" /> {error}</div>}
         {on('jury') && view.effective.enabled && <JudgingPanel workspaceId={workspace.id} providers={view.providers} />}
       </div>
     </div>
