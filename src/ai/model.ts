@@ -51,6 +51,8 @@ Step types and their extra fields:
     kinds: visible hidden containsText hasText value enabled disabled checked attribute count (need target); url title (no target).
   api {request: {method, url, headers?, body?, bodyType?: json|form|text}, asserts: [{kind: status|header|json|body|time, path?, op: equals|notEquals|contains|notContains|matches|exists|notExists|lessThan|greaterThan|length, expected?}], extract?: [{variable, from: json|header|status|body, path?}]}
     An HTTP call in the page's cookie session. json paths look like data.items[0].id. Extracted values are usable as \${name} in later steps. Never write secret values: use \${secret.NAME} (read from the environment).
+  mcp {server, tool, arguments?, asserts: [{kind: json|body|time, path?, op, expected?}], extract?: [{variable, from: json|body, path?}], expectError?}
+    A tool call on one of the company's MCP servers (test data, back-office checks). Only use servers and tools listed in mcpTools, with their exact names; arguments is a JSON object written as text, matching the tool's inputSchema; string values may use \${variables}. json paths read the tool's structured result.
   snapshot {target?, fullPage?, maxDiffRatio?, masks?} visual check against an approved baseline image; no target = the page; masks are targets painted over first (dates, ads).
 
 Rules:

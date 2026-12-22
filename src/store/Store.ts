@@ -13,6 +13,8 @@ import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
 import { MONITOR_LIMITS, type Monitor, type MonitorLocation, type MonitorRun } from '../monitor/types.js';
 import type { WorkspaceAi, WorkspaceJudging } from '../ai/workspace.js';
+import type { McpServer } from '../mcp/types.js';
+import type { McpStore } from '../mcp/service.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
 import { AGENT_LIMITS, type AgentRun, type AgentSuite, type AgentTarget } from '../agentqa/types.js';
 import { READINESS_LIMITS, type AuditEntry, type ReadinessTemplate, type Release } from '../readiness/types.js';
@@ -25,7 +27,7 @@ import type { WorkspaceFeatures } from '../features/catalog.js';
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore, McpStore {}
 
 /** Which features each workspace switched on or off (one record per workspace). */
 export interface FeatureStore {
@@ -335,6 +337,8 @@ interface Db {
   monitorLocations: Record<string, MonitorLocation>;
   /** key: workspaceId */
   workspaceAi: Record<string, WorkspaceAi>;
+  /** Company MCP servers connected to workspaces. */
+  mcpServers: Record<string, McpServer>;
   workspaceJudging: Record<string, WorkspaceJudging>;
   agentTargets: Record<string, AgentTarget>;
   agentSuites: Record<string, AgentSuite>;
@@ -350,7 +354,7 @@ interface Db {
   workspaceFeatures: Record<string, WorkspaceFeatures>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -496,6 +500,7 @@ export class JsonFileStore implements Store {
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
     delete this.db.exceptionPolicies[id];
     delete this.db.workspaceAi[id];
+    for (const s of this.listMcpServers(id)) delete this.db.mcpServers[s.id];
     delete this.db.workspaceJudging[id];
     delete this.db.workspaceFeatures[id];
     for (const s of this.listSuites(id)) this.deleteSuite(s.id);
@@ -648,6 +653,10 @@ export class JsonFileStore implements Store {
   // --- QA planner ----------------------------------------------------------------------
   // --- exception handling ------------------------------------------------------------
   // --- workspace AI settings ---------------------------------------------------------
+  listMcpServers(workspaceId?: string) { return Object.values(this.db.mcpServers).filter((s) => !workspaceId || s.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getMcpServer(id: string) { return this.db.mcpServers[id]; }
+  saveMcpServer(s: McpServer) { this.db.mcpServers[s.id] = s; this.flush(); return s; }
+  deleteMcpServer(id: string) { const had = !!this.db.mcpServers[id]; delete this.db.mcpServers[id]; this.flush(); return had; }
   getWorkspaceFeatures(workspaceId: string) { return this.db.workspaceFeatures[workspaceId]; }
   saveWorkspaceFeatures(f: WorkspaceFeatures) { this.db.workspaceFeatures[f.workspaceId] = f; this.flush(); return f; }
 

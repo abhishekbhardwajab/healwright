@@ -64,6 +64,11 @@ import { LogService } from '../logs/service.js';
 import { connectorRegistry } from '../logs/connectors/index.js';
 import type { LogConnector } from '../logs/types.js';
 import { mountLogRoutes } from './logs.js';
+import { mountMcpRoutes, type McpPolicy } from './mcp.js';
+import { catalogFromEnv, McpService } from '../mcp/service.js';
+import type { McpCatalogEntry } from '../mcp/types.js';
+import { MCP_LIMITS } from '../mcp/types.js';
+import { toolBlocked } from '../mcp/tools.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
 import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
@@ -206,6 +211,8 @@ export interface ServerConfig {
   scripts?: ScriptsConfig | false;
   /** Synthetic monitors (one action N times, from several locations at once). Default from MONITOR_* env; false turns them off. See docs/MONITORING.md. */
   monitors?: MonitorsConfig | false;
+  /** Company MCP servers (tool steps in tests, context for the AI). Default from MCP_* env; false turns them off. See docs/MCP.md. */
+  mcp?: McpConfig | false;
   /** AI agent testing (Copilot Studio over Direct Line, OpenAI-compatible and custom chat APIs). false turns it off. See docs/AGENT_TESTING.md. */
   agentTests?: AgentTestsConfig | false;
   /** Stakeholder digests: scheduler tick (default 30 s; 0 = off, tests call reports.tick()). */
@@ -220,6 +227,26 @@ export interface AgentTestsConfig {
   maxRunning?: number;
   /** Direct Line poll interval in ms (tests). */
   pollMs?: number;
+}
+
+/** Company MCP servers. See docs/MCP.md. */
+export interface McpConfig {
+  /** Private hosts ("host" or "host:port") workspace servers may reach, also over http (MCP_ALLOWED_HOSTS). */
+  allowedHosts?: string[];
+  /** false: workspaces can only pick servers from the catalog (MCP_WORKSPACE_SERVERS=off). Default true. */
+  workspaceServers?: boolean;
+  /** Servers the operator offers every workspace, stdio commands included (MCP_SERVERS_FILE). */
+  catalog?: McpCatalogEntry[];
+}
+
+/** MCP settings from the environment. */
+export function mcpFromEnv(env: NodeJS.ProcessEnv = process.env): McpConfig | false {
+  if (env.MCP === 'off') return false;
+  return {
+    allowedHosts: env.MCP_ALLOWED_HOSTS?.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
+    workspaceServers: env.MCP_WORKSPACE_SERVERS !== 'off' && env.MCP_WORKSPACE_SERVERS !== 'false',
+    catalog: catalogFromEnv(env),
+  };
 }
 
 /** Synthetic monitors. See docs/MONITORING.md. */
@@ -458,6 +485,13 @@ export async function startServer(cfg: ServerConfig) {
     connectors: connectorRegistry(lc.connectors),
     warn: (m) => console.warn(m),
   }) : undefined;
+  // Company MCP servers: workspace servers reach public https only, unless the operator allow-listed a private host.
+  const mcpCfg = cfg.mcp === false ? undefined : (cfg.mcp ?? mcpFromEnv()) || undefined;
+  const mcpPolicy: McpPolicy = { workspaceServers: mcpCfg?.workspaceServers !== false, allowedHosts: mcpCfg?.allowedHosts ?? [] };
+  const mcpService = mcpCfg ? new McpService({
+    store, keys: secretKeys, tenant: cfg.tenant ?? 'default', catalog: mcpCfg.catalog,
+    http: createHttpClient({ allowedHosts: mcpPolicy.allowedHosts, timeoutMs: MCP_LIMITS.maxTimeoutSec * 1000 }),
+  }) : undefined;
   const edits = new Map<string, EditProposal>();
   const network = cfg.browserNetwork ?? browserNetworkFromEnv();
   // Synthetic monitors: the studio is one location, agents (`healwright agent`) are the others.
@@ -673,6 +707,7 @@ export async function startServer(cfg: ServerConfig) {
     planner: { available: cfg.planner !== false },
     alerts: { available: !!alerts, setup: (ws) => (store.listIntegrations(ws).length ? undefined : 'Connect Slack, Teams, Jira or email under Alerts.') },
     logs: { available: !!logService },
+    mcp: { available: !!mcpService },
     monitors: { available: !!monitorService },
     agents: { available: !!agentService },
     grid: { available: !!gridHub },
@@ -739,6 +774,7 @@ export async function startServer(cfg: ServerConfig) {
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
   mountDefectRoutes(app, { store, access, features, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
+  if (mcpService) mountMcpRoutes(app, { store, access, wrap, who, mcp: mcpService, policy: mcpPolicy, aiFor, broadcastTo, needPlanner: (ws) => features.require(ws, 'planner') });
   if (logService) mountLogRoutes(app, { store, access, wrap, who, logs: logService, http: logHttp!, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
@@ -1150,6 +1186,7 @@ export async function startServer(cfg: ServerConfig) {
         artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai: runAi, fileRoots: [uploadsDir],
         sessions: flowSessions, snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
         exceptions: exceptionPolicyForRun(store, t.projectId),
+        mcp: features.on(t.projectId, 'mcp') ? mcpService?.runnerFor(t.projectId) : undefined,
         // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
         desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
       });
@@ -1370,7 +1407,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!aiResolver.fallback, model: aiResolver.fallback?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false }, agentTests: { enabled: !!agentService } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!aiResolver.fallback, model: aiResolver.fallback?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false }, mcp: { enabled: !!mcpService } })));
   // ?workspace=<id>: the model that workspace uses (its own choice or the studio default).
   app.get('/api/ai/status', wrap((req) => {
     const ws = typeof req.query.workspace === 'string' ? req.query.workspace : undefined;
@@ -1390,7 +1427,9 @@ export async function startServer(cfg: ServerConfig) {
     // With a live recording session, let the model see what is on the page.
     const live = req.body.sessionId ? session(req, String(req.body.sessionId)) : undefined;
     const pageElements = live instanceof RecorderSession && live.page ? await snapshotFrame(live.page.mainFrame(), `e${Date.now().toString(36)}`).catch(() => undefined) : undefined;
-    const p = await proposeEdit(ai, t, instruction, pageElements);
+    // The AI may add steps that call the workspace's MCP tools: only those allowed in tests.
+    const mcpTools = mcpService && features.on(t.projectId, 'mcp') ? store.listMcpServers(t.projectId).flatMap((s) => s.tools.filter((x) => !toolBlocked(s, x.name, 'tests')).map((x) => ({ server: s.key, tool: x.name, description: x.description.slice(0, 1000), inputSchema: x.inputSchema }))).slice(0, 60) : undefined;
+    const p = await proposeEdit(ai, t, instruction, pageElements, mcpTools);
     edits.set(p.id, p);
     return p;
   }));
@@ -1508,6 +1547,7 @@ export async function startServer(cfg: ServerConfig) {
       closing = true;
       await scripts?.close();
       await monitorService?.close();
+      await mcpService?.close();
       await agentService?.close();
       reports.close();
       await gridHub?.close();

@@ -18,6 +18,8 @@ import { browserFamily, resolveWebDriverUrl, webDriverCapabilities } from './web
 import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
 import { handleAppFailure } from '../exceptions/app.js';
 import type { ExceptionPolicy } from '../exceptions/types.js';
+import { runMcpStep } from '../mcp/step.js';
+import type { McpStepRunner } from '../mcp/service.js';
 
 export interface WebDriverReplayDeps {
   artifactsDir: string;
@@ -31,6 +33,8 @@ export interface WebDriverReplayDeps {
   env?: NodeJS.ProcessEnv;
   /** The workspace's exception rules (see src/exceptions). */
   exceptions?: ExceptionPolicy;
+  /** Company MCP servers for MCP tool steps. */
+  mcp?: McpStepRunner;
 }
 
 /** A step this engine cannot do: a retry would not help. */
@@ -496,6 +500,12 @@ export class WebDriverReplayEngine extends EventEmitter {
     const wd = this.wd!;
     const timeout = a.timeoutMs ?? this.o.stepTimeoutMs;
     const act = <T>(t: ElementTarget, fn: (el: string) => Promise<T>) => this.act(t, step, timeout, a, fn);
+    // MCP tool steps need no browser.
+    if (a.type === 'mcp') {
+      const fill = (v: string) => this.value(v.replace(/\$\{secret\.(\w+)\}/g, (_m, n: string) => this.secret(n)));
+      await runMcpStep(a, { runner: this.deps.mcp, fill, mask: (v) => (this.deps.vault ? this.deps.vault.mask(v) : v), vars: this.runVars, timeoutMs: timeout, step, log: (l) => step.logs?.push(l) });
+      return;
+    }
     if (a.type !== 'closeTab') await this.useTab(a.pageAlias || 'page', timeout);
     else if (!this.windows.has(a.pageAlias)) throw new Error(`Tab "${a.pageAlias}" is not open`);
     const knownWindows = a.signals?.popup ? new Set(await wd.windowHandles()) : undefined;

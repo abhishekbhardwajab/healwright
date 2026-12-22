@@ -13,6 +13,7 @@ const PARTS: Record<string, FeatureId> = {
   suites: 'scripts', 'script-runs': 'scripts', monitors: 'monitors', 'monitor-runs': 'monitors', 'monitor-locations': 'monitors',
   ai: 'ai', 'agent-tests': 'agents', 'agent-targets': 'agents', 'agent-suites': 'agents', 'agent-runs': 'agents', 'agent-transcripts': 'agents',
   insights: 'dashboard', bugs: 'bugs', 'defect-style': 'defects', integrations: 'alerts',
+  'mcp-servers': 'mcp', 'mcp-tools': 'mcp',
   'log-sources': 'logs', 'log-errors': 'logs', 'log-errors-export': 'logs',
   readiness: 'readiness', releases: 'readiness', audit: 'readiness', reports: 'digests', digests: 'digests', 'share-links': 'digests',
 };
@@ -24,6 +25,8 @@ const TEST_PARTS: Record<string, FeatureId> = { lint: 'doctor', flow: 'flows', '
 export function featureOfWorkspaceRequest(method: string, part: string, rest = ''): FeatureId | undefined {
   if (part === 'runs') return method === 'POST' ? 'ci' : undefined;
   if (part === 'ai' && /^\/judging(\/|$)/.test(rest)) return 'jury';
+  // Planner documents and context from MCP servers (the planner switch is checked by the route too).
+  if (part === 'planner' && /^\/(docs\/mcp|mcp-gather)(\/|$)/.test(rest)) return 'mcp';
   return Object.hasOwn(PARTS, part) ? PARTS[part] : undefined;
 }
 

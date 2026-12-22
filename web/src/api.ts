@@ -571,3 +571,47 @@ export const reportsApi = {
   share: (ws: string, body: { kind: 'release' | 'digest'; targetId?: string; audience?: Audience; days?: number; expiresInDays: number }) => call<ShareLinkView & { url: string; relative: boolean }>('POST', `${aPath(ws)}/share-links`, body),
   revoke: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/share-links/${id}`),
 };
+
+// --- company MCP servers ----------------------------------------------------------------------
+export type McpToolStateName = 'allowed' | 'off' | 'changed' | 'new' | 'gone';
+export interface McpToolInfoView { name: string; title?: string; description: string; inputSchema: Record<string, unknown>; annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean } }
+export interface McpToolPolicyView { tests: boolean; ai: boolean; readOnly?: boolean; pin: string; approved: McpToolInfoView; by: string; at: number }
+export interface McpServerView {
+  id: string; workspaceId: string; key: string; name: string; description?: string; enabled: boolean; catalogId?: string;
+  transport: 'http' | 'sse' | 'stdio'; url?: string; host: string;
+  auth: { kind: 'none' | 'bearer' | 'header' | 'oauth-client'; headerName?: string; tokenUrl?: string; clientId?: string; scope?: string; audience?: string };
+  secretHints: Record<string, string>; timeoutSec: number; tools: McpToolInfoView[]; toolsAt?: number;
+  serverInfo?: { name: string; version: string; protocolVersion: string; instructions?: string };
+  policies: Record<string, McpToolPolicyView>; toolStates: Record<string, McpToolStateName>;
+  lastCheck?: { at: number; ok: boolean; detail: string };
+}
+export interface McpServersView {
+  servers: McpServerView[];
+  catalog: Array<{ id: string; name: string; description: string; transport: string; key: string; added: boolean }>;
+  policy: { workspaceServers: boolean; allowedHosts: string[]; limits: { servers: number; maxTimeoutSec: number } };
+  authKinds: string[]; role: Role;
+}
+export interface McpServerInput {
+  key?: string; name?: string; description?: string; url?: string; transport?: 'http' | 'sse'; enabled?: boolean; timeoutSec?: number;
+  auth?: McpServerView['auth']; secrets?: Record<string, string | null>; catalogId?: string;
+}
+export interface McpCallView { isError: boolean; text: string; json?: unknown; other: string[]; durationMs: number }
+export interface McpToolChoice { server: string; serverName: string; tool: string; title?: string; description: string; inputSchema: Record<string, unknown>; readOnly: boolean; example: string }
+export interface McpGatherView {
+  doc?: { id: string; title: string }; note: string; rounds: number; model: string;
+  calls: Array<{ server: string; tool: string; arguments: Record<string, unknown>; why: string; ok: boolean; text: string; durationMs: number; flags: string[] }>;
+}
+const mcpPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
+export const mcpApi = {
+  list: (ws: string) => call<McpServersView>('GET', `${mcpPath(ws)}/mcp-servers`),
+  add: (ws: string, b: McpServerInput) => call<{ server: McpServerView; error?: string }>('POST', `${mcpPath(ws)}/mcp-servers`, b),
+  update: (ws: string, id: string, b: McpServerInput) => call<McpServerView>('PATCH', `${mcpPath(ws)}/mcp-servers/${id}`, b),
+  remove: (ws: string, id: string) => call<{ deleted: boolean }>('DELETE', `${mcpPath(ws)}/mcp-servers/${id}`),
+  refresh: (ws: string, id: string) => call<McpServerView>('POST', `${mcpPath(ws)}/mcp-servers/${id}/refresh`),
+  setTool: (ws: string, id: string, tool: string, b: { tests?: boolean; ai?: boolean; readOnly?: boolean }) => call<McpServerView>('PUT', `${mcpPath(ws)}/mcp-servers/${id}/tools/${encodeURIComponent(tool)}`, b),
+  callTool: (ws: string, id: string, tool: string, args: string) => call<McpCallView>('POST', `${mcpPath(ws)}/mcp-servers/${id}/tools/${encodeURIComponent(tool)}/call`, { arguments: args }),
+  resources: (ws: string, id: string) => call<{ resources: Array<{ uri: string; name: string; title?: string; description?: string }> }>('GET', `${mcpPath(ws)}/mcp-servers/${id}/resources`),
+  tools: (ws: string, use: 'tests' | 'ai' = 'tests') => call<McpToolChoice[]>('GET', `${mcpPath(ws)}/mcp-tools?use=${use}`),
+  addDoc: (ws: string, b: { server: string; tool?: string; arguments?: string; resourceUri?: string; title?: string; kind?: string }) => call<{ id: string; title: string }>('POST', `${mcpPath(ws)}/planner/docs/mcp`, b),
+  gather: (ws: string, b: { goal: string; kind?: string; title?: string }) => call<McpGatherView>('POST', `${mcpPath(ws)}/planner/mcp-gather`, b),
+};

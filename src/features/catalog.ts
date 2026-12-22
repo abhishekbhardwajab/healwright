@@ -18,7 +18,7 @@ export const AREAS: Array<{ id: FeatureArea; label: string }> = [
 
 export type FeatureId =
   | 'record' | 'replay' | 'start'
-  | 'planner' | 'data' | 'flows' | 'api' | 'visual' | 'environments' | 'network' | 'doctor' | 'export' | 'extension'
+  | 'planner' | 'data' | 'flows' | 'api' | 'visual' | 'environments' | 'network' | 'doctor' | 'export' | 'extension' | 'mcp'
   | 'browsers' | 'phones' | 'native' | 'windows' | 'webdriver' | 'retries' | 'exceptions' | 'a11y' | 'ci' | 'scripts' | 'grid' | 'monitors'
   | 'ai' | 'heal' | 'aiEdit' | 'agents' | 'jury'
   | 'triage' | 'dashboard' | 'bugs' | 'defects' | 'alerts' | 'logs' | 'readiness' | 'digests'
@@ -57,6 +57,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'doctor', area: 'build', label: 'Test doctor', default: true, blurb: 'Finds fragile or risky steps, with one-click fixes.' },
   { id: 'export', area: 'build', label: 'Export to other frameworks', default: true, blurb: 'The same test as Selenium, Cypress, WebdriverIO and more.', whenOff: 'Playwright code stays available.' },
   { id: 'extension', area: 'build', label: 'Chrome extension recorder', default: false, blurb: 'Record in your own Chrome and save to this workspace.', whenOff: 'The extension can no longer save recordings here.' },
+  { id: 'mcp', area: 'build', label: 'Company MCP servers', default: false, blurb: 'Call tools on your company\'s MCP servers in tests, and let the AI read context through them.', whenOff: 'Nothing is sent to MCP servers: MCP steps fail with a clear message and the planner cannot use them.' },
 
   { id: 'browsers', area: 'run', label: 'Other browsers', default: true, blurb: 'Replay in Firefox, WebKit, Chrome or Edge.' },
   { id: 'phones', area: 'run', label: 'Emulated phones', default: false, blurb: 'Record and replay web pages on phone and tablet screens.' },

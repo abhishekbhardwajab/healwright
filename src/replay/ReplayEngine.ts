@@ -33,6 +33,8 @@ import { ExceptionHandler, describeRecovery, targetText, type Counters, type Dec
 import { classifyError, type StepFailure } from '../exceptions/classify.js';
 import type { ExceptionPolicy, HandledException, RecoveryStep } from '../exceptions/types.js';
 import { safeRegExp } from '../net/safeRegex.js';
+import { runMcpStep } from '../mcp/step.js';
+import type { McpStepRunner } from '../mcp/service.js';
 
 /** Baselines for visual snapshot steps. */
 export interface SnapshotDeps {
@@ -56,6 +58,8 @@ export interface ReplayDeps {
   livePages?: Map<string, Page>;
   /** Enables stage-2 (AI) healing when set. */
   ai?: AiModel;
+  /** The company MCP servers MCP tool steps call (the workspace's, or healwright.mcp.json in the CLI). */
+  mcp?: McpStepRunner;
   /**
    * Folders that upload steps may read files from. The studio server sets its
    * sandboxed uploads folder, so an imported or extension-recorded test cannot
@@ -240,7 +244,7 @@ export class ReplayEngine extends EventEmitter {
         this.attach('page', page);
         // Replay from a step (or a single step) starts at the URL the step was recorded on.
         const first = actions[indices[0]];
-        if (first && first.type !== 'navigate' && first.type !== 'api' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
+        if (first && first.type !== 'navigate' && first.type !== 'api' && first.type !== 'mcp' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
           this.log('info', `Opening ${first.metadata.url} to start from step ${indices[0] + 1}`);
           assertNavigable(first.metadata.url, { network: this.network });
           await page.goto(first.metadata.url, { waitUntil: 'domcontentloaded' });
@@ -896,6 +900,7 @@ export class ReplayEngine extends EventEmitter {
       case 'closeTab': await page.close(); this.pages.delete(a.pageAlias); break;
       case 'useFlow': throw new Error('Shared steps run through runFlow');
       case 'api': await this.api(a, page, step, timeout); break;
+      case 'mcp': await runMcpStep(a, { runner: this.deps.mcp, fill: (v) => this.valueWithSecrets(v), mask: (v) => this.deps.vault!.mask(v), vars: this.runVars, timeoutMs: timeout, step, log: (l) => step.logs?.push(l) }); break;
       case 'snapshot': await this.snapshot(a, page, step, timeout); break;
     }
 

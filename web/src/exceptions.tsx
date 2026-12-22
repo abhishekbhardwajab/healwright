@@ -15,7 +15,7 @@ const RECOVERY_LABEL: Record<RecoveryStep['do'], string> = {
   dismissOverlays: 'Close popups and banners', click: 'Click an element if present', pressKey: 'Press a key', reload: 'Reload the page',
   goBack: 'Go back', navigate: 'Open a URL', waitForLoad: 'Wait for the page to load', wait: 'Wait', runFlow: 'Run shared steps',
 };
-const STEP_TYPES: ActionType[] = ['navigate', 'click', 'fill', 'select', 'check', 'press', 'hover', 'assert', 'wait', 'api', 'snapshot', 'useFlow', 'tap', 'swipe', 'dragTo', 'setInputFiles', 'reload', 'goBack'];
+const STEP_TYPES: ActionType[] = ['navigate', 'click', 'fill', 'select', 'check', 'press', 'hover', 'assert', 'wait', 'api', 'mcp', 'snapshot', 'useFlow', 'tap', 'swipe', 'dragTo', 'setInputFiles', 'reload', 'goBack'];
 const LEVELS = [
   { id: 'step', label: 'Step', hint: 'Rules on one step' },
   { id: 'group', label: 'Group', hint: 'Rules on a shared-steps step, and the shared steps\' own rules' },

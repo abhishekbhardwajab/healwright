@@ -91,6 +91,8 @@ export interface EditRequest {
   code: string;
   /** Elements on the live page, when a recording session is open. */
   pageElements?: SnapshotElement[];
+  /** Company MCP tools tests may call (server key, tool, description, inputs). */
+  mcpTools?: Array<{ server: string; tool: string; description: string; inputSchema: Record<string, unknown> }>;
 }
 
 // ---------------------------------------------------------------------------

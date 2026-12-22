@@ -23,6 +23,7 @@ export function featuresInUse(store: Store, ws: string, extra: { grid: boolean; 
     ['jury', judging ? judging.mode !== 'single' : extra.jury && agents],
     ['defects', !!store.getDefectStyle(ws)],
     ['logs', store.listLogSources(ws).length > 0],
+    ['mcp', store.listMcpServers(ws).length > 0],
     ['readiness', store.listReleases(ws).length > 0 || !!store.getReadinessTemplate(ws)],
     ['digests', store.listDigestSchedules(ws).length > 0 || store.listShareLinks(ws).length > 0],
   ];

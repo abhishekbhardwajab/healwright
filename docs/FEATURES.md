@@ -39,6 +39,7 @@ Some features need others: turning on AI jury also turns on AI model and AI agen
 | Test doctor | `doctor` | On | Finds fragile or risky steps, with one-click fixes. |  |
 | Export to other frameworks | `export` | On | The same test as Selenium, Cypress, WebdriverIO and more. | Playwright code stays available. |
 | Chrome extension recorder | `extension` | Off | Record in your own Chrome and save to this workspace. | The extension can no longer save recordings here. |
+| Company MCP servers | `mcp` | Off | Call tools on your company's MCP servers in tests, and let the AI read context through them. | Nothing is sent to MCP servers: MCP steps fail with a clear message and the planner cannot use them. |
 
 ### Running tests
 

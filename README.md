@@ -28,6 +28,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🛰 | [Network rules](#network-rules-block-fake-or-slow-down-requests) | Block flaky third parties, fake API answers and errors, slow an API down, fail when a call never happens | [NETWORK.md](docs/NETWORK.md) |
 | ⚡ | [Exception handling](#exception-handling) | Per step, group, test and workspace rules for failed steps: retry after closing a popup or signing in again, continue, or fail fast; built-in handlers | [EXCEPTIONS.md](docs/EXCEPTIONS.md) |
 | 🪵 | [Server logs during runs](#server-logs-during-runs) | Errors from Splunk, Grafana Loki, Datadog, Elasticsearch or any JSON API next to the step they happened in; decide once (known Jira bug, ignore, pass through) and later runs follow | [LOGS.md](docs/LOGS.md) |
+| 🔌 | [Company MCP servers](#company-mcp-servers) | Plug in the MCP servers your company already runs: test steps call their tools (create data, check the back office), the planner's AI reads context through read-only tools; pinned tools, sealed secrets, SSRF-safe | [MCP.md](docs/MCP.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | ✍️ | [Team defect style](#team-defect-style) | Learns how your team writes and files bugs in Jira (title pattern, sections, priority, severity, labels, components, attachments) and drafts new ones the same way, reviewed before filing; learns from every correction | [DEFECT_STYLE.md](docs/DEFECT_STYLE.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
@@ -168,6 +169,12 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 
 ![Server errors next to the failing step](docs/screenshots/server-logs-run.png)
 
+### Company MCP servers
+
+**🔌 MCP servers** connects the Model Context Protocol servers your company already runs (Streamable HTTP or legacy SSE; bearer, header or OAuth client-credential sign-in). Test steps can call their tools with JSON arguments, check the result and save values for later steps, and the test planner's AI can gather context through the tools an owner marked for AI, which must only read data. Each tool is pinned when approved: if the server changes it, it is blocked until an owner looks again. Secrets are encrypted per workspace and masked in results. CI uses the same servers from `healwright.mcp.json` (`healwright run --mcp`). See **[docs/MCP.md](docs/MCP.md)**.
+
+![MCP tool calls in a run](docs/screenshots/mcp-run.png)
+
 ### Bug reports from failed runs
 
 After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page) turns it into a report a developer can act on: the steps to reproduce in plain words, what should have happened and what did ("the heading should read “Order placed”" / "It was “Sign in”"), the failure screenshot, browser console errors and failed requests, and when the test last passed. Edit the title, then copy it as Markdown, download it, or file it in Jira through your Jira integration. In CI, `healwright run` writes a `bugs/<test>.md` for every failed test. See **[docs/BUG_REPORTS.md](docs/BUG_REPORTS.md)**.
@@ -300,6 +307,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/NETWORK.md](docs/NETWORK.md) | Network rules: block, fake answers, errors, delays, must-call checks, `--block` in CI |
 | [docs/EXCEPTIONS.md](docs/EXCEPTIONS.md) | Exception handling: error kinds, levels, rules, recovery steps, built-ins, `--exceptions` in CI |
 | [docs/LOGS.md](docs/LOGS.md) | Server logs during runs: Splunk, Loki/Grafana, Datadog, Elasticsearch, JSON API connectors, fingerprints, decisions, learning, `--logs` in CI |
+| [docs/MCP.md](docs/MCP.md) | Company MCP servers: adding servers, sign-in, tool permissions and pinning, MCP test steps, AI context gathering, `healwright.mcp.json`, operator settings |
 | [docs/BUG_REPORTS.md](docs/BUG_REPORTS.md) | Bug reports from failed runs: what is in them, Jira filing, CI bug files |
 | [docs/DEFECT_STYLE.md](docs/DEFECT_STYLE.md) | Team defect style: learning from Jira, drafts in the team's style, review and corrections, alerts |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
@@ -475,6 +483,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `HEADED` | unset | Run every session and run in a visible window (same as always ticking *Live window*) |
 | `TEST_*` | | Secret values for replay after a server restart (for example `TEST_PASSWORD`) |
 | `AI_PROVIDER` | from credentials | `anthropic`, `openai`, `azure-openai`, `gemini`, `bedrock` or `openai-compatible` (`ollama`, `vllm`). See [docs/AI-PROVIDERS.md](docs/AI-PROVIDERS.md) for every provider's variables. |
+| `MCP_ALLOWED_HOSTS` | none | Private MCP server hosts workspaces may connect to. `MCP=off` turns MCP servers off; `MCP_SERVERS_FILE` offers an operator catalog. See [docs/MCP.md](docs/MCP.md). |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AZURE_OPENAI_*`, `GEMINI_API_KEY`, `AI_BASE_URL`, `AI_API_KEY` | unset | Credentials and endpoint for the studio's default model |
 | `AI_MODEL` | `claude-opus-5-5` for Anthropic | Model id (Azure: deployment name). Required for every provider except Anthropic. |
 | `AI_WORKSPACE_SETTINGS`, `AI_ALLOWED_PROVIDERS`, `AI_ALLOWED_HOSTS` | on, all, none | What workspace owners may choose on the AI model page |

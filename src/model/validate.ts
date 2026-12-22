@@ -21,7 +21,7 @@ export class TestInputError extends Error {
 export const ACTION_TYPES = [
   'navigate', 'goBack', 'goForward', 'reload', 'click', 'dblclick', 'rightClick', 'hover', 'fill', 'clear', 'press',
   'select', 'check', 'uncheck', 'setInputFiles', 'scroll', 'dragTo', 'tap', 'swipe', 'wait', 'assert', 'switchTab',
-  'closeTab', 'useFlow', 'api', 'snapshot',
+  'closeTab', 'useFlow', 'api', 'mcp', 'snapshot',
 ] as const satisfies readonly ActionType[];
 // Compile-time check that the list names every step type.
 type Missing = Exclude<ActionType, typeof ACTION_TYPES[number]>;
@@ -187,6 +187,16 @@ export function normalizeAction(raw: unknown, where: string, depth = 0): Action 
       a.request = req;
       a.asserts = Array.isArray(a.asserts) ? a.asserts.filter((x) => isObj(x) && typeof x.kind === 'string' && typeof x.op === 'string').map((x) => { const c = { ...x }; optStr(c, 'path', 500); optStr(c, 'expected'); return c; }) : [];
       if (a.extract !== undefined) { if (Array.isArray(a.extract)) a.extract = a.extract.filter((x) => isObj(x) && typeof x.variable === 'string' && typeof x.from === 'string'); else delete a.extract; }
+      break;
+    }
+    case 'mcp': {
+      if (typeof a.server !== 'string' || !/^[a-z][a-z0-9_-]{0,39}$/.test(a.server)) throw new TestInputError(`${where} (mcp) needs the server's key (lower case, like "orders")`);
+      if (typeof a.tool !== 'string' || !a.tool || a.tool.length > 128) throw new TestInputError(`${where} (mcp) needs a tool name`);
+      if (a.arguments !== undefined && a.arguments !== null && typeof a.arguments === 'object') a.arguments = JSON.stringify(a.arguments);
+      optStr(a, 'arguments', 200_000);
+      a.asserts = Array.isArray(a.asserts) ? a.asserts.filter((x) => isObj(x) && typeof x.kind === 'string' && typeof x.op === 'string').map((x) => { const c = { ...x }; optStr(c, 'path', 500); optStr(c, 'expected'); return c; }) : [];
+      if (a.extract !== undefined) { if (Array.isArray(a.extract)) a.extract = a.extract.filter((x) => isObj(x) && typeof x.variable === 'string' && typeof x.from === 'string'); else delete a.extract; }
+      optBool(a, 'expectError');
       break;
     }
     case 'snapshot':

@@ -13,6 +13,8 @@ import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
 import { EnvRunPicker, EnvironmentsPage } from './environments';
 import { AiModelPage } from './ai';
+import { McpServersPage, McpToolsProvider, newMcpStep } from './mcp';
+import { mcpApi, type McpToolChoice } from './api';
 import { FlowsPage } from './flows';
 import { NetworkPage } from './network';
 import { ExceptionsPage } from './exceptions';
@@ -112,6 +114,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [panel, setPanel] = useState<'steps' | 'code' | 'results' | 'ai' | 'comments' | 'activity' | 'doctor'>('steps');
   const [aiStatus, setAiStatus] = useState<{ enabled: boolean; model: string | null }>({ enabled: false, model: null });
   const [aiVersion, setAiVersion] = useState(0);
+  const [mcpVersion, setMcpVersion] = useState(0);
+  const [mcpTools, setMcpTools] = useState<McpToolChoice[]>([]);
   const [aiBusy, setAiBusy] = useState(false);
   const [proposal, setProposal] = useState<EditProposal | null>(null);
   const [code, setCode] = useState<CodegenResult>({ code: '', language: 'playwright' });
@@ -180,6 +184,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   useEffect(() => { if (current) localStorage.setItem('workspace', current.id); }, [current?.id]);
   // Each workspace may use its own AI provider and model.
   useEffect(() => { if (current) aiApi.status(current.id).then(setAiStatus).catch(() => {}); }, [current?.id, aiVersion]);
+  // MCP tools steps may call (the step editor's pick list).
+  const mcpOn = on('mcp');
+  useEffect(() => { if (current && mcpOn) mcpApi.tools(current.id).then(setMcpTools).catch(() => setMcpTools([])); else setMcpTools([]); }, [current?.id, mcpVersion, mcpOn]);
   // Comments follow the open test; the activity feed follows the workspace (or the test).
   useEffect(() => {
     setComments([]); setCommentStep(null);
@@ -389,6 +396,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
   return (
     <FeatureProvider value={on}>
+    <McpToolsProvider tools={mcpTools}>
     <div className="h-full flex text-slate-800">
       <Sidebar page={page} go={go} recording={recording}
         workspaceSlot={<WorkspaceSwitcher workspaces={me.workspaces} current={current} onChange={switchWorkspace} onCreate={createWorkspace} />}
@@ -435,6 +443,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'grid' && current && pageOn && <GridPage me={me} workspace={current} canEdit={canEdit} onTokens={() => setDialog('tokens')} />}
         {page === 'environments' && current && pageOn && <EnvironmentsPage workspace={current} tests={tests} />}
         {page === 'ai' && current && pageOn && <AiModelPage workspace={current} onChanged={() => setAiVersion((v) => v + 1)} />}
+        {page === 'mcp' && current && pageOn && <McpServersPage workspace={current} onChanged={() => setMcpVersion((v) => v + 1)} />}
         {page === 'flows' && current && pageOn && (
           <FlowsPage workspace={current} tests={tests} draft={draft} refreshKey={tests.length} onChanged={() => void refreshTests().then(() => { if (draft.id && !sessionId) void api.test(draft.id).then(setDraft).catch(() => {}); })}
             onOpenTest={openTest}
@@ -564,6 +573,11 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                       updateActions([...draft.actions, { id: newStepId(), type: 'api', request: { method: 'GET', url: `${base}/api/` }, asserts: [{ kind: 'status', op: 'equals', expected: '200' }], timestamp: Date.now(), pageAlias: 'page', metadata: { url: draft.actions.at(-1)?.metadata.url ?? url } } as Action]);
                       setEditing(draft.actions.length);
                     }}>Call an HTTP API and check the response</MenuItem>}
+                    {on('mcp') && <MenuItem testid="add-mcp" onClick={() => {
+                      close();
+                      updateActions([...draft.actions, newMcpStep(mcpTools, newStepId(), draft.actions.at(-1)?.metadata.url ?? url)]);
+                      setEditing(draft.actions.length);
+                    }}>Call a tool on a company MCP server{mcpTools.length ? '' : ' (none connected yet)'}</MenuItem>}
                     {!isNative && on('visual') && <MenuItem testid="add-snapshot" onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'snapshot', timestamp: Date.now(), pageAlias: activeTab, metadata: { url: draft.actions.at(-1)?.metadata.url ?? url } } as Action]); }}>Compare with an approved screenshot</MenuItem>}
                     {!isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'loadState', loadState: 'networkidle', timestamp: Date.now(), pageAlias: activeTab, metadata: { url } } as Action]); }}>Wait for the network to go quiet</MenuItem>}
                     {!isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'navigate', url, timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }}>Open the address in the URL bar</MenuItem>}
@@ -639,6 +653,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         setChooser(null);
       }} />}
     </div>
+    </McpToolsProvider>
     </FeatureProvider>
   );
 }

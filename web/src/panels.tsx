@@ -1,6 +1,7 @@
 import { A11yPanel } from './a11y';
 import { useFeatures } from './features';
 import { ServerLogsCard } from './logs';
+import { McpFields, McpResults } from './mcp';
 import { useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
@@ -188,6 +189,7 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
       )}
       {a.type === 'assert' && <AssertionFields value={a.assertion} hasTarget={!!a.target} onChange={(assertion) => set({ assertion })} />}
       {a.type === 'api' && <ApiFields value={a} onChange={(patch) => set(patch)} />}
+      {a.type === 'mcp' && <McpFields value={a} onChange={(patch) => set(patch)} />}
       {a.type === 'snapshot' && (
         <div className="flex gap-3 items-end text-xs">
           <Field label="Allowed difference (% of pixels)"><input data-testid="snapshot-max-diff" className="inp w-28" type="number" min={0} max={100} step={0.05} value={+(((a.maxDiffRatio ?? 0.001) * 100).toFixed(3))} onChange={(e) => set({ maxDiffRatio: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} /></Field>
@@ -438,6 +440,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
         </details>
       )}
       {execution.steps.some((s) => s.api) && <ApiResults execution={execution} actions={actions} />}
+      {execution.steps.some((s) => s.mcp) && <McpResults execution={execution} actions={actions} />}
       {execution.steps.some((s) => s.visual && s.visual.status !== 'match') && <VisualReviews execution={execution} actions={actions} onApprove={onApproveSnapshot} />}
       {!!execution.healProposals?.length && <HealProposals execution={execution} actions={actions} onDecide={onHeal} onAcceptAll={onAcceptAll} />}
       {execution.accessibility && <A11yPanel report={execution.accessibility} aiEnabled={aiEnabled} canExplain={!!execution.finishedAt} onExplain={onExplainA11y} />}

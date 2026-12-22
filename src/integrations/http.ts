@@ -41,8 +41,31 @@ export interface HttpRequest {
 
 export class NetworkError extends Error {}
 
+/** A response read as it arrives (server-sent events, long replies). */
+export interface HttpStream {
+  status: number;
+  headers: http.IncomingHttpHeaders;
+  /** The body in chunks, as they arrive. Ends when the server closes it, close() is called, or the byte limit is reached. */
+  chunks: AsyncIterable<Buffer>;
+  /** Stops reading and drops the connection. */
+  close(): void;
+}
+
+export interface HttpStreamRequest extends Omit<HttpRequest, 'method'> {
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  /** Close the stream after this many bytes (default 8 MB). */
+  maxBytes?: number;
+  /** Drop the connection when no data arrives for this long (default: the client's timeout). */
+  idleMs?: number;
+}
+
 export interface HttpClient {
   request(url: string, req?: HttpRequest): Promise<HttpResponse>;
+  /**
+   * Same guards as request(), but the body is handed over as it arrives
+   * instead of buffered: for MCP servers, which answer with server-sent events.
+   */
+  open?(url: string, req?: HttpStreamRequest): Promise<HttpStream>;
   /** Throws NetworkError when the URL can never be used (bad scheme, credentials, private literal address). */
   checkUrl(url: string): URL;
   /** True when an administrator allow-listed this URL's host (INTEGRATION_ALLOWED_HOSTS). */
@@ -52,6 +75,23 @@ export interface HttpClient {
 const MAX_BODY = 64 * 1024;
 
 export { isPrivateAddress } from '../net/address.js';
+
+type LookupCb = (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void;
+
+/** DNS lookup that refuses private answers at connect time (unless the host is allow-listed). */
+function guardedLookup(u: URL, trusted: boolean) {
+  return (hostname: string, opts: object, cb: LookupCb) => {
+    dnsLookup(hostname, { ...opts, all: true }, (err, addrs) => {
+      if (err) return cb(err, '', 0);
+      const list = addrs as LookupAddress[];
+      if (!trusted && list.some((a) => isPrivateAddress(a.address))) {
+        return cb(Object.assign(new Error(`${u.host} resolves to a private address`), { code: 'EPRIVATE' }), '', 0);
+      }
+      if ((opts as { all?: boolean }).all) return cb(null, list);
+      cb(null, list[0].address, list[0].family);
+    });
+  };
+}
 
 export function createHttpClient(policy: NetPolicy = {}): HttpClient {
   const allowed = new Set((policy.allowedHosts ?? []).map((h) => h.trim().toLowerCase()).filter(Boolean));
@@ -107,5 +147,40 @@ export function createHttpClient(policy: NetPolicy = {}): HttpClient {
     r.end();
   });
 
-  return { request, checkUrl, isAllowListed: isAllowed };
+  const open = (raw: string, req: HttpStreamRequest = {}): Promise<HttpStream> => new Promise((resolve, reject) => {
+    let u: URL;
+    try { u = checkUrl(raw); } catch (e) { reject(e); return; }
+    const lib = u.protocol === 'https:' ? https : http;
+    const body = req.body;
+    const limit = req.maxBytes ?? 8 * 1024 * 1024;
+    const r = lib.request(u, {
+      method: req.method ?? (body !== undefined ? 'POST' : 'GET'),
+      headers: { 'user-agent': 'healwright/1', ...(body !== undefined ? { 'content-length': String(Buffer.byteLength(body)) } : {}), ...req.headers },
+      lookup: guardedLookup(u, isAllowed(u)) as never,
+      timeout: req.idleMs ?? policy.timeoutMs ?? 10_000,
+    }, (res) => {
+      let size = 0;
+      const chunks = (async function* () {
+        try {
+          for await (const c of res as AsyncIterable<Buffer>) {
+            size += c.length;
+            if (size > limit) { yield c.subarray(0, Math.max(0, c.length - (size - limit))); break; }
+            yield c;
+          }
+        } catch (e) {
+          const err = e as NodeJS.ErrnoException;
+          throw new NetworkError(err.code === 'ETIMEDOUT' ? `${u.host} sent nothing for too long` : `Reading the reply from ${u.host} failed: ${err.code ?? err.message}`);
+        } finally {
+          r.destroy();
+        }
+      })();
+      resolve({ status: res.statusCode ?? 0, headers: res.headers, chunks, close: () => { res.destroy(); r.destroy(); } });
+    });
+    r.on('timeout', () => r.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));
+    r.on('error', (e: NodeJS.ErrnoException) => reject(new NetworkError(e.code === 'EPRIVATE' ? e.message : `Could not reach ${u.host}: ${e.code ?? e.message}`)));
+    if (body !== undefined) r.write(body);
+    r.end();
+  });
+
+  return { request, open, checkUrl, isAllowListed: isAllowed };
 }

@@ -643,6 +643,34 @@ CREATE TABLE workspace_ai (
   PRIMARY KEY (tenant_id, project_id)
 );
 
+-- Company MCP servers connected to a workspace (src/mcp/types.ts). Tool permissions are pinned to a
+-- fingerprint of each tool's definition; a changed definition blocks the tool until an owner approves it again.
+CREATE TABLE mcp_servers (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  id             text NOT NULL,
+  project_id     uuid NOT NULL,                     -- workspace
+  key            text NOT NULL,                     -- name steps use ("orders"); same in healwright.mcp.json
+  name           text NOT NULL,
+  description    text,
+  enabled        boolean NOT NULL DEFAULT true,
+  catalog_id     text,                              -- operator catalog entry (MCP_SERVERS_FILE); address and sign-in come from there
+  transport      text NOT NULL,                     -- http | sse | stdio (stdio: catalog only)
+  url            text,
+  auth           jsonb NOT NULL,                    -- {kind, headerName, tokenUrl, clientId, scope, audience}; no secrets
+  secrets        jsonb,                             -- sealed; per-tenant KMS key; bound to workspace, server and host
+  secret_hints   jsonb NOT NULL DEFAULT '{}',
+  timeout_sec    integer NOT NULL DEFAULT 30,
+  tools          jsonb NOT NULL DEFAULT '[]',       -- as last listed
+  tools_at       timestamptz,
+  server_info    jsonb,
+  policies       jsonb NOT NULL DEFAULT '{}',       -- per tool: {tests, ai, readOnly, pin, approved, by, at}
+  last_check     jsonb,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, project_id, key)
 -- Release readiness (src/readiness): definition of done, releases, hash-chained audit trail.
 CREATE TABLE readiness_templates (
   tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,

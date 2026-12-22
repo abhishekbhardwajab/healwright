@@ -259,6 +259,10 @@ export function generateWithDialect(test: ExportTest, d: Dialect, framework: str
         warn(`API steps are not exported to ${framework}; call the API with your HTTP client of choice.`);
         push([d.comment(`Not exported: API ${oneLine(a.request.method)} ${oneLine(a.request.url)}`)]);
         break;
+      case 'mcp':
+        warn(`MCP tool steps are not exported to ${framework}; they run in healwright (healwright run --mcp healwright.mcp.json).`);
+        push([d.comment(`Not exported: MCP tool ${oneLine(a.tool)} on ${oneLine(a.server)}`)]);
+        break;
       case 'useFlow':
         warn(`Shared steps "${a.flowName}" were not loaded: export the test from the studio to include them.`);
         push([d.comment(`Shared steps "${oneLine(a.flowName)}" were not loaded`)]);

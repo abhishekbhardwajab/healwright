@@ -24,6 +24,7 @@ import { SessionCache } from '../flows/sessions.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { collectRunLogs, triageWithLogs, type ReadySource } from '../logs/collect.js';
 import type { DecisionBook } from '../logs/book.js';
+import type { McpStepRunner } from '../mcp/service.js';
 import type { HttpClient } from '../integrations/http.js';
 
 export interface RunOptions {
@@ -103,6 +104,8 @@ export interface RunOptions {
   builtinHandlers?: boolean;
   /** Server logs (healwright.logs.json): read after each attempt, placed by step, decisions applied. */
   logs?: { sources: ReadySource[]; book: DecisionBook; http: HttpClient; maxWaitMs?: number };
+  /** Company MCP servers for MCP tool steps (healwright.mcp.json). */
+  mcp?: McpStepRunner;
 }
 
 export type QuarantineMode = 'run' | 'skip' | 'off';
@@ -128,6 +131,7 @@ export function vaultFor(tests: TestCase[], env: NodeJS.ProcessEnv): { vault: Se
     if (a.type === 'fill' && a.secretVariable) need(a.secretVariable);
     // API steps name secrets inline: ${secret.API_TOKEN}
     if (a.type === 'api') for (const m of JSON.stringify(a.request).matchAll(/\$\{secret\.(\w+)\}/g)) need(m[1]);
+    if (a.type === 'mcp') for (const m of (a.arguments ?? '').matchAll(/\$\{secret\.(\w+)\}/g)) need(m[1]);
   }
   return { vault, missing: [...missing].sort() };
 }
@@ -196,7 +200,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       aiHealing: o.ai ? (o.aiHealing === 'off' ? 'off' : 'suggest') : 'off',
       ...(o.accessibility && o.accessibility.mode !== 'off' ? { accessibility: o.accessibility } : {}),
     }, {
-      artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai,
+      artifactsDir: o.artifactsDir, vault, ai: o.aiHealing === 'off' ? undefined : o.ai, mcp: o.mcp,
       // Baselines are keyed by the original test id; a retry never rewrites a baseline it just wrote.
       snapshots: o.snapshots ? { ...o.snapshots, update: o.snapshots.update && attempt === 1, tenant: o.tenant ?? 'default', by: 'ci' } : undefined,
       desktop: { driverUrl: o.windowsDriverUrl },
