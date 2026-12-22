@@ -54,6 +54,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.0",
     "concurrently": "^10.0.7",
+    "dompurify": "^3.5.2",
     "esbuild": "^0.28.2",
     "lucide-react": "^1.95.0",
     "monaco-editor": "^0.57.0",
@@ -66,5 +67,11 @@
   "type": "module",
   "bin": {
     "healwright": "bin/healwright.mjs"
+  },
+  "overrides": {
+    "dompurify": "$dompurify"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }
