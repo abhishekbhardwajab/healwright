@@ -1,6 +1,7 @@
 import type express from 'express';
 import type { Store } from '../store/Store.js';
 import type { KeyProvider } from '../store/crypto.js';
+import type { FeatureService } from '../features/service.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
 import type { Principal } from '../team/auth.js';
@@ -15,6 +16,7 @@ type Handler = (req: express.Request, res: express.Response) => unknown;
 type Wrap = (fn: Handler) => express.RequestHandler;
 
 export interface BugRouteDeps {
+  features: FeatureService;
   store: Store;
   access: Access;
   wrap: Wrap;
@@ -38,7 +40,7 @@ export interface BugRouteDeps {
  *   editor  file it as a Jira issue through the workspace's Jira integration
  */
 /** Loads a run and writes its bug report, checked against the caller's role. Shared with the defect style routes. */
-export function bugReportLoader(d: Pick<BugRouteDeps, 'store' | 'access' | 'who' | 'publicUrl' | 'finishedRun'>) {
+export function bugReportLoader(d: Pick<BugRouteDeps, 'store' | 'access' | 'features' | 'who' | 'publicUrl' | 'finishedRun'>) {
   const { store, access, who } = d;
   const base = d.publicUrl?.replace(/\/+$/, '');
   const shotUrl = base ? (p: string) => `${base}/artifacts/${p}` : undefined;
@@ -52,6 +54,7 @@ export function bugReportLoader(d: Pick<BugRouteDeps, 'store' | 'access' | 'who'
     const ws = run?.workspaceId ?? (execution ? store.getTest(execution.testId)?.projectId ?? execution.workspaceId : undefined);
     if (!ws || !access.can(p, ws, 'viewer')) throw notFound('run');
     access.require(p, ws, need, 'run');
+    d.features.require(ws, 'bugs');
     const testId = run?.testId ?? execution!.testId;
     const saved = store.getTest(testId);
     // CI runs of tests that are not in the studio: rebuild what we can from the record.
@@ -89,7 +92,7 @@ export function mountBugRoutes(app: express.Express, d: BugRouteDeps) {
   app.get('/api/runs/:runId/bug-report', wrap((req) => {
     const l = load(req, 'viewer');
     const r = report(req, l);
-    const jira = l.run || l.execution ? store.listIntegrations(l.ws).filter((i) => i.kind === 'jira' && i.enabled).map((i) => ({ id: i.id, name: i.name })) : [];
+    const jira = d.features.on(l.ws, 'alerts') && (l.run || l.execution) ? store.listIntegrations(l.ws).filter((i) => i.kind === 'jira' && i.enabled).map((i) => ({ id: i.id, name: i.name })) : [];
     return { report: r, markdown: bugToMarkdown(r, shotUrl), jira: d.http ? jira : [] };
   }));
 
@@ -97,6 +100,7 @@ export function mountBugRoutes(app: express.Express, d: BugRouteDeps) {
   app.post('/api/runs/:runId/bug-report/jira', wrap(async (req) => {
     if (!d.http) throw new HttpError(400, 'Integrations are turned off on this studio');
     const l = load(req, 'editor');
+    d.features.require(l.ws, 'alerts');
     const { integrationId, title } = (req.body ?? {}) as { integrationId?: string; title?: string };
     const i = integrationId ? store.getIntegration(integrationId) : undefined;
     if (!i || i.workspaceId !== l.ws || i.kind !== 'jira') throw new HttpError(400, 'Pick a Jira integration of this workspace (🔔 Alerts)');

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { bugsApi, defectsApi, type BugCandidate, type BugReport, type DefectDraft, type Role } from './api';
 import { DraftReview } from './defects';
 import { Btn } from './panels';
+import { useFeatures } from './features';
 
 const when = (ts: number) => new Date(ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -17,6 +18,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
   initialRun?: string | null;
   onOpenTest: (id: string) => void;
 }) {
+  const on = useFeatures();
   const canEdit = workspace.role !== 'viewer';
   const [list, setList] = useState<BugCandidate[] | null>(null);
   const [runId, setRunId] = useState<string | null>(initialRun ?? null);
@@ -79,11 +81,11 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
               <div className="bg-white border border-slate-200 rounded p-4 space-y-3 text-sm" data-testid="bug-report">
                 <input data-testid="bug-title" className="inp font-semibold !text-base" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Bug title" />
                 <div className="flex flex-wrap gap-2">
-                  {canEdit && <Btn data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}>✍️ Write in our team's style</Btn>}
+                  {canEdit && on('defects') && <Btn data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}>✍️ Write in our team's style</Btn>}
                   <Btn data-testid="bug-copy" variant="primary" onClick={() => void copy()}>Copy as Markdown</Btn>
                   <Btn data-testid="bug-download" onClick={download}>Download .md</Btn>
                   {canEdit && data!.jira.map((j) => <Btn key={j.id} data-testid="bug-jira" disabled={busy} onClick={() => void file(j.id)}>File in {j.name}</Btn>)}
-                  {canEdit && !data!.jira.length && <span className="text-[11px] text-slate-400 self-center">Add a Jira integration under 🔔 Alerts to file issues from here.</span>}
+                  {canEdit && on('alerts') && !data!.jira.length && <span className="text-[11px] text-slate-400 self-center">Add a Jira integration under 🔔 Alerts to file issues from here.</span>}
                   <div className="flex-1" />
                   <Btn onClick={() => onOpenTest(b.testId)}>Open the test</Btn>
                 </div>

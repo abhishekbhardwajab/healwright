@@ -16,6 +16,8 @@ import {
 } from './types.js';
 
 export interface MonitorServiceOptions {
+  /** false: the workspace switched monitors off, so its schedules are skipped. */
+  allowed?: (workspaceId: string) => boolean;
   store: Store;
   /** What the studio's own location may reach (BROWSER_NETWORK). */
   network: BrowserNetworkPolicy;
@@ -141,7 +143,8 @@ export class MonitorService {
       for (const s of m.schedules) {
         if (!s.enabled || !s.nextRunAt || s.nextRunAt > now) continue;
         const upd: Partial<typeof s> = { nextRunAt: undefined };
-        if (this.isBusy(m.id)) upd.lastSkip = { at: now, reason: 'The previous run of this monitor was still going' };
+        if (this.o.allowed?.(m.workspaceId) === false) upd.lastSkip = { at: now, reason: 'Synthetic monitors are turned off for this workspace' };
+        else if (this.isBusy(m.id)) upd.lastSkip = { at: now, reason: 'The previous run of this monitor was still going' };
         else {
           try { const r = this.enqueue(m, { trigger: 'schedule', actorId: m.updatedBy || m.createdBy, scheduleId: s.id }); upd.lastRunAt = now; upd.lastRunId = r.id; }
           catch (e) { upd.lastSkip = { at: now, reason: (e as Error).message }; }

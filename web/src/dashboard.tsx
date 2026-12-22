@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, insightsApi, type BrowserStat, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
 import { Btn } from './panels';
+import { useFeatures } from './features';
 import { A11yCard } from './a11y-dashboard';
 import { CATEGORY_LABEL, type TriageCategory } from '@triage/types';
 
@@ -65,11 +66,12 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
     } catch (e) { setNotice(null); setError((e as Error).message); }
   };
 
-  const quarantine = async (testId: string, on: boolean, reason?: string) => {
+  const on = useFeatures();
+  const quarantine = async (testId: string, put: boolean, reason?: string) => {
     try {
       const id = testId.split('#')[0];
-      if (on) await api.quarantine(id, reason); else await api.releaseQuarantine(id);
-      setNotice(on ? 'Quarantined: the test keeps running, but its failures no longer fail CI builds or send alerts.' : 'Taken out of quarantine: its failures count again.');
+      if (put) await api.quarantine(id, reason); else await api.releaseQuarantine(id);
+      setNotice(put ? 'Quarantined: the test keeps running, but its failures no longer fail CI builds or send alerts.' : 'Taken out of quarantine: its failures count again.');
       await load();
     } catch (e) { setError((e as Error).message); }
   };
@@ -159,7 +161,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                           <td className="text-right">
                             {f.quarantined
                               ? <button className="text-xs underline text-slate-600" data-testid={`release-${f.testId}`} onClick={() => void quarantine(f.testId, false)}>Release</button>
-                              : <button className="text-xs px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-100" data-testid={`quarantine-${f.testId}`}
+                              : on('retries') && <button className="text-xs px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-100" data-testid={`quarantine-${f.testId}`}
                                   title="Keep running it, but stop its failures from failing CI builds and sending alerts until it is fixed"
                                   onClick={() => void quarantine(f.testId, true, `Flaky: ${pct(f.score)} flakiness over ${f.runs} runs`)}>Quarantine</button>}
                           </td>
@@ -189,7 +191,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               </Card>
             )}
 
-            {data.causes && data.causes.top.length > 0 && (
+            {on('triage') && data.causes && data.causes.top.length > 0 && (
               <Card title="Why tests fail" subtitle="Failed and flaky runs grouped by likely root cause. One cause behind many tests is usually one fix.">
                 <FailureCauses causes={data.causes} onOpen={onOpenTest} />
               </Card>
@@ -204,7 +206,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               </Card>
             </div>
 
-            {data.accessibility && <A11yCard data={data.accessibility} onOpenTest={onOpenTest} />}
+            {on('a11y') && data.accessibility && <A11yCard data={data.accessibility} onOpenTest={onOpenTest} />}
 
             <Card title="Self-heal timeline" subtitle={`Locator fixes found during runs and what reviewers decided. Each accepted fix counts as ${s.minutesPerHeal} minutes saved.`}>
               <HealTimeline heals={data.heals} onOpen={onOpenTest} />

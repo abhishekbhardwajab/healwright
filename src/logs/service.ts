@@ -10,6 +10,8 @@ import { fingerprint } from './fingerprint.js';
 import type { KnownLogError, LogConnector, LogFinding, LogSource } from './types.js';
 
 export interface LogServiceDeps {
+  /** false: the workspace switched server logs off, so its logging tools are not read. */
+  allowed?: (workspaceId: string) => boolean;
   store: Store;
   keys: KeyProvider;
   tenant: string;
@@ -40,6 +42,7 @@ export class LogService {
   /** Enabled sources of the workspace that apply to this environment, with their secrets opened. */
   ready(workspaceId: string, environment?: string): ReadySource[] {
     const out: ReadySource[] = [];
+    if (this.d.allowed?.(workspaceId) === false) return out;
     for (const s of this.d.store.listLogSources(workspaceId)) {
       if (!s.enabled) continue;
       if (s.environments.length && !s.environments.some((e) => e.toLowerCase() === (environment ?? '').toLowerCase())) continue;

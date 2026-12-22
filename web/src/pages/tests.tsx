@@ -3,6 +3,7 @@ import type { TestCase } from '@model/actions';
 import { api, insightsApi, type RunRecord, type Workspace } from '../api';
 import { Btn, StatusBadge } from '../panels';
 import { MenuButton, MenuItem, PageHeader } from '../nav';
+import { useFeatures } from '../features';
 
 export const ago = (ts: number) => {
   const s = Math.round((Date.now() - ts) / 1000);
@@ -33,6 +34,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
   onDelete: (id: string) => Promise<unknown>;
   onError: (m: string) => void;
 }) {
+  const on = useFeatures();
   const [runs, setRuns] = useState<RunRecord[]>([]);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -117,7 +119,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                           <MenuButton label="⋯" testid="row-more">{(close) => <>
                             <MenuItem disabled={!canEdit} onClick={() => { close(); void onClone(t.id).catch((e) => onError(e.message)); }}>Clone</MenuItem>
                             <MenuItem onClick={() => { close(); window.open(`/api/tests/${t.id}/export?format=json`); }}>Export JSON</MenuItem>
-                            <MenuItem disabled={!canEdit} onClick={() => { close(); void (t.quarantine ? api.releaseQuarantine(t.id) : api.quarantine(t.id, 'Quarantined from the Tests page')).catch((e) => onError(e.message)); }}>{t.quarantine ? 'Take out of quarantine' : 'Quarantine (keep running, stop failing builds)'}</MenuItem>
+                            {(on('retries') || t.quarantine) && <MenuItem disabled={!canEdit} onClick={() => { close(); void (t.quarantine ? api.releaseQuarantine(t.id) : api.quarantine(t.id, 'Quarantined from the Tests page')).catch((e) => onError(e.message)); }}>{t.quarantine ? 'Take out of quarantine' : 'Quarantine (keep running, stop failing builds)'}</MenuItem>}
                             <MenuItem danger disabled={!canEdit} onClick={() => { close(); setConfirm(t.id); }}>Delete…</MenuItem>
                           </>}</MenuButton>
                         </div>

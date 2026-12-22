@@ -2,6 +2,7 @@ import type express from 'express';
 import type { IncomingMessage } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import type { Store } from '../store/Store.js';
+import type { FeatureService } from '../features/service.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
 import type { Principal } from '../team/auth.js';
@@ -47,6 +48,7 @@ export function gatherDigest(store: Store, workspaceId: string, days: number, no
 }
 
 export interface ReportRouteDeps {
+  features: FeatureService;
   store: Store;
   access: Access;
   wrap: Wrap;
@@ -246,7 +248,7 @@ export function mountReportRoutes(app: express.Express, d: ReportRouteDeps) {
     if (d.limiter && !d.limiter.take('api', d.limitKey(req)).ok) { res.status(429).send(goneHtml()); return; }
     const token = req.params.token;
     const l = /^[\w-]{20,64}$/.test(token) ? store.findShareLinkByHash(sha256(token)) : undefined;
-    if (!l || l.revokedAt || l.expiresAt <= now() || !store.getWorkspace(l.workspaceId)) { res.status(404).send(goneHtml()); return; }
+    if (!l || l.revokedAt || l.expiresAt <= now() || !store.getWorkspace(l.workspaceId) || !d.features.on(l.workspaceId, 'digests')) { res.status(404).send(goneHtml()); return; }
     try {
       const footer = `Read-only link shared from healwright · expires ${new Date(l.expiresAt).toISOString().slice(0, 10)} · do not forward outside your organisation`;
       let html: string;
@@ -280,7 +282,7 @@ export function mountReportRoutes(app: express.Express, d: ReportRouteDeps) {
         // Skip runs missed while the studio was down for more than an hour; send the rest.
         const late = t - s.nextRunAt > 60 * 60_000;
         store.saveDigestSchedule({ ...s, nextRunAt: next, ...(late ? { lastSent: { at: t, ok: false, detail: `Skipped the ${new Date(s.nextRunAt).toISOString()} send (the studio was not running)` } } : {}) });
-        if (late) continue;
+        if (late || !d.features.on(s.workspaceId, 'digests')) continue;
         const owner = store.getUser(s.createdBy);
         try { await send(s, { id: s.createdBy, name: owner?.name ?? 'schedule' }); }
         catch (e) { (d.warn ?? console.warn)(`digests: "${s.name}" (${s.id}) not sent: ${(e as Error).message}`); }

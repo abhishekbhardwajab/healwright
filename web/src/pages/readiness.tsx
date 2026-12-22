@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { readinessApi, reportsApi, integrationsApi, type Audience, type DigestScheduleView, type ShareLinkView, type CriterionResult, type ReadinessCriterion, type ReleaseListItem, type ReleaseView, type SignoffSlot, type Verdict, type Workspace } from '../api';
 import { Btn, Field, Modal } from '../panels';
 import { PageHeader } from '../nav';
+import { useFeatures } from '../features';
 import { ago } from './tests';
 
 const VERDICT: Record<Verdict, { label: string; cls: string; icon: string }> = {
@@ -30,6 +31,7 @@ export function VerdictBadge({ verdict }: { verdict: Verdict | null }) {
  * and confirmations with reasons, and a hash-chained audit trail.
  */
 export function ReadinessPage({ workspace }: { workspace: Workspace }) {
+  const on = useFeatures();
   const ws = workspace.id;
   const [data, setData] = useState<Awaited<ReturnType<typeof readinessApi.overview>> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +82,7 @@ export function ReadinessPage({ workspace }: { workspace: Workspace }) {
         <Btn data-testid="verify-audit" onClick={() => readinessApi.verify(ws).then(setVerify, (e) => setError(e.message))}>Verify it has not been changed</Btn>
         {verify && <span data-testid="verify-result" className={verify.ok ? 'text-green-700' : 'text-red-700'}>{verify.ok ? `✓ All ${verify.checked} entries intact` : `✗ Entry ${verify.brokenAt?.seq}: ${verify.brokenAt?.reason}`}</span>}
       </div>
-      <ReportsPanel ws={ws} owner={owner} editor={editor} />
+      {on('digests') && <ReportsPanel ws={ws} owner={owner} editor={editor} />}
       {creating && <NewRelease ws={ws} onClose={() => setCreating(false)} onDone={(id) => { setCreating(false); setOpen(id); }} />}
       {editing && data && <TemplateDialog ws={ws} members={data.members} criteria={data.template.criteria} signoffs={data.template.signoffs} onClose={() => setEditing(false)} onDone={() => { setEditing(false); setTick((t) => t + 1); }} />}
     </div>
@@ -112,6 +114,7 @@ function NewRelease({ ws, onClose, onDone }: { ws: string; onClose: () => void; 
 }
 
 function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owner: boolean; onBack: () => void }) {
+  const on = useFeatures();
   const [r, setR] = useState<ReleaseView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sign, setSign] = useState<{ slot: SignoffSlot; decision: 'approve' | 'reject' } | null>(null);
@@ -127,7 +130,7 @@ function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owne
         <Btn onClick={onBack}>← Releases</Btn>
         <h1 className="text-lg font-semibold text-slate-800 mr-auto">{r.name} <span className="text-sm font-normal text-slate-500">· {STATUS[r.status]}{r.targetDate ? ` · target ${r.targetDate}` : ''}{r.environment ? ` · ${r.environment}` : ''}</span></h1>
         <a className="text-xs underline text-slate-600" href={readinessApi.evidenceUrl(ws, r.id)} data-testid="evidence">Evidence pack (JSON)</a>
-        <ShareButton ws={ws} body={{ kind: 'release', targetId: r.id }} />
+        {on('digests') && <ShareButton ws={ws} body={{ kind: 'release', targetId: r.id }} />}
         {owner && r.status === 'approved' && <Btn variant="primary" onClick={() => run(readinessApi.setStatus(ws, r.id, 'released'))}>Mark released</Btn>}
         {owner && (r.status === 'approved' || r.status === 'rejected' || r.status === 'cancelled') && <Btn onClick={() => run(readinessApi.setStatus(ws, r.id, 'open'))}>Reopen</Btn>}
         {owner && editable && <Btn onClick={() => run(readinessApi.setStatus(ws, r.id, 'cancelled'))}>Cancel release</Btn>}

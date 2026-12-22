@@ -713,3 +713,13 @@ CREATE TABLE share_links (
   created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
   PRIMARY KEY (tenant_id, id)
 );
+
+-- Feature switches per workspace (src/features). Features not in choices follow the catalog's defaults.
+CREATE TABLE workspace_features (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  choices        jsonb NOT NULL DEFAULT '{}',       -- {"grid": true, "planner": false}
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, project_id)
+);
