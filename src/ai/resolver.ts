@@ -4,7 +4,8 @@ import type { AiSettingsStore } from '../store/Store.js';
 import type { AiModel } from './types.js';
 import { createModel, envSecrets, SECRET_FIELDS, type AiSecrets, type AiSettings } from './config.js';
 import { PROVIDER_IDS, type FetchLike, type ProviderId } from './providers/types.js';
-import type { WorkspaceAi } from './workspace.js';
+import type { JudgingMember, WorkspaceAi } from './workspace.js';
+import type { JuryOptions } from '../agentqa/jury.js';
 
 /**
  * What the operator lets workspaces choose. A hosted deployment can pin the
@@ -55,6 +56,22 @@ export function openAiSecrets(keys: KeyProvider, tenant: string, a: Pick<Workspa
   return o.secrets;
 }
 
+/** A jury seat's key: sealed like the workspace key, and bound to the seat so it cannot be moved to another endpoint. */
+export function sealJudgeSecrets(keys: KeyProvider, tenant: string, workspaceId: string, seat: string, secrets: AiSecrets): Sealed | undefined {
+  const clean = Object.fromEntries(SECRET_FIELDS.filter((k) => typeof secrets[k] === 'string' && secrets[k] !== '').map((k) => [k, secrets[k]]));
+  if (!Object.keys(clean).length) return undefined;
+  return seal(JSON.stringify({ v: 1, kind: 'workspace-judge', workspaceId, seat, secrets: clean }), keys, tenant);
+}
+
+export function openJudgeSecrets(keys: KeyProvider, tenant: string, workspaceId: string, seat: string, sealed: Sealed | undefined): AiSecrets {
+  if (!sealed) return {};
+  const o = JSON.parse(unseal(sealed, keys, tenant)) as { kind: string; workspaceId: string; seat: string; secrets: AiSecrets };
+  if (o.kind !== 'workspace-judge' || o.workspaceId !== workspaceId || o.seat !== seat) throw new Error('Jury key does not belong to this seat');
+  return o.secrets;
+}
+
+export const seatName = (role: 'juror' | 'chair', index = 0) => (role === 'chair' ? 'chair' : `juror-${index}`);
+
 // ---------------------------------------------------------------------------
 // Workspace endpoints go through the outbound network guard
 // ---------------------------------------------------------------------------
@@ -87,6 +104,10 @@ export function guardedFetch(http: HttpClient, maxBytes = 32 * 1024 * 1024): Fet
 // ---------------------------------------------------------------------------
 
 export interface AiResolverOptions {
+  /** false: the workspace switched AI off (Features page). */
+  allowed?: (workspaceId: string) => boolean;
+  /** false: the workspace switched the jury off, so one judge scores. */
+  juryAllowed?: (workspaceId: string) => boolean;
   store: AiSettingsStore;
   keys: KeyProvider;
   tenant: string;
@@ -98,7 +119,11 @@ export interface AiResolverOptions {
   warn?: (m: string) => void;
   /** Tests: build a model differently. */
   build?: (s: AiSettings, secrets: AiSecrets, fetch: FetchLike) => AiModel;
+  /** The studio's jury (AI_JUDGING…), used by workspaces on the studio default model that have no jury of their own. */
+  studioJury?: Omit<JuryOptions, 'random'>;
 }
+
+export type JudgingSource = 'workspace' | 'studio' | 'single' | 'off';
 
 export type AiSource = 'workspace' | 'studio' | 'off';
 
@@ -109,6 +134,7 @@ export type AiSource = 'workspace' | 'studio' | 'off';
  */
 export class AiResolver {
   private cache = new Map<string, { at: number; model?: AiModel; error?: string }>();
+  private juryCache = new Map<string, { key: string; options?: Omit<JuryOptions, 'random'>; error?: string }>();
 
   constructor(private o: AiResolverOptions) {}
 
@@ -121,6 +147,7 @@ export class AiResolver {
   }
 
   describe(workspaceId: string | undefined): { model?: AiModel; source: AiSource; error?: string } {
+    if (workspaceId && this.o.allowed?.(workspaceId) === false) return { source: 'off' };
     const a = workspaceId ? this.o.store.getWorkspaceAi(workspaceId) : undefined;
     if (!a || !this.o.policy.workspaceSettings) return { model: this.o.fallback, source: this.o.fallback ? 'studio' : 'off' };
     if (a.mode === 'off') return { source: 'off' };
@@ -154,5 +181,43 @@ export class AiResolver {
     return createModel(s, creds, { fetch: fetchFn });
   }
 
-  invalidate(workspaceId: string) { this.cache.delete(workspaceId); }
+  /**
+   * How this workspace judges AI agent tests: its own jury, the studio's jury,
+   * or one judge (options undefined: use forWorkspace()). A jury seat that
+   * cannot be built drops the workspace back to one judge and reports why.
+   */
+  judging(workspaceId: string | undefined): { options?: Omit<JuryOptions, 'random'>; source: JudgingSource; error?: string } {
+    const eff = this.describe(workspaceId);
+    if (!eff.model) return { source: 'off' };
+    if (workspaceId && this.o.juryAllowed?.(workspaceId) === false) return { source: 'single' };
+    const rec = workspaceId && this.o.policy.workspaceSettings ? this.o.store.getWorkspaceJudging(workspaceId) : undefined;
+    if (!rec) return this.o.studioJury && eff.source === 'studio' ? { options: this.o.studioJury, source: 'studio' } : { source: 'single' };
+    if (rec.mode === 'single') return { source: 'single' };
+    const key = `${rec.updatedAt}|${this.o.store.getWorkspaceAi(rec.workspaceId)?.updatedAt ?? 0}`;
+    const hit = this.juryCache.get(rec.workspaceId);
+    if (hit && hit.key === key) return hit.options ? { options: hit.options, source: 'workspace' } : { source: 'single', error: hit.error };
+    let entry: { key: string; options?: Omit<JuryOptions, 'random'>; error?: string };
+    try {
+      const seat = (m: JudgingMember, name: string): AiModel => (m.kind === 'workspace' ? eff.model! : this.build(rec.workspaceId, m.settings, openJudgeSecrets(this.o.keys, this.o.tenant, rec.workspaceId, name, m.secrets)));
+      entry = {
+        key,
+        options: {
+          mode: rec.mode,
+          jurors: rec.jurors.map((m, k) => seat(m, seatName('juror', k))),
+          chair: rec.mode === 'jury+escalate' && rec.chair ? seat(rec.chair, seatName('chair')) : undefined,
+          margin: rec.margin, chairConfidence: rec.chairConfidence, safetyVeto: rec.safetyVeto,
+          maxCalls: rec.maxCallsPerRun > 0 ? rec.maxCallsPerRun : undefined,
+        },
+      };
+    } catch (e) {
+      entry = { key, error: `The jury cannot be used, so one judge scores instead: ${(e as Error).message}` };
+      this.o.warn?.(`Jury of workspace ${rec.workspaceId}: ${(e as Error).message}`);
+    }
+    this.juryCache.set(rec.workspaceId, entry);
+    return entry.options ? { options: entry.options, source: 'workspace' } : { source: 'single', error: entry.error };
+  }
+
+  get studioJury() { return this.o.studioJury; }
+
+  invalidate(workspaceId: string) { this.cache.delete(workspaceId); this.juryCache.delete(workspaceId); }
 }

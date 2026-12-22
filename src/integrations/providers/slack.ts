@@ -5,7 +5,7 @@ import { bodyLines, contextLine, resultFrom, slackEscape } from '../format.js';
 
 const EMOJI: Record<Alert['kind'], string> = {
   'test.failed': ':red_circle:', 'test.flaky': ':large_yellow_circle:', 'test.recovered': ':large_green_circle:',
-  'heal.review': ':wrench:', 'heal.applied': ':white_check_mark:', 'ci.summary': ':bar_chart:', 'visual.changed': ':frame_with_picture:', 'suite.run': ':clipboard:', 'monitor.run': ':satellite_antenna:',
+  'heal.review': ':wrench:', 'heal.applied': ':white_check_mark:', 'ci.summary': ':bar_chart:', 'visual.changed': ':frame_with_picture:', 'suite.run': ':clipboard:', 'monitor.run': ':satellite_antenna:', 'report.digest': ':memo:',
 };
 
 /** Checks a chat webhook URL: https, a public address, and one of the vendor's hosts unless an admin allow-listed it. */
@@ -27,7 +27,7 @@ export const slackProvider: IntegrationProvider = {
     { key: 'webhookUrl', label: 'Incoming webhook URL', secret: true, required: true, type: 'url', placeholder: 'https://hooks.slack.com/services/…', help: 'In Slack: create an app, turn on Incoming Webhooks and add one for the channel.' },
     { key: 'mention', label: 'Mention on failures (optional)', placeholder: '@qa-oncall or <!subteam^S0123>', help: 'Added to failure alerts only. Use a Slack user group or <!here>.' },
   ],
-  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run'],
+  supportedEvents: ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run', 'report.digest'],
   defaultEvents: ['test.failed', 'test.flaky', 'heal.review'],
 
   validate(config, secrets, http) {
@@ -45,6 +45,7 @@ export const slackProvider: IntegrationProvider = {
     const emoji = alert.suite ? '' : `${EMOJI[alert.kind]} `;
     const title = `${emoji}${alert.test ? '[Test] ' : ''}${slackEscape(alert.title)}`;
     const buttons = [
+      alert.links.report && { type: 'button', text: { type: 'plain_text', text: 'Open full report' }, url: alert.links.report },
       alert.links.suiteRun && { type: 'button', text: { type: 'plain_text', text: 'Open run' }, url: alert.links.suiteRun },
       alert.links.monitorRun && { type: 'button', text: { type: 'plain_text', text: 'Open monitor run' }, url: alert.links.monitorRun },
       alert.links.dashboard && { type: 'button', text: { type: 'plain_text', text: 'Open dashboard' }, url: alert.links.dashboard },

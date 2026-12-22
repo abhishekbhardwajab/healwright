@@ -9,6 +9,10 @@ Servers are added per workspace on the **🔌 MCP servers** page. CI and the CLI
 
 ![MCP servers page](screenshots/mcp-servers.png)
 
+## Turning it on
+
+Company MCP servers is a workspace feature (`mcp`), off by default when the server uses recommended defaults (`FEATURES_DEFAULT=recommended`). A workspace owner turns it on under **Features**. While it is off, nothing is sent to MCP servers: the page and the planner card are hidden, the API answers 403, and MCP steps fail with a clear message. Workspaces that already have servers keep it on.
+
 ## Adding a server
 
 On **🔌 MCP servers**, a workspace owner chooses **Add server** and gives:

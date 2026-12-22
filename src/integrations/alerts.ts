@@ -19,6 +19,8 @@ export const FLAKY_LOOKBACK_DAYS = 14;
 export const FLAKY_SCORE_THRESHOLD = 0.2;
 
 export interface AlertServiceOptions {
+  /** false: the workspace switched alerts off, so nothing is sent. */
+  allowed?: (workspaceId: string) => boolean;
   store: Store;
   tenant: string;
   keys: KeyProvider;
@@ -114,6 +116,7 @@ export class AlertService {
 
   /** New runs landed in a workspace (a studio run finished, or a CI results upload). Returns at once. */
   onRuns(workspaceId: string, runs: RunRecord[], batch?: RunBatch, opts: { exclude?: Set<string> } = {}) {
+    if (this.o.allowed?.(workspaceId) === false) return;
     const integrations = this.o.store.listIntegrations(workspaceId).filter((i) => i.enabled && this.providers.has(i.kind) && !opts.exclude?.has(i.id));
     if (!integrations.length || (!runs.length && !batch)) return;
     let c: Classified;
@@ -137,7 +140,7 @@ export class AlertService {
     await this.enqueue(integrationId, async () => {
       const i = this.o.store.getIntegration(integrationId);
       const p = i && this.providers.get(i.kind);
-      if (!i || !i.enabled || !p || !p.supportedEvents.includes('suite.run')) return;
+      if (!i || !i.enabled || this.o.allowed?.(i.workspaceId) === false || !p || !p.supportedEvents.includes('suite.run')) return;
       const icon = suite.status === 'passed' ? '✅' : suite.status === 'failed' ? '❌' : '⚠️';
       const what = suite.status === 'passed' ? 'passed' : suite.status === 'failed' ? 'failed' : suite.status === 'timeout' ? 'timed out' : suite.status === 'cancelled' ? 'was cancelled' : 'could not run';
       const counts = suite.totals.total ? ` (${suite.totals.passed + suite.totals.flaky}/${suite.totals.total - suite.totals.skipped} passed)` : '';
@@ -154,12 +157,26 @@ export class AlertService {
     await this.enqueue(integrationId, async () => {
       const i = this.o.store.getIntegration(integrationId);
       const p = i && this.providers.get(i.kind);
-      if (!i || !i.enabled || !p || !p.supportedEvents.includes('monitor.run')) return;
+      if (!i || !i.enabled || this.o.allowed?.(i.workspaceId) === false || !p || !p.supportedEvents.includes('monitor.run')) return;
       const icon = monitor.status === 'passed' ? '✅' : monitor.status === 'failed' ? '❌' : '⚠️';
       const bad = monitor.locations.filter((l) => l.status !== 'passed').map((l) => l.name);
       const what = monitor.status === 'passed' ? (monitor.previous ? 'is healthy again' : 'passed') : monitor.status === 'failed' ? `failed${bad.length ? ` in ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? '…' : ''}` : ''}` : monitor.status === 'cancelled' ? 'was cancelled' : 'could not run';
       const alert = this.alert(i, 'monitor.run', { source: 'studio' }, { tests: [], heals: [], monitor, title: `${icon} ${monitor.monitorName} ${what}` });
       alert.links.monitorRun = extra.runUrl;
+      out = await this.deliver(i, alert);
+    });
+    return out;
+  }
+
+  /** Sends a stakeholder digest to one integration a digest schedule chose. Resolves with the delivery. */
+  async sendDigest(integrationId: string, workspaceId: string, digest: { audience: string; title: string; lines: string[] }, reportUrl?: string): Promise<Delivery | undefined> {
+    let out: Delivery | undefined;
+    await this.enqueue(integrationId, async () => {
+      const i = this.o.store.getIntegration(integrationId);
+      const p = i && this.providers.get(i.kind);
+      if (!i || i.workspaceId !== workspaceId || !i.enabled || this.o.allowed?.(i.workspaceId) === false || !p || !p.supportedEvents.includes('report.digest')) return;
+      const alert = this.alert(i, 'report.digest', { source: 'studio' }, { tests: [], heals: [], title: digest.title, digest: { audience: digest.audience, lines: digest.lines } });
+      alert.links.report = reportUrl;
       out = await this.deliver(i, alert);
     });
     return out;

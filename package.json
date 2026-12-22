@@ -19,7 +19,8 @@
     "parallel-load": "tsx scripts/parallel-load.ts",
     "demo:pages": "tsx scripts/page-screenshots.ts",
     "demo:logs": "tsx scripts/logs-screenshots.ts",
-    "demo:mcp": "tsx scripts/mcp-screenshots.ts"
+    "demo:mcp": "tsx scripts/mcp-screenshots.ts",
+    "demo:agent": "tsx src/agentqa/demo-agent.ts"
   },
   "author": "",
   "license": "ISC",

@@ -8,6 +8,7 @@ import { Btn, Field, Modal } from '../panels';
 import { MenuButton, MenuItem, PageHeader } from '../nav';
 import { ago } from './tests';
 import { McpPlannerCard } from '../mcp';
+import { useFeatures } from '../features';
 
 /**
  * QA planner: add the documents a tester would read (requirements, developer
@@ -91,6 +92,7 @@ function readAsBase64(f: File): Promise<string> {
 }
 
 function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; data: PlannerOverview; canEdit: boolean; reload: () => Promise<unknown>; onError: (m: string) => void; onPlan: () => void }) {
+  const features = useFeatures();
   const [mode, setMode] = useState<'file' | 'confluence' | 'paste'>('file');
   const [kind, setKind] = useState<DocKind>('requirements');
   const [busy, setBusy] = useState<string | null>(null);
@@ -113,7 +115,7 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
   };
   return (
     <div className="space-y-3">
-      {canEdit && <McpPlannerCard workspaceId={ws} canEdit={canEdit} aiEnabled={data.ai.enabled} onAdded={() => void reload()} />}
+      {canEdit && features('mcp') && <McpPlannerCard workspaceId={ws} canEdit={canEdit} aiEnabled={data.ai.enabled} onAdded={() => void reload()} />}
       {canEdit && (
         <div className="bg-white border border-slate-200 rounded-lg p-3 space-y-3" data-testid="add-doc">
           <div className="flex items-center gap-2 flex-wrap">

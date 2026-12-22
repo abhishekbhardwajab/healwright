@@ -273,6 +273,16 @@ test.describe('studio', () => {
     expect(list.map((x: any) => x.tool).sort()).toEqual(['create_test_user', 'echo_secret', 'get_order', 'search_requirements']);
     expect(list.find((x: any) => x.tool === 'get_order').example).toBe('{"orderId":""}');
 
+    // the workspace switches the feature off: the API refuses, steps fail clearly, nothing reaches the server
+    expect((await call('PUT', `/api/workspaces/${ws}/features`, { features: { mcp: false } })).status).toBe(200);
+    expect((await call('GET', `/api/workspaces/${ws}/mcp-servers`)).status).toBe(403);
+    expect((await call('POST', `/api/workspaces/${ws}/planner/mcp-gather`, { goal: 'x' })).status).toBe(403);
+    ex = await run(t);
+    expect(ex.status).toBe('failed');
+    expect(ex.steps[0].error).toMatch(/MCP tool steps need MCP servers/);
+    expect((await call('PUT', `/api/workspaces/${ws}/features`, { features: { mcp: true } })).status).toBe(200);
+    expect((await call('GET', `/api/workspaces/${ws}/mcp-servers`)).status).toBe(200);
+
     // moving the server to another host drops the saved token and the approvals
     r = await call('PATCH', `/api/workspaces/${ws}/mcp-servers/${id}`, { url: `http://localhost:${fx.port}/mcp-auth` });
     expect(r.status).toBe(400); // localhost is not allow-listed: refused before anything is sent

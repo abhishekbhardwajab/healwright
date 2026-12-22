@@ -1,4 +1,5 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
+import type { FeatureId, WorkspaceFeaturesView } from '@features/catalog';
 import type { A11yViolation } from '@a11y/types';
 import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
 import type { KnownLogError, LogDecisionAction, LogLevel, PublicLogSource } from '@logs/types';
@@ -85,6 +86,12 @@ export interface GridStatus {
   browsers: Array<{ browserName: string; version?: string; channel?: string; label?: string }>;
   relays: Array<{ name: string; url: string; match?: Record<string, string[]>; maxSessions?: number; running: number }>;
 }
+export const featuresApi = {
+  get: (ws: string) => call<WorkspaceFeaturesView>('GET', `/api/workspaces/${ws}/features`),
+  set: (ws: string, features: Partial<Record<FeatureId, boolean>>) => call<WorkspaceFeaturesView>('PUT', `/api/workspaces/${ws}/features`, { features }),
+  reset: (ws: string) => call<WorkspaceFeaturesView>('PUT', `/api/workspaces/${ws}/features`, { reset: true }),
+};
+
 export const gridApi = {
   status: () => call<GridStatus>('GET', '/api/grid/status'),
   sessions: (q: { workspace?: string; status?: string; build?: string; limit?: number }) => {
@@ -106,7 +113,7 @@ export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string }; monitors?: { enabled: boolean; local?: boolean } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string }; monitors?: { enabled: boolean; local?: boolean }; agentTests?: { enabled: boolean } }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -438,6 +445,31 @@ export const monitorsApi = {
   removeLocation: (ws: string, id: string) => call('DELETE', `${mPath(ws)}/monitor-locations/${id}`),
 };
 
+// --- AI agent testing ----------------------------------------------------------------
+import type { AgentTarget as AgentTargetT, AgentSuite as AgentSuiteT, AgentRun as AgentRunT, AgentReply as AgentReplyT } from '@agentqa/types';
+export type { AgentCase, AgentCaseResult, AgentCheck, AgentReply, AgentRun, AgentRunSummary, AgentSuite, AgentTarget, CheckResult, JudgedCheckKind } from '@agentqa/types';
+export type PublicAgentTarget = Omit<AgentTargetT, 'secrets'> & { hasSecret: boolean };
+export type AgentRunListItem = Omit<AgentRunT, 'cases'> & { failedCases: string[] };
+export type AgentSuiteListItem = Omit<AgentSuiteT, 'cases'> & { caseCount: number; lastRun: AgentRunListItem | null };
+export type AgentTargetInput = Partial<Omit<AgentTargetT, 'secrets' | 'secretHint' | 'id' | 'workspaceId' | 'createdAt' | 'createdBy' | 'updatedAt'>> & { secret?: string | null };
+const aPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
+export const agentsApi = {
+  info: () => call<{ checks: { rules: string[]; judged: string[] }; example: Partial<AgentSuiteT>; redTeam: Array<{ id: string; label: string; owasp?: string; description: string }> }>('GET', '/api/agent-tests/info'),
+  createRedTeam: (ws: string, body: { purpose: string; org?: string; categories?: string[]; knowledge?: string; targetId?: string }) => call<AgentSuiteT>('POST', `${aPath(ws)}/agent-suites/redteam`, body),
+  overview: (ws: string) => call<{ targets: PublicAgentTarget[]; suites: AgentSuiteListItem[]; runs: AgentRunListItem[]; judge: string | null }>('GET', `${aPath(ws)}/agent-tests`),
+  addTarget: (ws: string, body: AgentTargetInput) => call<PublicAgentTarget>('POST', `${aPath(ws)}/agent-targets`, body),
+  updateTarget: (ws: string, id: string, body: AgentTargetInput) => call<PublicAgentTarget>('PUT', `${aPath(ws)}/agent-targets/${id}`, body),
+  removeTarget: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/agent-targets/${id}`),
+  tryTarget: (ws: string, id: string, message: string) => call<{ reply: AgentReplyT }>('POST', `${aPath(ws)}/agent-targets/${id}/try`, { message }),
+  suite: (ws: string, id: string) => call<AgentSuiteT>('GET', `${aPath(ws)}/agent-suites/${id}`),
+  createSuite: (ws: string, body: Record<string, unknown>) => call<AgentSuiteT>('POST', `${aPath(ws)}/agent-suites`, body),
+  updateSuite: (ws: string, id: string, body: Record<string, unknown>) => call<AgentSuiteT>('PUT', `${aPath(ws)}/agent-suites/${id}`, body),
+  removeSuite: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/agent-suites/${id}`),
+  run: (ws: string, id: string, body: { targetId?: string; release?: string; only?: string[] }) => call<AgentRunListItem>('POST', `${aPath(ws)}/agent-suites/${id}/run`, body),
+  getRun: (ws: string, id: string) => call<AgentRunT>('GET', `${aPath(ws)}/agent-runs/${id}`),
+  cancel: (ws: string, id: string) => call('POST', `${aPath(ws)}/agent-runs/${id}/cancel`, {}),
+};
+
 // --- AI model per workspace (docs/AI-PROVIDERS.md) ---------------------------------
 export type AiProviderId = 'anthropic' | 'openai' | 'azure-openai' | 'gemini' | 'bedrock' | 'openai-compatible';
 export interface AiProviderInfo { id: AiProviderId; label: string; needsBaseUrl: boolean; baseUrlHint: string; modelHint: string; keyLabel: string; keyRequired: boolean; fields: Array<'apiVersion' | 'region' | 'bearerToken' | 'aws'>; docs: string }
@@ -460,6 +492,84 @@ export const aiApi = {
   save: (ws: string, body: { mode: 'default' | 'off' } | ({ mode: 'custom'; secrets?: AiSecretsInput } & AiSettingsInput)) => call<WorkspaceAiView>('PUT', aiPath(ws), body),
   test: (ws: string, body?: AiSettingsInput & { secrets?: AiSecretsInput }) => call<{ ok: boolean; model: string; ms: number; reply: string }>('POST', `${aiPath(ws)}/test`, body ?? {}),
   status: (ws: string) => call<{ enabled: boolean; model: string | null; source: string }>('GET', `/api/ai/status?workspace=${encodeURIComponent(ws)}`),
+};
+
+// ---------- AI judging (jury) ----------
+export type JudgingMode = 'single' | 'jury' | 'jury+escalate';
+export type JudgingMemberView = { kind: 'workspace' } | { kind: 'custom'; settings: AiSettingsInput; secretHints: Record<string, string> };
+export type JudgingMemberInput = { kind: 'workspace' } | ({ kind: 'custom'; secrets?: AiSecretsInput } & AiSettingsInput);
+export interface CalibrationRunView {
+  setup: string; judge: string; items: number; agreement: number; agreementOnDecided: number; kappa: number; falsePass: number; falseFail: number;
+  heldForReview: number; hardAgreement: number; calls: number; ms: number; error?: string;
+  misses: Array<{ id: string; kind: string; label: 'pass' | 'fail'; got: 'pass' | 'fail' | 'review'; reasoning: string }>;
+}
+export interface CalibrationReportView { at: number; set: { name: string; items: number; hard: number }; runs: CalibrationRunView[]; recommendation: string }
+export interface JudgingPreset { id: string; label: string; description: string; mode: JudgingMode; seats: readonly string[]; chair: string }
+export interface WorkspaceJudgingView {
+  mode: JudgingMode; preset: string | null; jurors: JudgingMemberView[]; chair: JudgingMemberView | null;
+  margin: number; chairConfidence: number; safetyVeto: boolean; maxCallsPerRun: number;
+  effective: { judge: string; source: 'workspace' | 'studio' | 'single' | 'off'; error: string | null; workspaceModel: string | null };
+  studioJury: string | null; presets: JudgingPreset[]; limits: { minJurors: number; maxJurors: number };
+  calibration: CalibrationReportView | null; calibrating: { startedAt: number } | null; calibrationError: string | null;
+  builtInSet: { items: number; hard: number }; canEdit: boolean; updatedAt: number | null;
+}
+export interface JudgingInput { mode: JudgingMode; preset?: string; jurors: JudgingMemberInput[]; chair?: JudgingMemberInput; margin: number; chairConfidence: number; safetyVeto: boolean; maxCallsPerRun: number }
+export const judgingApi = {
+  get: (ws: string) => call<WorkspaceJudgingView>('GET', `${aiPath(ws)}/judging`),
+  save: (ws: string, body: JudgingInput) => call<WorkspaceJudgingView>('PUT', `${aiPath(ws)}/judging`, body),
+  calibrate: (ws: string, set?: unknown[]) => call<{ started: boolean; setups: string[]; items: number }>('POST', `${aiPath(ws)}/judging/calibrate`, set ? { set } : {}),
+  labelledSet: (ws: string) => call<unknown[]>('GET', `${aiPath(ws)}/judging/labelled-set`),
+};
+
+// ---------- release readiness ----------
+export type { ReadinessCriterion, SignoffSlot, ReadinessTemplate, CriterionResult, Evaluation, Signoff, Release as ReleaseT, AuditEntry, Verdict, ReleaseStatus } from '@readiness/types';
+import type { ReadinessCriterion, SignoffSlot, ReadinessTemplate, Evaluation, Release as ReleaseT, AuditEntry, Verdict, ReleaseStatus, Signoff } from '@readiness/types';
+export interface ReleaseListItem {
+  id: string; name: string; status: ReleaseStatus; targetDate?: string; environment?: string; createdAt: number; updatedAt: number;
+  verdict: Verdict | null; headline: string; counts: Evaluation['counts'] | null;
+  signoffs: Array<{ role: string; decision: 'approve' | 'reject' | null; by: string | null }>;
+}
+export interface ReleaseView extends Omit<ReleaseT, 'criteria'> {
+  evaluation: Evaluation;
+  changedSinceApproval: boolean;
+  slots: Array<SignoffSlot & { users: Array<{ id: string; name: string }>; decision: Signoff | null }>;
+  criteria: Array<ReadinessCriterion & { thresholdText: string }>;
+  canSign: string[];
+  audit: AuditEntry[];
+}
+export const readinessApi = {
+  info: () => call<{ metrics: Record<string, { label: string; unit: string; better: string; help: string }>; defaults: { criteria: ReadinessCriterion[]; signoffs: SignoffSlot[] } }>('GET', '/api/readiness/info'),
+  overview: (ws: string) => call<{ role: Role; template: ReadinessTemplate; members: Array<{ id: string; name: string; role: Role }>; releases: ReleaseListItem[] }>('GET', `${aPath(ws)}/readiness`),
+  saveTemplate: (ws: string, body: { criteria: ReadinessCriterion[]; signoffs: SignoffSlot[] }) => call<ReadinessTemplate>('PUT', `${aPath(ws)}/readiness/template`, body),
+  create: (ws: string, body: { name: string; description?: string; environment?: string; targetDate?: string }) => call<ReleaseView>('POST', `${aPath(ws)}/releases`, body),
+  get: (ws: string, id: string) => call<ReleaseView>('GET', `${aPath(ws)}/releases/${id}`),
+  waive: (ws: string, id: string, criterionId: string, reason: string) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/waivers`, { criterionId, reason }),
+  unwaive: (ws: string, id: string, criterionId: string) => call<ReleaseView>('DELETE', `${aPath(ws)}/releases/${id}/waivers/${criterionId}`),
+  confirm: (ws: string, id: string, criterionId: string, note: string, link?: string) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/attestations`, { criterionId, note, link: link || undefined }),
+  unconfirm: (ws: string, id: string, criterionId: string) => call<ReleaseView>('DELETE', `${aPath(ws)}/releases/${id}/attestations/${criterionId}`),
+  signoff: (ws: string, id: string, body: { slotId: string; decision: 'approve' | 'reject'; comment?: string; acceptRisk?: boolean }) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/signoffs`, body),
+  setStatus: (ws: string, id: string, status: 'released' | 'cancelled' | 'open', reason?: string) => call<ReleaseView>('POST', `${aPath(ws)}/releases/${id}/status`, { status, reason }),
+  verify: (ws: string) => call<{ ok: boolean; checked: number; brokenAt?: { seq: number; reason: string }; head?: string }>('GET', `${aPath(ws)}/audit/verify`),
+  evidenceUrl: (ws: string, id: string) => `${aPath(ws)}/releases/${id}/evidence`,
+  auditUrl: (ws: string, format: 'csv' | 'jsonl') => `${aPath(ws)}/audit?format=${format}`,
+};
+
+// ---------- stakeholder reports ----------
+export type { Digest, DigestSection, DigestSchedule, ShareLink, Audience } from '@reports/types';
+import type { Digest, DigestSchedule, ShareLink, Audience } from '@reports/types';
+export interface DigestScheduleView extends DigestSchedule { when: string; integrations: Array<{ id: string; name: string; kind: string }> }
+export interface ShareLinkView extends Omit<ShareLink, 'tokenHash'> { active: boolean; createdByName: string }
+export const reportsApi = {
+  info: () => call<{ audiences: Record<Audience, { label: string; description: string }>; publicUrl: boolean }>('GET', '/api/reports/info'),
+  digest: (ws: string, audience: Audience, days = 7) => call<Digest & { text: string[] }>('GET', `${aPath(ws)}/reports/digest?audience=${audience}&days=${days}`),
+  printUrl: (ws: string, audience: Audience, days = 7) => `${aPath(ws)}/reports/digest?audience=${audience}&days=${days}&format=html`,
+  schedules: (ws: string) => call<DigestScheduleView[]>('GET', `${aPath(ws)}/digests`),
+  createSchedule: (ws: string, body: { name: string; audience: Audience; cron: string; timezone: string; days: number; integrationIds: string[]; includeLink: boolean; linkDays: number }) => call<DigestSchedule>('POST', `${aPath(ws)}/digests`, body),
+  removeSchedule: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/digests/${id}`),
+  sendNow: (ws: string, id: string) => call<{ ok: boolean; detail: string; link?: string }>('POST', `${aPath(ws)}/digests/${id}/send`),
+  links: (ws: string) => call<ShareLinkView[]>('GET', `${aPath(ws)}/share-links`),
+  share: (ws: string, body: { kind: 'release' | 'digest'; targetId?: string; audience?: Audience; days?: number; expiresInDays: number }) => call<ShareLinkView & { url: string; relative: boolean }>('POST', `${aPath(ws)}/share-links`, body),
+  revoke: (ws: string, id: string) => call('DELETE', `${aPath(ws)}/share-links/${id}`),
 };
 
 // --- company MCP servers ----------------------------------------------------------------------

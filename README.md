@@ -33,6 +33,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | ✍️ | [Team defect style](#team-defect-style) | Learns how your team writes and files bugs in Jira (title pattern, sections, priority, severity, labels, components, attachments) and drafts new ones the same way, reviewed before filing; learns from every correction | [DEFECT_STYLE.md](docs/DEFECT_STYLE.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
+| 🎛 | [Feature switches](#feature-switches) | A workspace owner turns each feature on or off for the team; what is off is hidden, and its data is kept | [FEATURES.md](docs/FEATURES.md) |
 | 👥 | [Teams](#work-as-a-team) | Accounts, workspaces, viewer/editor/owner roles, comments on steps, sharing, activity trail | [TEAM.md](docs/TEAM.md) |
 | 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
@@ -40,6 +41,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 📱 | [Mobile testing](#mobile-web-and-native-apps) | Record and replay on emulated phones (tap, swipe), and native Android/iOS apps through Appium | [MOBILE.md](docs/MOBILE.md) |
 | 🧪 | [Script suites](#script-suites-run-the-tests-you-already-have) | Bring existing tests in any language (Selenium Java/Python/JS/C#, Cypress, Playwright, WebdriverIO, pytest, Robot, .NET): upload or link the repo, run them here or on a schedule, results to Slack, Teams, email, Google Chat, Discord or a webhook | [SCRIPTS.md](docs/SCRIPTS.md) |
 | 📡 | [Synthetic monitors](#synthetic-monitors-one-action-many-times-from-many-places) | Run an HTTP ping, a page load or a recorded test as many times as you want, N at a time, from the studio and regional agents at the same moment: status, load and finish time per attempt, min/avg/p95/max per location, budgets, schedules and alerts | [MONITORING.md](docs/MONITORING.md) |
+| 🤖 | [AI agent testing](#ai-agent-testing-copilot-studio-and-other-chat-agents) | Test chat agents (Copilot Studio over Direct Line, OpenAI-compatible endpoints, any JSON chat API) with golden-set conversations: check the reply, the topic that fired, variables, citations, tool and flow calls, hand-over and reply time; repeat runs for non-determinism; gates; CSV import; CI command | [AGENT_TESTING.md](docs/AGENT_TESTING.md) |
 | 🕸 | [healwright grid](#healwright-grid-run-selenium-webdriverio-and-appium-tests) | Point Selenium (Java, Python, JS, C#), WebdriverIO or Appium tests at `/wd/hub`, or Playwright tests at `/playwright`: pick browser and version, get logs, screenshots and video per session, with sign-in and session limits | [GRID.md](docs/GRID.md) |
 
 ### Finding your way around
@@ -197,6 +199,16 @@ After a failed run, **🐞 Write bug report** (or the **🐞 Bug reports** page)
 
 ![Alerts for a workspace, with the Slack delivery log](docs/screenshots/demo/alerts.png)
 
+### AI agent testing: Copilot Studio and other chat agents
+
+The **🤖 AI agents** page tests chat agents with conversations instead of clicks. Add an agent (a Copilot Studio agent by its Direct Line secret or token endpoint, an OpenAI-compatible endpoint, or any JSON chat API), then write a golden set: questions, the answer you expect, and checks on what the agent said and did. healwright reads Copilot Studio's traces, so a check can ask whether the **LeaveBalance topic fired**, whether **Topic.LeaveType is "Annual"**, whether the answer **cites the leave policy**, or whether the **SubmitLeaveRequest flow ran and succeeded**. Agents answer differently each time, so each case can run several times with a pass ratio, and a run can be gated on pass rate and p95 reply time. Import golden sets from a spreadsheet (CSV), check saved transcripts offline, and run the same suites in CI with `healwright agent-test suite.json --directline-secret … --junit out.xml`. `npm run demo:agent` starts a stand-in HR agent to try it on. See **[docs/AGENT_TESTING.md](docs/AGENT_TESTING.md)**.
+
+**🚦 Release readiness** answers "can we ship?" for product owners, compliance and managers. A release gets a definition of done measured from live results (test pass rate, failing and flaky tests, accessibility, AI agent pass rate and safety scores, monitors) plus things a person confirms with evidence. Named people sign it off by role; approving something not ready needs an explicit, explained risk acceptance; the scorecard is frozen at approval and drift is shown. Every decision goes into a hash-chained audit trail you can verify and export, with a one-file evidence pack per release. See **[docs/READINESS.md](docs/READINESS.md)**.
+
+**📨 Stakeholder digests** write the same evidence for executives, product, compliance and QA, each with what that reader needs (an executive gets one headline and the release verdicts; compliance gets every risk acceptance and waiver in full plus the audit-trail check and AI safety scores). Preview and print them, send them on a schedule to Slack, Teams or email, and share a release scorecard or digest with a read-only link that expires and can be withdrawn. See **[docs/REPORTS.md](docs/REPORTS.md)**.
+
+**💥 Fault server.** `healwright fault-server` is a stand-in MCP server and HTTP API for an agent's tools and Power Automate flows that fails on purpose: tool errors, HTTP 500/429/401, timeouts, junk JSON, the 3rd call failing or two failures then recovery. Agent suites switch faults on per turn and check that the agent admits the failure and that the broken tool was really called. See **[docs/FAULT_SERVER.md](docs/FAULT_SERVER.md)**.
+
 ### Synthetic monitors: one action, many times, from many places
 
 The **📡 Monitors** page runs one action (an HTTP ping, a page load in a fresh browser, or a recorded test) as many times as you say, with as many at once as you say, from one or more **locations at the same moment**: the studio itself, plus small agents you run in other regions, offices or data centres (`healwright agent --server … --token …`; it only connects out). Every attempt's status, load time and finish time comes back live, with min, average, p95 and max per location, a chart of every attempt, and per-step times for recorded tests. Set budgets ("finish p95 under 800 ms", "up to 2% may fail"), a schedule, and where alerts go. Each location shows how many it can run at once, and a run that asks for more runs at that limit and says so. No studio needed for a quick check: `healwright monitor https://example.com/health -n 100 -c 10 --load-p95 300`. See **[docs/MONITORING.md](docs/MONITORING.md)**.
@@ -204,6 +216,12 @@ The **📡 Monitors** page runs one action (an HTTP ping, a page load in a fresh
 ### Script suites: run the tests you already have
 
 The **🧪 Script suites** page runs test code your team already has, in any language or framework: Selenium in Java, Python, JavaScript or C#, Cypress, Playwright, WebdriverIO, pytest, Robot Framework, .NET test projects, or any shell script. Upload a `.zip` of the project or give its git repository, pick the runtime (the install step and test command are filled in), and point at the result files (JUnit XML, TRX or none: the exit code decides). Run it now, or on one or more schedules ("every weekday at 07:00", any cron, in your time zone). Each destination from 🔔 Alerts (Slack, Teams, **email**, Google Chat, Discord, webhooks) chooses whether it hears about every run, only failures, or only changes. Results go into run history, so the dashboard, flaky ranking and Jira defects work for these tests too. Selenium suites can use the studio's grid with one tick. On a shared studio, runs go in a locked-down Docker container per run (`SCRIPTS=docker`). From CI: `healwright suite run "Checkout" --wait`. From your IDE: `healwright run-scripts` (or `--file <current file>`) runs the tests you have open, as they are on your disk, with the suite's settings and streams the output back into the IDE's terminal; VS Code tasks and JetBrains run configurations are in [examples/ide](examples/ide). See **[docs/SCRIPTS.md](docs/SCRIPTS.md)**.
+
+### Feature switches
+
+Open **Features** in the sidebar to choose which tools a workspace uses. The owner's choices apply to everyone in it, and other workspaces keep their own. Turning a feature off hides it and keeps its data, and tests that already use it still run. See [docs/FEATURES.md](docs/FEATURES.md) for the list and the defaults.
+
+![The Features page](docs/screenshots/features.png)
 
 ### Work as a team
 
@@ -294,11 +312,17 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/DEFECT_STYLE.md](docs/DEFECT_STYLE.md) | Team defect style: learning from Jira, drafts in the team's style, review and corrections, alerts |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
+| [docs/FEATURES.md](docs/FEATURES.md) | Feature switches: every feature, its default, what turning it off does, `FEATURES_DEFAULT` |
 | [docs/TEAM.md](docs/TEAM.md) | Sign-in modes, workspaces, roles, comments, sharing, activity, API tokens |
 | [docs/SSO.md](docs/SSO.md) | Google, Microsoft and OIDC set-up, sign-in rules, the extension |
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
 | [docs/WINDOWS.md](docs/WINDOWS.md) | Windows desktop app testing, and running healwright on Windows |
 | [docs/MOBILE.md](docs/MOBILE.md) | Mobile web device emulation, native Android/iOS apps with Appium, device clouds |
+| [docs/AGENT_TESTING.md](docs/AGENT_TESTING.md) | AI agent testing: agents (Direct Line, OpenAI-compatible, custom), checks, suites, CSV golden sets, transcripts, CI, demo agent |
+| [docs/AI-JURY.md](docs/AI-JURY.md) | AI jury for agent tests: several models vote, a chair settles splits, unsure verdicts go to a person; presets; comparison on 100 labelled transcripts (`healwright judge-eval`) |
+| [docs/READINESS.md](docs/READINESS.md) | Release readiness: definition of done from live results, sign-offs by role, waivers, hash-chained audit trail, evidence packs |
+| [docs/REPORTS.md](docs/REPORTS.md) | Stakeholder digests (executive, product, compliance, QA), scheduled to Slack/Teams/email, printable, read-only share links |
+| [docs/FAULT_SERVER.md](docs/FAULT_SERVER.md) | Fault server: MCP tools and HTTP flow endpoints that fail on purpose, control API, faults in agent suites |
 | [docs/MONITORING.md](docs/MONITORING.md) | Synthetic monitors: repeat counts and concurrency, locations and agents, budgets, schedules, alerts, CLI and API |
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | Script suites: existing tests in any language, schedules, notifications, Docker sandbox, CLI and API, runs from your IDE |
 | [docs/GRID.md](docs/GRID.md) | The WebDriver grid: clients in any language, browser/version capabilities, sign-in, limits, logs, video, relays |
@@ -474,6 +498,9 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
+| `FEATURES_DEFAULT` | `recommended` | Which features a workspace starts with: `recommended`, or `all` for everything on. Owners change them on the Features page. See [docs/FEATURES.md](docs/FEATURES.md). |
+| `AI_JUDGING` | single | AI agent test judging: `jury` or `jury+escalate` with `AI_JURORS` and `AI_JURY_CHAIR`. See [docs/AI-JURY.md](docs/AI-JURY.md). |
+| `AGENT_TESTS` | on | AI agent testing: `off` turns it off. `AGENT_ALLOWED_HOSTS` lets agents on private hosts (or plain http) be tested (default `INTEGRATION_ALLOWED_HOSTS`). |
 | `MONITORS` | on | Synthetic monitors: `off` turns them off. `MONITOR_LOCAL=off` (agents only), `MONITOR_MAX_ITERATIONS`, `MONITOR_MAX_CONCURRENCY`, `MONITOR_LOCAL_CONCURRENCY`, `MONITOR_MAX_LOCAL`: see docs/MONITORING.md. |
 | `INTEGRATION_ALLOWED_HOSTS` | unset | Hosts (`host` or `host:port`, comma-separated) alerts may reach on a private network, e.g. a self-hosted Jira. Everything else must be public https. See docs/INTEGRATIONS.md. |
 | `ALERTS` | on | `off` turns Slack/Teams/Jira/webhook alerts off |

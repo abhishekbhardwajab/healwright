@@ -2,6 +2,7 @@ import express from 'express';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { PlaywrightGateway } from './playwright.js';
+import type { FeatureService } from '../features/service.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
 import type { AuthProvider, Principal } from '../team/auth.js';
@@ -14,6 +15,7 @@ type Handler = (req: express.Request, res: express.Response) => unknown;
 type Wrap = (fn: Handler) => express.RequestHandler;
 
 export interface GridRouteDeps {
+  features: FeatureService;
   hub: GridHub;
   store: GridSessionStore;
   tenant: string;
@@ -60,6 +62,13 @@ export function sessionWorkspace(access: Access, p: Principal, asked?: string): 
   return workspaceId;
 }
 
+/** sessionWorkspace, when that workspace uses the grid. Script suites open their browsers here too, so they keep it open. */
+function openWorkspace(d: Pick<GridRouteDeps, 'access' | 'features'>, p: Principal, asked?: string): string {
+  const ws = sessionWorkspace(d.access, p, asked);
+  if (!d.features.on(ws, 'scripts')) d.features.require(ws, 'grid');
+  return ws;
+}
+
 /**
  * Playwright connect (WebSocket upgrade on /playwright). Sign in with the same
  * API token: an Authorization header (connect's `headers` option) or ?token=.
@@ -80,7 +89,7 @@ export function handlePlaywrightUpgrade(d: GridRouteDeps & { gateway: Playwright
   let hw: { workspace?: unknown } = {};
   try { hw = JSON.parse(String(req.headers['x-healwright-options'] ?? '{}')); } catch { /* none */ }
   let workspaceId: string;
-  try { workspaceId = sessionWorkspace(d.access, p, typeof hw.workspace === 'string' ? hw.workspace : url.searchParams.get('workspace') ?? undefined); }
+  try { workspaceId = openWorkspace(d, p, typeof hw.workspace === 'string' ? hw.workspace : url.searchParams.get('workspace') ?? undefined); }
   catch (e) { return PlaywrightGateway.refuse(socket, e instanceof HttpError && e.status === 403 ? 403 : 400, (e as Error).message); }
   void d.gateway.handle(req, socket, head, { userId: p.user.id, workspaceId }).catch((e) => PlaywrightGateway.refuse(socket, 500, (e as Error).message));
 }
@@ -132,7 +141,7 @@ export function mountGridWebDriver(app: express.Express, d: GridRouteDeps) {
     const asked = capabilityCandidates(parsed).map((c) => healwrightOptions(c).workspace).find(Boolean);
     let workspaceId: string;
     try {
-      workspaceId = sessionWorkspace(d.access, p, asked);
+      workspaceId = openWorkspace(d, p, asked);
     } catch (e) {
       return send(res, wdError(e instanceof HttpError && e.status === 403 ? 403 : 400, 'session not created', (e as Error).message));
     }

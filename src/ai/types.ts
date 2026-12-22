@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import type { A11yAdviceRequest, A11yAdviceResponse } from '../a11y/advice.js';
 import { CASE_TYPES, type CaseType } from '../planner/types.js';
+import type { ChairRequest, ChairResponse, JudgeRequest, JudgeResponse } from '../agentqa/judge.js';
 
 /**
  * The AI port. The studio depends on this interface only, so the model
@@ -227,6 +228,10 @@ export interface AiModel {
   learnDefectStyle?(req: DefectStyleLearnRequest): Promise<DefectStyleLearnResponse>;
   /** Optional: writes a defect in the team's style. Without it the template writer is used. */
   draftDefect?(req: DefectDraftRequest): Promise<DefectDraftResponse>;
+  /** Optional: scores a chat agent's reply on one criterion (AI agent testing). Without it the rule-based scorer is used. */
+  judge?(req: JudgeRequest): Promise<JudgeResponse>;
+  /** Optional: settles a split jury (src/agentqa/jury.ts). Without it the chair is asked with judge() and treated as confident. */
+  chair?(req: ChairRequest): Promise<ChairResponse>;
 }
 
 export class AiUnavailableError extends Error {}

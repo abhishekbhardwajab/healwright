@@ -37,6 +37,8 @@ export interface McpRouteDeps {
   policy: McpPolicy;
   aiFor: (workspaceId: string) => AiModel | undefined;
   broadcastTo: (workspaceId: string, msg: object) => void;
+  /** Throws when the workspace has the test planner off. */
+  needPlanner?: (workspaceId: string) => void;
 }
 
 const str = (v: unknown, what: string, max: number, required = false): string | undefined => {
@@ -318,6 +320,7 @@ export function mountMcpRoutes(app: express.Express, d: McpRouteDeps) {
   app.post('/api/workspaces/:id/planner/docs/mcp', wrap((req) => asHttp(async () => {
     const p = who(req);
     const ws = workspace(req, 'editor');
+    d.needPlanner?.(ws);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const s = byKey(ws, b.server);
     const kind = kindOf(b.kind);
@@ -341,6 +344,7 @@ export function mountMcpRoutes(app: express.Express, d: McpRouteDeps) {
   app.post('/api/workspaces/:id/planner/mcp-gather', wrap((req) => asHttp(async () => {
     const p = who(req);
     const ws = workspace(req, 'editor');
+    d.needPlanner?.(ws);
     const b = (req.body ?? {}) as Record<string, unknown>;
     const goal = str(b.goal, 'goal', 2000, true)!;
     const model = d.aiFor(ws);

@@ -10,10 +10,10 @@ import { createPortal } from 'react-dom';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'mcp';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'mcp'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents' | 'readiness' | 'features' | 'mcp';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents', 'readiness', 'features', 'mcp'];
 /** Pages listed under "Workspace" in the sidebar. */
-const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs', 'ai', 'mcp'];
+const WORKSPACE_PAGES: Page[] = ['ci', 'grid', 'environments', 'flows', 'network', 'exceptions', 'defects', 'logs', 'ai', 'mcp', 'features'];
 
 export function pageFromLocation(): Page {
   const h = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0] as Page;
@@ -45,6 +45,8 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   tests: { label: 'Tests', icon: '🗂️', title: 'Tests', blurb: 'Every test in this workspace, with its last result' },
   studio: { label: 'Recorder', icon: '⏺️', title: 'Recorder', blurb: 'Record in a browser, edit steps, replay' },
   runs: { label: 'Runs', icon: '▶️', title: 'Runs', blurb: 'Recent runs from the studio and CI' },
+  readiness: { label: 'Release readiness', icon: '🚦', title: 'Release readiness', blurb: 'Is this release ready? A definition of done measured from live results, sign-offs by role, and a tamper-evident record of every decision' },
+  agents: { label: 'AI agents', icon: '🤖', title: 'AI agent testing', blurb: 'Test chat agents (Copilot Studio, OpenAI-compatible, any chat API): what they answer, which topic fired, what they cited and which tools they called' },
   ai: { label: 'AI model', icon: '🤖', title: 'AI model', blurb: 'Choose the AI provider and model this workspace uses: Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock or your own (Ollama, vLLM)' },
   mcp: { label: 'MCP servers', icon: '🔌', title: 'MCP servers', blurb: 'Connect your company\'s own MCP servers: call their tools from tests and let the AI read from them, with each tool approved by an owner' },
   monitors: { label: 'Monitors', icon: '📡', title: 'Synthetic monitors', blurb: 'Run one action as many times as you like, from several locations at once, with status, load and finish times' },
@@ -58,6 +60,7 @@ export const PAGE_INFO: Record<Page, { label: string; icon: string; title: strin
   network: { label: 'Network', icon: '🛰', title: 'Network', blurb: 'Block, fake or slow down what the page talks to' },
   logs: { label: 'Server logs', icon: '🪵', title: 'Server logs', blurb: 'Errors from Splunk, Grafana Loki, Datadog or Elasticsearch next to the step they happened in, and what the team decided about each one' },
   defects: { label: 'Defect style', icon: '✍️', title: 'Team defect style', blurb: 'Learn how your team writes bugs in Jira, and file new ones the same way' },
+  features: { label: 'Features', icon: '🎛️', title: 'Features', blurb: 'Choose which tools this workspace uses' },
   exceptions: { label: 'Exceptions', icon: '⚡', title: 'Exception handling', blurb: 'What happens when a step fails: retry, recover, continue or fail, per step, test or workspace' },
 };
 
@@ -72,7 +75,7 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
   items?: Partial<Record<Page, { badge?: string; hidden?: boolean }>>;
   recording: boolean;
 }) {
-  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'monitors', 'bugs', 'dashboard'];
+  const main: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'agents', 'monitors', 'bugs', 'dashboard', 'readiness'];
   const link = (it: NavItem, active: boolean) => (
     <button key={it.testid} data-testid={it.testid} title={it.hint} aria-current={active ? 'page' : undefined}
       onClick={() => (it.page ? go(it.page) : it.onClick?.())}

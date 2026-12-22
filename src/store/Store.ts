@@ -12,23 +12,90 @@ import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js';
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
 import { MONITOR_LIMITS, type Monitor, type MonitorLocation, type MonitorRun } from '../monitor/types.js';
-import type { WorkspaceAi } from '../ai/workspace.js';
+import type { WorkspaceAi, WorkspaceJudging } from '../ai/workspace.js';
 import type { McpServer } from '../mcp/types.js';
 import type { McpStore } from '../mcp/service.js';
 import { MAX_DRAFTS_PER_WORKSPACE, type DefectDraft, type DefectStyleProfile } from '../defects/types.js';
+import { AGENT_LIMITS, type AgentRun, type AgentSuite, type AgentTarget } from '../agentqa/types.js';
+import { READINESS_LIMITS, type AuditEntry, type ReadinessTemplate, type Release } from '../readiness/types.js';
+import { chain } from '../readiness/audit.js';
+import type { DigestSchedule, ShareLink } from '../reports/types.js';
+import type { WorkspaceFeatures } from '../features/catalog.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, McpStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore, McpStore {}
+
+/** Which features each workspace switched on or off (one record per workspace). */
+export interface FeatureStore {
+  getWorkspaceFeatures(workspaceId: string): WorkspaceFeatures | undefined;
+  saveWorkspaceFeatures(f: WorkspaceFeatures): WorkspaceFeatures;
+}
+
+/**
+ * Release readiness: each workspace's definition of done, its releases and a
+ * hash-chained audit trail. A database adapter keys all by (tenant,
+ * workspace), with (workspace, seq) unique on the audit table, and appends
+ * audit entries in a transaction that reads the previous hash.
+ */
+export interface ReadinessStore {
+  getReadinessTemplate(workspaceId: string): ReadinessTemplate | undefined;
+  saveReadinessTemplate(t: ReadinessTemplate): ReadinessTemplate;
+  listReleases(workspaceId: string): Release[];
+  getRelease(id: string): Release | undefined;
+  saveRelease(r: Release): Release;
+  /** Adds the next link of the workspace's chain (seq, prevHash and hash are set here). */
+  appendAudit(e: Omit<AuditEntry, 'seq' | 'prevHash' | 'hash'>): AuditEntry;
+  /** Oldest first. */
+  listAudit(q: { workspaceId: string; targetId?: string; since?: number }): AuditEntry[];
+}
+
+/** Stakeholder digest schedules and read-only share links (token hashes only), keyed by (tenant, workspace). */
+export interface ReportStore {
+  listDigestSchedules(workspaceId?: string): DigestSchedule[];
+  getDigestSchedule(id: string): DigestSchedule | undefined;
+  saveDigestSchedule(s: DigestSchedule): DigestSchedule;
+  deleteDigestSchedule(id: string): boolean;
+  listShareLinks(workspaceId: string): ShareLink[];
+  getShareLink(id: string): ShareLink | undefined;
+  findShareLinkByHash(tokenHash: string): ShareLink | undefined;
+  saveShareLink(l: ShareLink): ShareLink;
+}
 
 /** Each workspace's AI provider and model (one record per workspace, keyed by tenant and workspace in a database). */
 export interface AiSettingsStore {
   getWorkspaceAi(workspaceId: string): WorkspaceAi | undefined;
   saveWorkspaceAi(a: WorkspaceAi): WorkspaceAi;
   deleteWorkspaceAi(workspaceId: string): boolean;
+  /** How the workspace judges AI agent tests (one judge, or a jury). */
+  getWorkspaceJudging(workspaceId: string): WorkspaceJudging | undefined;
+  saveWorkspaceJudging(j: WorkspaceJudging): WorkspaceJudging;
+  deleteWorkspaceJudging(workspaceId: string): boolean;
+}
+
+/**
+ * AI agent testing: agents under test (targets), suites of conversations and
+ * their runs. A database adapter keys all three by (tenant, workspace); run
+ * transcripts can live in object storage past a size limit.
+ */
+export interface AgentStore {
+  listAgentTargets(workspaceId?: string): AgentTarget[];
+  getAgentTarget(id: string): AgentTarget | undefined;
+  saveAgentTarget(t: AgentTarget): AgentTarget;
+  deleteAgentTarget(id: string): boolean;
+  listAgentSuites(workspaceId?: string): AgentSuite[];
+  getAgentSuite(id: string): AgentSuite | undefined;
+  saveAgentSuite(s: AgentSuite): AgentSuite;
+  /** Also drops the suite's runs. */
+  deleteAgentSuite(id: string): boolean;
+  /** Keeps the newest AGENT_LIMITS.runsPerSuite runs per suite. */
+  saveAgentRun(r: AgentRun): AgentRun;
+  getAgentRun(id: string): AgentRun | undefined;
+  /** Newest first. */
+  listAgentRuns(q: { workspaceId: string; suiteId?: string; limit?: number }): AgentRun[];
 }
 
 /**
@@ -272,9 +339,22 @@ interface Db {
   workspaceAi: Record<string, WorkspaceAi>;
   /** Company MCP servers connected to workspaces. */
   mcpServers: Record<string, McpServer>;
+  workspaceJudging: Record<string, WorkspaceJudging>;
+  agentTargets: Record<string, AgentTarget>;
+  agentSuites: Record<string, AgentSuite>;
+  agentRuns: Record<string, AgentRun>;
+  /** key: workspaceId */
+  readinessTemplates: Record<string, ReadinessTemplate>;
+  releases: Record<string, Release>;
+  /** key: workspaceId, oldest first */
+  audit: Record<string, AuditEntry[]>;
+  digestSchedules: Record<string, DigestSchedule>;
+  shareLinks: Record<string, ShareLink>;
+  /** key: workspaceId */
+  workspaceFeatures: Record<string, WorkspaceFeatures>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, mcpServers: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -421,9 +501,19 @@ export class JsonFileStore implements Store {
     delete this.db.exceptionPolicies[id];
     delete this.db.workspaceAi[id];
     for (const s of this.listMcpServers(id)) delete this.db.mcpServers[s.id];
+    delete this.db.workspaceJudging[id];
+    delete this.db.workspaceFeatures[id];
     for (const s of this.listSuites(id)) this.deleteSuite(s.id);
     for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
     for (const l of this.listMonitorLocations(id)) delete this.db.monitorLocations[l.id];
+    for (const x of this.listAgentSuites(id)) this.deleteAgentSuite(x.id);
+    for (const x of this.listAgentTargets(id)) delete this.db.agentTargets[x.id];
+    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.workspaceId === id) delete this.db.agentRuns[k];
+    delete this.db.readinessTemplates[id];
+    for (const [k, r] of Object.entries(this.db.releases)) if (r.workspaceId === id) delete this.db.releases[k];
+    delete this.db.audit[id];
+    for (const [k, x] of Object.entries(this.db.digestSchedules)) if (x.workspaceId === id) delete this.db.digestSchedules[k];
+    for (const [k, x] of Object.entries(this.db.shareLinks)) if (x.workspaceId === id) delete this.db.shareLinks[k];
     delete this.db.defectStyles[id];
     for (const d of this.listDefectDrafts(id, Infinity)) delete this.db.defectDrafts[d.id];
     this.flush();
@@ -567,10 +657,15 @@ export class JsonFileStore implements Store {
   getMcpServer(id: string) { return this.db.mcpServers[id]; }
   saveMcpServer(s: McpServer) { this.db.mcpServers[s.id] = s; this.flush(); return s; }
   deleteMcpServer(id: string) { const had = !!this.db.mcpServers[id]; delete this.db.mcpServers[id]; this.flush(); return had; }
+  getWorkspaceFeatures(workspaceId: string) { return this.db.workspaceFeatures[workspaceId]; }
+  saveWorkspaceFeatures(f: WorkspaceFeatures) { this.db.workspaceFeatures[f.workspaceId] = f; this.flush(); return f; }
 
   getWorkspaceAi(workspaceId: string) { return this.db.workspaceAi[workspaceId]; }
   saveWorkspaceAi(a: WorkspaceAi) { this.db.workspaceAi[a.workspaceId] = a; this.flush(); return a; }
   deleteWorkspaceAi(workspaceId: string) { const had = !!this.db.workspaceAi[workspaceId]; delete this.db.workspaceAi[workspaceId]; this.flush(); return had; }
+  getWorkspaceJudging(workspaceId: string) { return this.db.workspaceJudging[workspaceId]; }
+  saveWorkspaceJudging(j: WorkspaceJudging) { this.db.workspaceJudging[j.workspaceId] = j; this.flush(); return j; }
+  deleteWorkspaceJudging(workspaceId: string) { const had = !!this.db.workspaceJudging[workspaceId]; delete this.db.workspaceJudging[workspaceId]; this.flush(); return had; }
 
   getExceptionPolicy(workspaceId: string) { return this.db.exceptionPolicies[workspaceId]; }
   saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy) { this.db.exceptionPolicies[workspaceId] = p; this.flush(); return p; }
@@ -692,6 +787,66 @@ export class JsonFileStore implements Store {
   findMonitorLocationByToken(tokenHash: string) { return Object.values(this.db.monitorLocations).find((l) => l.tokenHash === tokenHash); }
   saveMonitorLocation(l: MonitorLocation) { this.db.monitorLocations[l.id] = l; this.flush(); return l; }
   deleteMonitorLocation(id: string) { const had = !!this.db.monitorLocations[id]; delete this.db.monitorLocations[id]; this.flush(); return had; }
+
+  // --- AI agent testing -----------------------------------------------------------
+  listAgentTargets(workspaceId?: string) { return Object.values(this.db.agentTargets).filter((t) => !workspaceId || t.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getAgentTarget(id: string) { return this.db.agentTargets[id]; }
+  saveAgentTarget(t: AgentTarget) { this.db.agentTargets[t.id] = t; this.flush(); return t; }
+  deleteAgentTarget(id: string) { const had = !!this.db.agentTargets[id]; delete this.db.agentTargets[id]; this.flush(); return had; }
+  listAgentSuites(workspaceId?: string) { return Object.values(this.db.agentSuites).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getAgentSuite(id: string) { return this.db.agentSuites[id]; }
+  saveAgentSuite(x: AgentSuite) { this.db.agentSuites[x.id] = x; this.flush(); return x; }
+  deleteAgentSuite(id: string) {
+    const had = !!this.db.agentSuites[id];
+    delete this.db.agentSuites[id];
+    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.suiteId === id) delete this.db.agentRuns[k];
+    this.flush();
+    return had;
+  }
+  saveAgentRun(r: AgentRun) {
+    const isNew = !this.db.agentRuns[r.id];
+    this.db.agentRuns[r.id] = r;
+    if (isNew) {
+      const mine = Object.values(this.db.agentRuns).filter((x) => x.suiteId === r.suiteId);
+      if (mine.length > AGENT_LIMITS.runsPerSuite) {
+        mine.sort((a, b) => a.startedAt - b.startedAt);
+        for (const old of mine.slice(0, mine.length - AGENT_LIMITS.runsPerSuite)) delete this.db.agentRuns[old.id];
+      }
+    }
+    this.flush();
+    return r;
+  }
+  getAgentRun(id: string) { return this.db.agentRuns[id]; }
+  listAgentRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
+    return Object.values(this.db.agentRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
+      .sort((a, b) => b.startedAt - a.startedAt).slice(0, q.limit ?? 100);
+  }
+
+  getReadinessTemplate(workspaceId: string) { return this.db.readinessTemplates[workspaceId]; }
+  saveReadinessTemplate(t: ReadinessTemplate) { this.db.readinessTemplates[t.workspaceId] = t; this.flush(); return t; }
+  listReleases(workspaceId: string) { return Object.values(this.db.releases).filter((r) => r.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getRelease(id: string) { return this.db.releases[id]; }
+  saveRelease(r: Release) { this.db.releases[r.id] = r; this.flush(); return r; }
+  appendAudit(e: Omit<AuditEntry, 'seq' | 'prevHash' | 'hash'>) {
+    const list = (this.db.audit[e.workspaceId] ??= []);
+    const entry = chain(list[list.length - 1], e);
+    list.push(entry);
+    // Oldest entries are dropped past the cap; the chain then starts from the first kept entry's prevHash.
+    if (list.length > READINESS_LIMITS.auditPerWorkspace) list.splice(0, list.length - READINESS_LIMITS.auditPerWorkspace);
+    this.flush();
+    return entry;
+  }
+  listDigestSchedules(workspaceId?: string) { return Object.values(this.db.digestSchedules).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getDigestSchedule(id: string) { return this.db.digestSchedules[id]; }
+  saveDigestSchedule(x: DigestSchedule) { this.db.digestSchedules[x.id] = x; this.flush(); return x; }
+  deleteDigestSchedule(id: string) { const had = !!this.db.digestSchedules[id]; delete this.db.digestSchedules[id]; this.flush(); return had; }
+  listShareLinks(workspaceId: string) { return Object.values(this.db.shareLinks).filter((x) => x.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getShareLink(id: string) { return this.db.shareLinks[id]; }
+  findShareLinkByHash(tokenHash: string) { return Object.values(this.db.shareLinks).find((x) => x.tokenHash === tokenHash); }
+  saveShareLink(l: ShareLink) { this.db.shareLinks[l.id] = l; this.flush(); return l; }
+  listAudit(q: { workspaceId: string; targetId?: string; since?: number }) {
+    return (this.db.audit[q.workspaceId] ?? []).filter((e) => (!q.targetId || e.targetId === q.targetId) && (!q.since || e.at >= q.since));
+  }
 }
 
 /**

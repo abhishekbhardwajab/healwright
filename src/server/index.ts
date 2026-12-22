@@ -1,3 +1,6 @@
+import { FeatureService, featureDefaultsFromEnv, type FeatureDefaults, type ServerFeatures } from '../features/service.js';
+import { featuresInUse } from '../features/usage.js';
+import { mountFeatureRoutes } from './features.js';
 import os from 'node:os';
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { normalizeRows } from '../data/csv.js';
@@ -37,6 +40,8 @@ import { AiUnavailableError } from '../ai/types.js';
 import { aiFromEnv } from '../ai/config.js';
 import { AiResolver, aiPolicyFromEnv, type AiPolicy } from '../ai/resolver.js';
 import { mountAiRoutes } from './ai.js';
+import { juryFromEnv } from '../ai/jury-config.js';
+import { makeJuryJudge, type JuryOptions } from '../agentqa/jury.js';
 import { proposeEdit, applyHealProposal, type EditProposal } from '../ai/edit.js';
 import { snapshotFrame } from '../ai/heal.js';
 import { autoHealPolicyFromEnv, selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
@@ -81,6 +86,11 @@ import { AlertService } from '../integrations/alerts.js';
 import { mountScriptRoutes } from './scripts.js';
 import { AGENT_PATH, mountMonitorRoutes } from './monitors.js';
 import { MonitorService } from '../monitor/service.js';
+import { mountAgentRoutes } from './agents.js';
+import { mountReadinessRoutes } from './readiness.js';
+import { mountReportRoutes } from './reports.js';
+import { AgentTestService } from '../agentqa/service.js';
+import { makeJudge } from '../agentqa/judge.js';
 import { resolveEnvironment } from '../envs/secrets.js';
 import { ScriptService } from '../scripts/service.js';
 import { DockerExecutor, LocalProcessExecutor, type DockerExecutorOptions, type ScriptExecutor } from '../scripts/executor.js';
@@ -107,6 +117,8 @@ function definedOnly<T extends object>(o: T): T {
 const ROOT = path.resolve(here, '../..');
 
 export interface ServerConfig {
+  /** What a workspace that has not chosen starts with: 'recommended' (the studio) or 'all' (default when embedded). See docs/FEATURES.md. */
+  featureDefaults?: FeatureDefaults;
   /** Windows desktop runs: apps the server may launch (default WINDOWS_APPS; empty = off) and the driver URL (default WINDOWS_DRIVER_URL). */
   windows?: { allowedApps?: string[]; driverUrl?: string };
   port: number;
@@ -175,6 +187,8 @@ export interface ServerConfig {
   ai?: AiModel | null;
   /** What workspaces may choose for AI. Default from env (AI_WORKSPACE_SETTINGS, AI_ALLOWED_PROVIDERS, AI_ALLOWED_HOSTS, AI_WORKSPACE_SHARED_CREDENTIALS). */
   aiPolicy?: Partial<AiPolicy>;
+  /** The studio's jury for AI agent tests. Undefined: from AI_JUDGING… when `ai` is also unset; null: none. */
+  jury?: Omit<JuryOptions, 'random'> | null;
   /** Dashboard: minutes saved per accepted heal. Default HEAL_MINUTES_SAVED, else 15. */
   minutesPerHeal?: number;
   /**
@@ -199,6 +213,20 @@ export interface ServerConfig {
   monitors?: MonitorsConfig | false;
   /** Company MCP servers (tool steps in tests, context for the AI). Default from MCP_* env; false turns them off. See docs/MCP.md. */
   mcp?: McpConfig | false;
+  /** AI agent testing (Copilot Studio over Direct Line, OpenAI-compatible and custom chat APIs). false turns it off. See docs/AGENT_TESTING.md. */
+  agentTests?: AgentTestsConfig | false;
+  /** Stakeholder digests: scheduler tick (default 30 s; 0 = off, tests call reports.tick()). */
+  reports?: { tickMs?: number };
+}
+
+/** AI agent testing. See docs/AGENT_TESTING.md. */
+export interface AgentTestsConfig {
+  /** Lower-case "host" or "host:port" agents may use on a private network (and over http). Default AGENT_ALLOWED_HOSTS, else INTEGRATION_ALLOWED_HOSTS. */
+  allowedHosts?: string[];
+  /** Runs at once. Default 4. */
+  maxRunning?: number;
+  /** Direct Line poll interval in ms (tests). */
+  pollMs?: number;
 }
 
 /** Company MCP servers. See docs/MCP.md. */
@@ -412,17 +440,34 @@ export async function startServer(cfg: ServerConfig) {
   const secretKeys = keys ?? new LocalKeyProvider(cfg.dataDir);
   // AI: the studio default from the environment, and each workspace's own choice on top (see docs/AI-PROVIDERS.md).
   const aiPolicy: AiPolicy = { ...aiPolicyFromEnv(), ...cfg.aiPolicy };
+  const studioAi = cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined;
+  let studioJury: Omit<JuryOptions, 'random'> | undefined;
+  if (cfg.jury !== undefined) studioJury = cfg.jury ?? undefined;
+  else if (cfg.ai === undefined) {
+    // A jury mistake is reported once and leaves one judge in place, like a bad AI setting.
+    try { studioJury = juryFromEnv(process.env, studioAi); } catch (e) { console.warn(`AI jury is off: ${(e as Error).message}`); }
+  }
+  // Which features each workspace uses. The availability of server-wide parts is filled in as they start.
+  const serverFeatures: ServerFeatures = {};
+  const features = new FeatureService({ store, defaults: cfg.featureDefaults ?? 'all', server: serverFeatures });
   const aiResolver = new AiResolver({
-    store, keys: secretKeys, tenant: cfg.tenant ?? 'default', policy: aiPolicy,
-    fallback: cfg.ai === undefined ? aiFromEnv() : cfg.ai ?? undefined,
+    allowed: (ws) => features.on(ws, 'ai'), juryAllowed: (ws) => features.on(ws, 'jury'),
+    store, keys: secretKeys, tenant: cfg.tenant ?? 'default', policy: aiPolicy, studioJury,
+    fallback: studioAi,
     // Workspace endpoints: public https only, unless the operator allow-listed a private host (an Ollama box).
     http: createHttpClient({ allowedHosts: aiPolicy.allowedHosts, timeoutMs: 10 * 60_000 }),
     warn: (m) => console.warn(m),
   });
   const aiFor = (workspaceId: string | undefined) => aiResolver.forWorkspace(workspaceId);
+  /** The judge for one agent-test run: the workspace's jury when it has one, else its AI model, else rules. */
+  const judgeFor = (workspaceId: string | undefined) => {
+    const j = aiResolver.judging(workspaceId);
+    return j.options ? makeJuryJudge(j.options) : makeJudge(aiFor(workspaceId));
+  };
   const ic = cfg.integrations === false ? undefined : cfg.integrations ?? {};
   const outbound = ic ? createHttpClient({ allowedHosts: ic.allowedHosts, timeoutMs: ic.timeoutMs }) : undefined;
   const alerts = ic && outbound ? new AlertService({
+    allowed: (ws) => features.on(ws, 'alerts'),
     store, tenant: cfg.tenant ?? 'default', keys: secretKeys, http: outbound, publicUrl: ic.publicUrl, retryDelaysMs: ic.retryDelaysMs,
     providers: [...BUILTIN_PROVIDERS.filter((b) => !ic.providers?.some((p) => p.kind === b.kind)), ...(ic.providers ?? [])],
     // A Jira issue filed for a failure teaches server logs which error it is about.
@@ -435,6 +480,7 @@ export async function startServer(cfg: ServerConfig) {
   const lc = cfg.logs === false ? undefined : cfg.logs ?? {};
   const logHttp = lc ? createHttpClient({ allowedHosts: lc.allowedHosts ?? ic?.allowedHosts, timeoutMs: 15_000 }) : undefined;
   const logService = lc && logHttp ? new LogService({
+    allowed: (ws) => features.on(ws, 'logs'),
     store, keys: secretKeys, tenant: cfg.tenant ?? 'default', maxWaitMs: lc.maxWaitMs, http: logHttp,
     connectors: connectorRegistry(lc.connectors),
     warn: (m) => console.warn(m),
@@ -451,12 +497,17 @@ export async function startServer(cfg: ServerConfig) {
   // Synthetic monitors: the studio is one location, agents (`healwright agent`) are the others.
   const monitorCfg = cfg.monitors === false ? undefined : cfg.monitors ?? monitorsFromEnv();
   const monitorService = monitorCfg ? new MonitorService({
+    allowed: (ws) => features.on(ws, 'monitors'),
     store, network, localLocation: monitorCfg.local !== false, maxLocalRunning: monitorCfg.maxLocalRunning, maxLocalConcurrency: monitorCfg.maxLocalConcurrency, pickupTimeoutMs: monitorCfg.pickupTimeoutMs,
     startLeadMs: monitorCfg.startLeadMs, tickMs: monitorCfg.tickMs, alerts, publicUrl: ic?.publicUrl, workDir: path.join(cfg.dataDir, 'monitor-runs'),
     environment: (ws, id) => { const e = store.getEnvironment(id); return e && e.workspaceId === ws ? resolveEnvironment(secretKeys, tenantId, e) : undefined; },
     resolveTest: (t) => resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }),
     broadcast: (ws, msg) => broadcastTo(ws, msg),
   }) : undefined;
+  // AI agent testing: conversations with chat agents, checked turn by turn.
+  const agentCfg = cfg.agentTests === false || process.env.AGENT_TESTS === 'off' ? undefined : cfg.agentTests ?? {};
+  const agentHttp = agentCfg ? createHttpClient({ allowedHosts: agentCfg.allowedHosts ?? process.env.AGENT_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean) ?? ic?.allowedHosts, timeoutMs: 60_000 }) : undefined;
+  const agentService = agentCfg && agentHttp ? new AgentTestService({ store, keys: secretKeys, tenant: tenantId, http: agentHttp, maxRunning: agentCfg.maxRunning, pollMs: agentCfg.pollMs, judgeFor }) : undefined;
   /** Saved sign-ins of shared steps marked "reuse session" (memory only). */
   const flowSessions = new SessionCache();
   /** The test with its shared steps filled in. Flows come only from the test's own workspace. */
@@ -526,7 +577,7 @@ export async function startServer(cfg: ServerConfig) {
     options: { ...gridOptionsFromEnv(), relays: relaysFromEnv(), ...(cfg.grid ?? {}) },
     onChange: (s) => notifyGrid(s.workspaceId, { t: 'gridSession', session: s }),
   });
-  const gridDeps = gridHub && gridStore ? { hub: gridHub, store: gridStore, tenant: tenantId, auth, access, limiter, limitKey } : undefined;
+  const gridDeps = gridHub && gridStore ? { hub: gridHub, store: gridStore, tenant: tenantId, auth, access, features, limiter, limitKey } : undefined;
   if (gridDeps) mountGridWebDriver(app, gridDeps);
   const gateway = gridHub ? new PlaywrightGateway({ hub: gridHub, servers: new PlaywrightServers({ ...playwrightServersFromEnv(), ...(cfg.grid ? cfg.grid.playwrightServers ?? {} : {}) }), network }) : undefined;
   if (gridHub && gateway) gridHub.playwrightVersions = () => gateway.versions();
@@ -652,7 +703,27 @@ export async function startServer(cfg: ServerConfig) {
   const rulesOr400 = (v: unknown) => { try { return checkNetworkRules(v); } catch (e) { if (e instanceof NetworkRuleError) throw new HttpError(400, e.message); throw e; } };
   app.get('/api/network/presets', wrap((req) => { who(req); return NETWORK_PRESETS; }));
 
-  mountRecordingRoutes(app, { store, access, wrap, who, broadcastTo });
+  Object.assign(serverFeatures, {
+    planner: { available: cfg.planner !== false },
+    alerts: { available: !!alerts, setup: (ws) => (store.listIntegrations(ws).length ? undefined : 'Connect Slack, Teams, Jira or email under Alerts.') },
+    logs: { available: !!logService },
+    mcp: { available: !!mcpService },
+    monitors: { available: !!monitorService },
+    agents: { available: !!agentService },
+    grid: { available: !!gridHub },
+    scripts: { available: !!cfg.scripts },
+    extension: { available: extensionOrigins.size > 0 },
+    ai: { available: true, setup: (ws) => (aiFor(ws) ? undefined : 'Needs an AI provider and key: choose one on the AI model page.') },
+    windows: { available: true, setup: () => (windowsApps.length ? undefined : 'To run here, the server needs WINDOWS_APPS and a Windows driver.') },
+    webdriver: { available: true, setup: () => (allowedWebDriverUrls().length ? undefined : 'The server needs WEBDRIVER_ALLOWED_URLS.') },
+    accounts: { available: auth.mode !== 'none' },
+    sso: { available: ssoOn || auth.mode === 'proxy' },
+  } satisfies ServerFeatures);
+  features.adoptExisting((ws) => featuresInUse(store, ws, {
+    grid: !!gridStore?.list(tenantId, { workspaceIds: [ws], limit: 1 }).length, jury: !!studioJury,
+  }));
+  mountFeatureRoutes(app, { store, access, features, wrap, who, broadcastTo });
+  mountRecordingRoutes(app, { store, access, features, wrap, who, broadcastTo });
   if (gridDeps) mountGridApi(app, { ...gridDeps, wrap, who });
   mountTeamRoutes(app, { store, access, auth, wrap, who, broadcastTo, setupToken: cfg.setupToken, ssoProviders: ssoOn ? sso!.list() : [] });
   if (ssoOn) mountSsoRoutes(app, { sso: sso!, auth, access, extensionOrigins });
@@ -669,7 +740,7 @@ export async function startServer(cfg: ServerConfig) {
   mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   mountExceptionRoutes(app, { store, access, wrap, who, broadcastTo });
   mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
-  mountBugRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
+  mountBugRoutes(app, { store, access, features, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; },
     learn: logService ? (ws, findings, step, key, url, by) => logService.learnFromIssue(ws, findings, step, key, url, by, 'bug-report') : undefined });
   let scripts: ScriptService | undefined;
@@ -679,6 +750,7 @@ export async function startServer(cfg: ServerConfig) {
     const executor: ScriptExecutor = typeof sc.executor === 'object' ? sc.executor : sc.executor === 'docker' ? new DockerExecutor(sc.docker) : new LocalProcessExecutor();
     const sources = sc.sources ?? new FileSuiteSourceStore(path.join(cfg.dataDir, 'suites'));
     scripts = new ScriptService({
+      allowed: (ws) => features.on(ws, 'scripts'),
       store, tenant: tenantId, keys: secretKeys, executor, sources, runsDir: path.join(cfg.dataDir, 'script-runs'), alerts, publicUrl: ic?.publicUrl,
       maxRunning: sc.maxRunning, tickMs: sc.tickMs, passEnv: sc.passEnv, git: { allowedHosts: sc.gitAllowedHosts }, maxTimeoutMinutes: sc.maxTimeoutMinutes,
       broadcast: (ws, msg) => broadcastTo(ws, msg),
@@ -693,10 +765,16 @@ export async function startServer(cfg: ServerConfig) {
     });
     mountScriptRoutes(app, { store, access, wrap, who, scripts, sources, alerts, tenant: tenantId, git: { allowedHosts: sc.gitAllowedHosts }, maxUploadBytes: sc.maxUploadBytes, maxTimeoutMinutes: sc.maxTimeoutMinutes });
   }
+  if (agentService && agentHttp) mountAgentRoutes(app, { store, access, wrap, who, service: agentService, http: agentHttp, keys: secretKeys, tenant: tenantId, judgeName: (ws) => judgeFor(ws).name });
+  mountReadinessRoutes(app, { store, access, wrap, who });
+  const reports = mountReportRoutes(app, {
+    store, access, features, wrap, who, alerts, publicUrl: ic?.publicUrl, limiter, limitKey, tickMs: cfg.reports?.tickMs,
+    minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
+  });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
-  mountDefectRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
+  mountDefectRoutes(app, { store, access, features, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
-  if (mcpService) mountMcpRoutes(app, { store, access, wrap, who, mcp: mcpService, policy: mcpPolicy, aiFor, broadcastTo });
+  if (mcpService) mountMcpRoutes(app, { store, access, wrap, who, mcp: mcpService, policy: mcpPolicy, aiFor, broadcastTo, needPlanner: (ws) => features.require(ws, 'planner') });
   if (logService) mountLogRoutes(app, { store, access, wrap, who, logs: logService, http: logHttp!, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
   if (cfg.planner !== false) {
@@ -722,6 +800,9 @@ export async function startServer(cfg: ServerConfig) {
       device: 'device' in asked ? asked.device : existing?.device,
     };
     const native = isNativeMobile(target);
+    // A test that already runs on a phone or app can still be re-recorded there; new ones need the feature.
+    if (native && target.platform !== existing?.platform) features.require(wsId, 'native');
+    if (!native && target.device && target.device.name !== existing?.device?.name) features.require(wsId, 'phones');
     if (native && live) throw new Error('Live window is for web pages; native apps show the device screen');
     if (target.platform && target.platform !== 'web' && !native) throw new Error(`Recording ${target.platform} apps is not available on this studio`);
     const s = native
@@ -920,6 +1001,7 @@ export async function startServer(cfg: ServerConfig) {
     const p = who(req);
     const ws = req.query.workspaceId ? String(req.query.workspaceId) : access.defaultWorkspaceFor(p);
     access.require(p, ws, 'viewer');
+    features.require(ws, 'doctor');
     const tests = store.listTests(ws);
     const per = tests.map((t) => { const f = lintTest(t); return { testId: t.id, name: t.name, score: healthScore(f), errors: f.filter((x) => x.severity === 'error').length, warnings: f.filter((x) => x.severity === 'warning').length, info: f.filter((x) => x.severity === 'info').length }; });
     return { workspaceId: ws, score: per.length ? Math.round(per.reduce((n, x) => n + x.score, 0) / per.length) : 100, tests: per.sort((a, b) => a.score - b.score), suite: lintSuite(tests) };
@@ -999,6 +1081,7 @@ export async function startServer(cfg: ServerConfig) {
     // Web tests can be exported to other frameworks and languages (?format=selenium-java, cypress…).
     const format = typeof req.query.format === 'string' && req.query.format !== 'code' ? req.query.format : undefined;
     if (format && !native && t.platform !== 'windows') {
+      if (format !== 'playwright-ts' && !features.on(t.projectId, 'export')) return res.status(403).json({ error: 'Export to other frameworks is turned off in this workspace. An owner can turn it on under Features.' });
       let out: ReturnType<typeof exportTest>;
       try { out = exportTest(full, format); } catch (e) { return res.status(400).json({ error: (e as Error).message }); }
       res.setHeader('Content-Disposition', `attachment; filename="${out.fileName.replace(/["\\\r\n]/g, '')}"`);
@@ -1056,6 +1139,13 @@ export async function startServer(cfg: ServerConfig) {
     if (options.exceptions !== undefined) options.exceptions = resolveRecoveryFlows(exceptionRulesOr400(options.exceptions, 'Run exception rules'), workspaceFlows(store, t.projectId));
     if (options.builtinHandlers !== undefined) options.builtinHandlers = options.builtinHandlers !== false;
     if (options.engine !== undefined && options.engine !== 'playwright' && options.engine !== 'webdriver') throw new Error('engine must be playwright or webdriver');
+    // Only what this run asks for on top of the test's own settings needs its feature: saved tests keep running.
+    if (options.engine === 'webdriver') features.require(t.projectId, 'webdriver');
+    if ((options.browser !== undefined && options.browser !== 'chromium') || options.channel !== undefined) features.require(t.projectId, 'browsers');
+    if (options.device && options.device !== 'desktop') features.require(t.projectId, 'phones');
+    if (options.accessibility && options.accessibility.mode !== 'off') features.require(t.projectId, 'a11y');
+    if (options.testRetries) features.require(t.projectId, 'retries');
+    if (!features.on(t.projectId, 'heal')) options.aiHealing = 'off';
     if (options.engine === 'webdriver') {
       if (t.platform && t.platform !== 'web') throw new Error('The WebDriver engine replays web tests; app tests already run over WebDriver');
       if (liveSessionId) throw new Error('Replaying inside the recording session uses its own browser; turn off "run in the recording session" to run on a WebDriver server.');
@@ -1096,7 +1186,7 @@ export async function startServer(cfg: ServerConfig) {
         artifactsDir, vault, livePages: t.platform === 'windows' || !live?.pages.size ? undefined : live.pages, liveHasTouch: live?.hasTouch, ai: runAi, fileRoots: [uploadsDir],
         sessions: flowSessions, snapshots: { store: snapshots, tenant: tenantId, missing: 'save', by: p.user.id }, network,
         exceptions: exceptionPolicyForRun(store, t.projectId),
-        mcp: mcpService?.runnerFor(t.projectId),
+        mcp: features.on(t.projectId, 'mcp') ? mcpService?.runnerFor(t.projectId) : undefined,
         // Windows apps: only allow-listed apps, and only the server's own driver URL (never one from a shared test).
         desktop: { allowedApps: windowsApps, driverUrl: windowsDriverUrl, trustTestDriverUrl: false },
       });
@@ -1338,7 +1428,7 @@ export async function startServer(cfg: ServerConfig) {
     const live = req.body.sessionId ? session(req, String(req.body.sessionId)) : undefined;
     const pageElements = live instanceof RecorderSession && live.page ? await snapshotFrame(live.page.mainFrame(), `e${Date.now().toString(36)}`).catch(() => undefined) : undefined;
     // The AI may add steps that call the workspace's MCP tools: only those allowed in tests.
-    const mcpTools = mcpService ? store.listMcpServers(t.projectId).flatMap((s) => s.tools.filter((x) => !toolBlocked(s, x.name, 'tests')).map((x) => ({ server: s.key, tool: x.name, description: x.description.slice(0, 1000), inputSchema: x.inputSchema }))).slice(0, 60) : undefined;
+    const mcpTools = mcpService && features.on(t.projectId, 'mcp') ? store.listMcpServers(t.projectId).flatMap((s) => s.tools.filter((x) => !toolBlocked(s, x.name, 'tests')).map((x) => ({ server: s.key, tool: x.name, description: x.description.slice(0, 1000), inputSchema: x.inputSchema }))).slice(0, 60) : undefined;
     const p = await proposeEdit(ai, t, instruction, pageElements, mcpTools);
     edits.set(p.id, p);
     return p;
@@ -1452,11 +1542,14 @@ export async function startServer(cfg: ServerConfig) {
     authMode: auth.mode,
     alerts,
     grid: gridHub,
+    reports,
     async close() {
       closing = true;
       await scripts?.close();
       await monitorService?.close();
       await mcpService?.close();
+      await agentService?.close();
+      reports.close();
       await gridHub?.close();
       gateway?.close();
       for (const s of sessions.values()) await s.stop();
@@ -1527,6 +1620,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     allowedHosts: (process.env.LOG_ALLOWED_HOSTS ?? process.env.INTEGRATION_ALLOWED_HOSTS)?.split(',').map((h) => h.trim()).filter(Boolean),
   };
   // QA planner: PLANNER=off turns it off; CONFLUENCE_ALLOWED_HOSTS lets it read a self-hosted Confluence on a private network.
+  let featureDefaults: FeatureDefaults;
+  try { featureDefaults = featureDefaultsFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
   const planner = process.env.PLANNER === 'off' ? false as const : {
     allowedHosts: process.env.CONFLUENCE_ALLOWED_HOSTS?.split(',').map((h) => h.trim()).filter(Boolean),
     confluence: process.env.CONFLUENCE_IMPORT !== 'off',
@@ -1536,7 +1631,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   let scripts: ScriptsConfig | false;
   try { scripts = scriptsFromEnv({ loopback: isLoopback, authMode }); } catch (e) { console.error((e as Error).message); process.exit(1); }
-  startServer({ port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
+  startServer({ featureDefaults, port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);

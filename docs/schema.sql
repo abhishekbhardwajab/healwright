@@ -581,6 +581,55 @@ CREATE TABLE known_log_errors (
 );
 CREATE INDEX known_log_errors_recent ON known_log_errors (tenant_id, project_id, last_seen DESC);
 
+-- AI agent testing (docs/AGENT_TESTING.md): agents under test, golden-set suites, runs.
+CREATE TABLE agent_targets (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  name           text NOT NULL,
+  kind           text NOT NULL CHECK (kind IN ('directline', 'openai', 'http')),
+  settings       jsonb NOT NULL,                    -- directLine / openai / http settings
+  secrets        jsonb,                             -- sealed, bound to (tenant, project, id)
+  secret_hint    text,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX agent_targets_project ON agent_targets (tenant_id, project_id);
+
+CREATE TABLE agent_suites (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  name           text NOT NULL,
+  description    text,
+  target_id      text REFERENCES agent_targets(id) ON DELETE SET NULL,
+  cases          jsonb NOT NULL,                    -- [{id, name, category, knowledge, turns: [{user, expected, checks}]}]
+  settings       jsonb NOT NULL,
+  gates          jsonb,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX agent_suites_project ON agent_suites (tenant_id, project_id);
+
+CREATE TABLE agent_runs (
+  id             text PRIMARY KEY,
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  suite_id       text NOT NULL REFERENCES agent_suites(id) ON DELETE CASCADE,
+  status         text NOT NULL,
+  trigger        text NOT NULL,
+  started_by     text NOT NULL,
+  started_at     timestamptz NOT NULL,
+  finished_at    timestamptz,
+  release        text,
+  build          text,
+  summary        jsonb NOT NULL,                    -- pass rate, scores, gates
+  cases          jsonb NOT NULL                     -- transcripts and check results (object storage past a size limit)
+);
+CREATE INDEX agent_runs_suite ON agent_runs (tenant_id, project_id, suite_id, started_at DESC);
+
 -- AI provider and model per workspace (src/ai/workspace.ts). No row = the studio default.
 CREATE TABLE workspace_ai (
   tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
@@ -622,4 +671,83 @@ CREATE TABLE mcp_servers (
   updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
   PRIMARY KEY (tenant_id, id),
   UNIQUE (tenant_id, project_id, key)
+-- Release readiness (src/readiness): definition of done, releases, hash-chained audit trail.
+CREATE TABLE readiness_templates (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  criteria       jsonb NOT NULL,
+  signoffs       jsonb NOT NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, project_id)
+);
+CREATE TABLE releases (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  name           text NOT NULL,
+  status         text NOT NULL,                     -- open | approved | rejected | released | cancelled
+  target_date    date,
+  body           jsonb NOT NULL,                    -- criteria, slots, signoffs, waivers, attestations, snapshot
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX releases_ws ON releases (tenant_id, project_id, created_at DESC);
+-- Append-only: grant INSERT/SELECT only to the app role. Append in a transaction that locks the
+-- workspace's last row (SELECT … ORDER BY seq DESC LIMIT 1 FOR UPDATE) to read prev_hash.
+CREATE TABLE audit_entries (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  seq            bigint NOT NULL,
+  at             timestamptz NOT NULL,
+  actor_id       text NOT NULL,
+  actor_name     text NOT NULL,
+  action         text NOT NULL,
+  target_type    text NOT NULL,
+  target_id      text NOT NULL,
+  summary        text NOT NULL,
+  details        jsonb,
+  prev_hash      text NOT NULL,
+  hash           text NOT NULL,
+  PRIMARY KEY (tenant_id, project_id, seq)
+);
+CREATE INDEX audit_target ON audit_entries (tenant_id, project_id, target_id, seq);
+
+-- Stakeholder digests and read-only share links (src/reports).
+CREATE TABLE digest_schedules (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  body           jsonb NOT NULL,                    -- name, audience, cron, timezone, days, integrationIds, links, lastSent
+  enabled        boolean NOT NULL DEFAULT true,
+  next_run_at    timestamptz,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX digest_due ON digest_schedules (next_run_at) WHERE enabled;
+CREATE TABLE share_links (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  token_hash     text NOT NULL UNIQUE,              -- sha256 of the token; the token itself is never stored
+  kind           text NOT NULL,                     -- release | digest
+  target         jsonb NOT NULL,                    -- {targetId} or {audience, days}
+  label          text NOT NULL,
+  expires_at     timestamptz NOT NULL,
+  revoked_at     timestamptz,
+  views          integer NOT NULL DEFAULT 0,
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+
+-- Feature switches per workspace (src/features). Features not in choices follow the catalog's defaults.
+CREATE TABLE workspace_features (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,                     -- workspace
+  choices        jsonb NOT NULL DEFAULT '{}',       -- {"grid": true, "planner": false}
+  updated_at     timestamptz NOT NULL DEFAULT now(),
+  updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, project_id)
 );
