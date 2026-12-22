@@ -35,9 +35,9 @@ export function DoctorPanel({ findings, score, actions, canEdit, busy, onFix, on
       </div>
       <ul className="space-y-2">
         {findings.map((f) => (
-          <li key={f.id} className="border border-slate-200 rounded p-2" data-testid="doctor-finding" data-rule={f.rule}>
+          <li key={f.id} className="border border-slate-200 rounded-md p-2" data-testid="doctor-finding" data-rule={f.rule}>
             <div className="flex items-start gap-2">
-              <span className={`text-white text-[10px] uppercase rounded px-1.5 py-0.5 mt-0.5 ${SEV[f.severity]}`}>{f.severity}</span>
+              <span className={`text-white text-3xs uppercase rounded-md px-1.5 py-0.5 mt-0.5 ${SEV[f.severity]}`}>{f.severity}</span>
               <div className="flex-1 min-w-0">
                 <div className="font-medium text-slate-800 break-words">{f.message}</div>
                 <div className="text-xs text-slate-500">{RULES[f.rule].title}: {f.why}</div>
@@ -51,7 +51,7 @@ export function DoctorPanel({ findings, score, actions, canEdit, busy, onFix, on
           </li>
         ))}
       </ul>
-      <p className="text-[11px] text-slate-500">The same checks run in CI with <code>healwright lint</code>, and on every test of the workspace with steps copied across tests.</p>
+      <p className="text-2xs text-slate-500">The same checks run in CI with <code>healwright lint</code>, and on every test of the workspace with steps copied across tests.</p>
     </div>
   );
 }

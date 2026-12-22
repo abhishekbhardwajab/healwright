@@ -108,7 +108,7 @@ test('a team works together in the studio', async ({ browser }) => {
   await vic.getByTestId('comment-send').click();
   await expect(vic.getByTestId('comment-body')).toHaveText(/test id here/);
 
-  await expect(anaPage.getByTestId('step').nth(1).getByTestId('step-comments')).toHaveText('💬 1');
+  await expect(anaPage.getByTestId('step').nth(1).getByTestId('step-comments')).toHaveText('1');
   await anaPage.getByTestId('step-comments').click();
   await expect(anaPage.getByTestId('comment')).toContainText('Vic Viewer');
   await anaPage.screenshot({ path: path.join(ROOT, 'docs/screenshots/team-comments.png') });

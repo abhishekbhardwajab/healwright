@@ -45,7 +45,7 @@ await page.waitForTimeout(500);
 await page.screenshot({ path: `${OUT}/tests.png` });
 await page.getByTestId('nav-runs').click();
 await page.getByTestId('run-row').first().waitFor();
-await page.getByTestId('run-row').filter({ hasText: 'FAILED' }).first().locator('button').first().click().catch(() => {});
+await page.getByTestId('run-row').filter({ hasText: 'failed' }).first().locator('button').first().click().catch(() => {});
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${OUT}/runs.png` });
 await page.getByTestId('dashboard-btn').click();

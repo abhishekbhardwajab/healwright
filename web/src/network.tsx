@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import type { NetworkRule, NetworkRuleResult, TestCase } from '@model/actions';
@@ -45,8 +46,8 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
   const hitFor = (id: string) => hits?.find((h) => h.ruleId === id);
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="network-page">
-      <div className="max-w-6xl mx-auto space-y-3">
+    <div className="page" data-testid="network-page">
+      <div className="page-body">
         <PageHeader page="network" />
         <p className="text-sm text-slate-600">
           Control what the page under test talks to. <b>Block</b> analytics and chat widgets that make tests slow and flaky,
@@ -61,10 +62,10 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
           </select>
           {test && <Btn onClick={() => onOpenTest(test.id)}>Open the test</Btn>}
         </div>
-        {error && <div className="text-xs text-red-700" data-testid="network-error">⚠ {error}</div>}
+        {error && <div className="text-xs text-red-700" data-testid="network-error"><Icon name="warn" /> {error}</div>}
         {notice && <div className="text-xs text-emerald-700" data-testid="network-notice">{notice}</div>}
         {test && (
-          <div className="bg-white border border-slate-200 rounded p-3 space-y-3">
+          <div className="card p-4 space-y-3">
             <table className="w-full text-xs" data-testid="network-rules">
               <thead><tr className="text-left text-slate-500"><th className="w-8">On</th><th>URL pattern</th><th className="w-20">Method</th><th className="w-36">What to do</th><th>Answer / delay</th><th className="w-20" title="Fail the run when no request matched">Must call</th><th className="w-24">Last run</th><th className="w-8" /></tr></thead>
               <tbody>
@@ -73,7 +74,7 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
                   return (
                     <tr key={r.id} className="border-t border-slate-100 align-top" data-testid="network-rule">
                       <td className="py-1"><input type="checkbox" disabled={!canEdit} checked={!r.disabled} onChange={(e) => edit(i, { disabled: !e.target.checked || undefined })} /></td>
-                      <td className="pr-2"><input data-testid="rule-url" className="inp font-mono !text-xs" disabled={!canEdit} value={r.url} onChange={(e) => edit(i, { url: e.target.value })} />{r.note && <div className="text-[10px] text-slate-400">{r.note}</div>}</td>
+                      <td className="pr-2"><input data-testid="rule-url" className="inp font-mono !text-xs" disabled={!canEdit} value={r.url} onChange={(e) => edit(i, { url: e.target.value })} />{r.note && <div className="text-3xs text-slate-500">{r.note}</div>}</td>
                       <td className="pr-2"><select className="inp !text-xs" disabled={!canEdit} value={r.method ?? ''} onChange={(e) => edit(i, { method: e.target.value || undefined })}><option value="">any</option>{['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map((m) => <option key={m}>{m}</option>)}</select></td>
                       <td className="pr-2"><select data-testid="rule-action" className="inp !text-xs" disabled={!canEdit} value={r.action} onChange={(e) => edit(i, { action: e.target.value as NetworkRule['action'] })}>{ACTIONS.map((a) => <option key={a.v} value={a.v}>{a.label}</option>)}</select></td>
                       <td className="pr-2">
@@ -85,12 +86,12 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
                           </div>
                         )}
                         {r.action === 'delay' && <span className="flex items-center gap-1"><input className="inp !w-20 !text-xs" type="number" disabled={!canEdit} value={r.delayMs ?? 2000} onChange={(e) => edit(i, { delayMs: Number(e.target.value) })} /> ms</span>}
-                        {r.action === 'block' && <span className="text-slate-400">never reaches the server</span>}
-                        {r.action === 'watch' && <span className="text-slate-400">unchanged, counted</span>}
+                        {r.action === 'block' && <span className="text-slate-500">never reaches the server</span>}
+                        {r.action === 'watch' && <span className="text-slate-500">unchanged, counted</span>}
                       </td>
                       <td><input data-testid="rule-expect" type="checkbox" disabled={!canEdit} checked={!!r.expectCalled} onChange={(e) => edit(i, { expectCalled: e.target.checked || undefined })} /></td>
-                      <td data-testid="rule-hits" title={h?.examples.join('\n')}>{h ? <span className={h.hits ? 'text-emerald-700' : h.expectCalled ? 'text-red-700 font-medium' : 'text-slate-400'}>{h.hits} request{h.hits === 1 ? '' : 's'}</span> : <span className="text-slate-300">–</span>}</td>
-                      <td>{canEdit && <button className="text-red-600" title="Remove" onClick={() => { setRules(rules.filter((_, k) => k !== i)); setDirty(true); }}>✕</button>}</td>
+                      <td data-testid="rule-hits" title={h?.examples.join('\n')}>{h ? <span className={h.hits ? 'text-emerald-700' : h.expectCalled ? 'text-red-700 font-medium' : 'text-slate-500'}>{h.hits} request{h.hits === 1 ? '' : 's'}</span> : <span className="text-slate-300">–</span>}</td>
+                      <td>{canEdit && <button className="text-red-600" title="Remove" onClick={() => { setRules(rules.filter((_, k) => k !== i)); setDirty(true); }} aria-label="Remove"><Icon name="close" /></button>}</td>
                     </tr>
                   );
                 })}
@@ -105,7 +106,7 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
                 <Btn data-testid="network-save" variant="primary" disabled={!dirty} onClick={() => void save()}>Save rules</Btn>
               </div>
             )}
-            <p className="text-[11px] text-slate-500">Patterns use Playwright's glob syntax (<code>**/api/orders*</code>, <code>https://*.hotjar.com/**</code>) or a <code>/regular expression/</code>. Later rules win when two match. The exported Playwright code includes the same rules. In CI, <code>--block trackers</code> blocks the common third parties for every test.</p>
+            <p className="text-2xs text-slate-500">Patterns use Playwright's glob syntax (<code>**/api/orders*</code>, <code>https://*.hotjar.com/**</code>) or a <code>/regular expression/</code>. Later rules win when two match. The exported Playwright code includes the same rules. In CI, <code>--block trackers</code> blocks the common third parties for every test.</p>
           </div>
         )}
       </div>

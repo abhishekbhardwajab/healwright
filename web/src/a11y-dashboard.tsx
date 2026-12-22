@@ -8,7 +8,7 @@ import { ImpactBadge } from './a11y';
  * Impact colours are status colours and always come with the impact's name.
  */
 
-const LINE = '#257de0', GRID = '#e2e8f0', AXIS = '#64748b';
+const LINE = '#2f53d7', GRID = '#e6e6e3', AXIS = '#6b6b66';
 const PAD = { l: 40, r: 12, t: 10, b: 22 };
 const H = 150;
 const dayLabel = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -16,20 +16,20 @@ const dayLabel = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(un
 export function A11yCard({ data, onOpenTest }: { data: A11yInsights; onOpenTest: (id: string) => void }) {
   const c = data.current;
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-3 space-y-3" data-testid="a11y-card">
+    <section className="card p-4 space-y-3" data-testid="a11y-card">
       <div>
         <h2 className="text-sm font-semibold text-slate-800">Accessibility</h2>
         <p className="text-xs text-slate-500">WCAG failures found during replays. Current numbers use each test's latest scan, so re-runs are not double-counted.</p>
       </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 @3xl:grid-cols-4 gap-3">
         <Stat label="Failing elements now" value={String(c.nodes)} testId="a11y-kpi-issues"
-          sub={data.delta === 0 ? 'No change in this period' : `${data.delta > 0 ? '▲' : '▼'} ${Math.abs(data.delta)} since the start of the period`} />
+          sub={data.delta === 0 ? 'No change in this period' : `${data.delta > 0 ? '↑' : '↓'} ${Math.abs(data.delta)} since the start of the period`} />
         <Stat label="Critical + serious" value={String(c.critical + c.serious)} sub={`${c.moderate} moderate · ${c.minor} minor`} testId="a11y-kpi-severe" />
         <Stat label="Rules broken" value={String(c.rules)} sub={`${data.byCriterion.length} WCAG success criteria`} testId="a11y-kpi-rules" />
         <Stat label="Tests scanned" value={String(data.testsScanned)} sub={`${data.scannedRuns} scanned run(s)`} testId="a11y-kpi-tests" />
       </div>
       <IssuesChart trend={data.trend} />
-      <div className="grid md:grid-cols-2 gap-3">
+      <div className="grid @3xl:grid-cols-2 gap-3">
         <div>
           <h3 className="text-xs font-semibold text-slate-700 mb-1">Top rules</h3>
           <table className="w-full text-xs" data-testid="a11y-rules">
@@ -55,7 +55,7 @@ export function A11yCard({ data, onOpenTest }: { data: A11yInsights; onOpenTest:
                 <td className="text-right tabular-nums">{t.totals.critical}</td>
                 <td className="text-right tabular-nums">{t.totals.serious}</td>
                 <td className="text-right tabular-nums">{t.totals.nodes}</td>
-                <td className="text-right tabular-nums">{t.delta === 0 ? '–' : `${t.delta > 0 ? '▲' : '▼'} ${Math.abs(t.delta)}`}</td>
+                <td className="text-right tabular-nums">{t.delta === 0 ? '–' : `${t.delta > 0 ? '↑' : '↓'} ${Math.abs(t.delta)}`}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -66,7 +66,7 @@ export function A11yCard({ data, onOpenTest }: { data: A11yInsights; onOpenTest:
           <h3 className="text-xs font-semibold text-slate-700 mb-1">By WCAG success criterion</h3>
           <ul className="flex flex-wrap gap-1 text-xs" data-testid="a11y-criteria">
             {data.byCriterion.map((c) => (
-              <li key={c.id} className="border border-slate-200 rounded px-2 py-0.5" title={`${c.principle}. Rules: ${c.rules.join(', ')}`}>
+              <li key={c.id} className="border border-slate-200 rounded-md px-2 py-0.5" title={`${c.principle}. Rules: ${c.rules.join(', ')}`}>
                 <b>{c.id}</b> {c.name} ({c.level}) · <span className="tabular-nums">{c.nodes}</span>
               </li>
             ))}
@@ -82,7 +82,7 @@ function Stat({ label, value, sub, testId }: { label: string; value: string; sub
     <div className="border border-slate-200 rounded-lg px-3 py-2" data-testid={testId}>
       <div className="text-xs text-slate-500">{label}</div>
       <div className="text-2xl font-semibold text-slate-900 tabular-nums" data-testid={testId ? `${testId}-value` : undefined}>{value}</div>
-      {sub && <div className="text-[11px] text-slate-500">{sub}</div>}
+      {sub && <div className="text-2xs text-slate-500">{sub}</div>}
     </div>
   );
 }
@@ -116,14 +116,14 @@ function IssuesChart({ trend }: { trend: A11yInsights['trend'] }) {
           onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - PAD.l) / iw) * (trend.length - 1)); setHover(Math.max(0, Math.min(trend.length - 1, i))); }}>
           {[0, top / 2, top].map((g) => <g key={g}><line x1={PAD.l} x2={w - PAD.r} y1={y(g)} y2={y(g)} stroke={GRID} /><text x={PAD.l - 6} y={y(g) + 4} textAnchor="end" fontSize="10" fill={AXIS}>{g}</text></g>)}
           {ticks.map((i) => <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === trend.length - 1 ? 'end' : 'middle'} fontSize="10" fill={AXIS}>{dayLabel(trend[i].day)}</text>)}
-          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="#94a3b8" strokeDasharray="3 3" />}
+          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="#a3a39d" strokeDasharray="3 3" />}
           <path d={d} fill="none" stroke={LINE} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {trend.map((b, i) => b.issues !== null && (b.tests > 0 || i === hover) && (trend.length <= 31 || i === hover) && (
             <circle key={b.day} cx={x(i)} cy={y(b.issues)} r={i === hover ? 5 : 4} fill={LINE} stroke="#fff" strokeWidth={2} />
           ))}
         </svg>
         {hb && (
-          <div className="absolute top-0 pointer-events-none bg-white border border-slate-200 shadow-sm rounded px-2 py-1 text-xs text-slate-700 w-40" style={{ left: Math.min(Math.max(x(hover!) - 80, 0), w - 160) }}>
+          <div className="absolute top-0 pointer-events-none bg-white border border-slate-200 shadow-sm rounded-md px-2 py-1 text-xs text-slate-700 w-40" style={{ left: Math.min(Math.max(x(hover!) - 80, 0), w - 160) }}>
             <div className="font-medium">{dayLabel(hb.day)}</div>
             {hb.issues === null ? 'No scans yet' : <>{hb.issues} failing elements<br />{hb.tests} scanned run(s) that day</>}
           </div>

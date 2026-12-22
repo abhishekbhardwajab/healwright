@@ -1,3 +1,4 @@
+import { Icon, Logo } from './icons';
 import { featureDef } from '@features/catalog';
 import { useEffect, useState } from 'react';
 import type { Action } from '@model/actions';
@@ -45,7 +46,7 @@ function SsoButtons({ me }: { me: Me }) {
     <div className="space-y-2" data-testid="sso-buttons">
       {me.sso.map((p) => (
         // A plain link: the browser goes to the identity provider and comes back signed in.
-        <a key={p.id} data-testid={`sso-${p.id}`} className="flex items-center justify-center gap-2 w-full border border-slate-300 rounded px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        <a key={p.id} data-testid={`sso-${p.id}`} className="flex items-center justify-center gap-2 w-full border border-slate-300 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           href={`/api/auth/sso/${encodeURIComponent(p.id)}/start?return=${encodeURIComponent(back)}`}>
           Sign in with {p.label}
         </a>
@@ -99,7 +100,7 @@ export function AuthScreen({ me, onSignedIn }: { me: Me; onSignedIn: () => void 
       </form>
       {kind === 'login' && !!me.sso?.length && (
         <>
-          <div className="flex items-center gap-2 text-[11px] text-slate-400"><span className="flex-1 border-t" />or<span className="flex-1 border-t" /></div>
+          <div className="flex items-center gap-2 text-2xs text-slate-500"><span className="flex-1 border-t" />or<span className="flex-1 border-t" /></div>
           {ssoError && <p className="text-xs text-red-700" role="alert" data-testid="sso-error">{ssoError}</p>}
           <SsoButtons me={me} />
         </>
@@ -110,10 +111,10 @@ export function AuthScreen({ me, onSignedIn }: { me: Me; onSignedIn: () => void 
 
 function Centered({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="h-full flex items-center justify-center bg-slate-50">
-      <div className="bg-white border border-slate-200 rounded-lg shadow-sm p-6 w-[380px] space-y-3">
-        <div className="font-semibold text-indigo-700">● healwright</div>
-        <h1 className="text-lg font-semibold text-slate-800">{title}</h1>
+    <div className="min-h-full flex items-center justify-center bg-slate-50 p-4">
+      <div className="card w-full max-w-[380px] space-y-3 p-7">
+        <div className="flex items-center gap-2 pb-2 text-sm font-semibold tracking-tight text-slate-900"><Logo /> healwright</div>
+        <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
         {children}
       </div>
     </div>
@@ -125,15 +126,15 @@ function Centered({ title, children }: { title: string; children: React.ReactNod
 // ---------------------------------------------------------------------------------
 export function WorkspaceSwitcher({ workspaces, current, onChange, onCreate }: { workspaces: Workspace[]; current?: Workspace; onChange: (id: string) => void; onCreate: (name: string) => void }) {
   return (
-    <div className="flex items-center gap-1 shrink-0">
-      <select data-testid="workspace-select" className="inp !w-40 shrink-0" value={current?.id ?? ''} onChange={(e) => {
+    <div className="flex min-w-0 items-center gap-1.5">
+      <select data-testid="workspace-select" className="inp flex-1 font-medium" value={current?.id ?? ''} onChange={(e) => {
         if (e.target.value === '__new') { const n = prompt('Name of the new workspace'); if (n?.trim()) onCreate(n.trim()); return; }
         onChange(e.target.value);
       }} aria-label="Workspace">
         {workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
         <option value="__new">+ New workspace…</option>
       </select>
-      {current && <span data-testid="my-role" className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded ${current.role === 'viewer' ? 'bg-slate-100 text-slate-600' : current.role === 'editor' ? 'bg-sky-100 text-sky-800' : 'bg-indigo-100 text-indigo-800'}`} title="Your role in this workspace">{current.role}</span>}
+      {current && <span data-testid="my-role" className={`text-3xs font-medium capitalize px-1.5 py-0.5 rounded-full ${current.role === 'viewer' ? 'bg-slate-100 text-slate-600' : current.role === 'editor' ? 'bg-sky-100 text-sky-800' : 'bg-indigo-100 text-indigo-800'}`} title="Your role in this workspace">{current.role}</span>}
     </div>
   );
 }
@@ -141,16 +142,16 @@ export function WorkspaceSwitcher({ workspaces, current, onChange, onCreate }: {
 export function UserMenu({ me, onOpen, onSignOut }: { me: Me; onOpen: (what: 'team' | 'people' | 'tokens') => void; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   if (!me.user) return null;
-  const item = (label: string, fn: () => void, testid?: string) => <button data-testid={testid} className="block w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100" onClick={() => { setOpen(false); fn(); }}>{label}</button>;
+  const item = (label: string, fn: () => void, testid?: string) => <button data-testid={testid} className="block w-full rounded-md text-left px-2.5 py-1.5 text-xs hover:bg-slate-100" onClick={() => { setOpen(false); fn(); }}>{label}</button>;
   return (
     <div className="relative">
-      <button data-testid="user-menu" className="text-xs px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 whitespace-nowrap" onClick={() => setOpen(!open)}>👤 {me.user.name} ▾</button>
+      <button data-testid="user-menu" className="btn btn-sm max-w-48 text-slate-700 hover:bg-slate-200/50" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-3xs font-medium text-white">{me.user.name.trim().charAt(0).toUpperCase()}</span><span className="truncate">{me.user.name}</span><Icon name="chevron" className="text-slate-500" /></button>
       {open && (
-        <div className="absolute right-0 mt-1 w-52 bg-white border border-slate-200 rounded shadow-lg z-40 py-1">
+        <div className="absolute right-0 mt-1 w-52 bg-white rounded-lg shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_8px_24px_-6px_rgb(0_0_0/0.18)] z-40 p-1">
           {me.mode !== 'none' && item('Workspace members', () => onOpen('team'), 'menu-team')}
           {me.mode !== 'none' && me.user.admin && item('People (admin)', () => onOpen('people'), 'menu-people')}
           {me.mode !== 'none' && item('API tokens for CI', () => onOpen('tokens'), 'menu-tokens')}
-          {me.mode === 'none' && <p className="px-3 py-1.5 text-[11px] text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local (accounts) or AUTH_MODE=sso (Google, Microsoft, OIDC) to work as a team.</p>}
+          {me.mode === 'none' && <p className="px-3 py-1.5 text-2xs text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local (accounts) or AUTH_MODE=sso (Google, Microsoft, OIDC) to work as a team.</p>}
           {(me.mode === 'local' || me.mode === 'sso') && item('Sign out', onSignOut, 'menu-signout')}
         </div>
       )}
@@ -183,7 +184,7 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
         <tbody>
           {members.map((m) => (
             <tr key={m.userId} className="border-t border-slate-100">
-              <td className="py-1.5">{m.user.name}{m.userId === me.user?.id ? ' (you)' : ''}<div className="text-[11px] text-slate-500">{m.user.email}</div></td>
+              <td className="py-1.5">{m.user.name}{m.userId === me.user?.id ? ' (you)' : ''}<div className="text-2xs text-slate-500">{m.user.email}</div></td>
               <td>
                 {owner ? (
                   <select className="inp w-28" value={m.role} aria-label={`Role of ${m.user.name}`} onChange={(e) => act(() => teamApi.setRole(workspace.id, m.userId, e.target.value as Role))()}>
@@ -206,10 +207,10 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
           <Btn variant="primary" type="submit" data-testid="member-add">Add</Btn>
         </form>
       )}
-      <p className="text-[11px] text-slate-500"><b>Viewers</b> see tests, runs and comments, and can comment. <b>Editors</b> also record, edit, run and share tests. <b>Owners</b> also manage members.</p>
+      <p className="text-2xs text-slate-500"><b>Viewers</b> see tests, runs and comments, and can comment. <b>Editors</b> also record, edit, run and share tests. <b>Owners</b> also manage members.</p>
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-between">
-        {owner && workspace.id !== 'default' ? <Btn variant="danger" onClick={act(async () => { await teamApi.deleteWorkspace(workspace.id); onClose(); })}>Delete workspace</Btn> : <span />}
+        {owner && workspace.id !== 'default' ? <Btn variant="remove" onClick={act(async () => { await teamApi.deleteWorkspace(workspace.id); onClose(); })}>Delete workspace</Btn> : <span />}
         <Btn onClick={onClose}>Close</Btn>
       </div>
     </Modal>
@@ -236,7 +237,7 @@ export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
         <tbody>
           {users.map((u) => (
             <tr key={u.id} className="border-t border-slate-100">
-              <td className="py-1.5">{u.name}{u.admin ? ' · admin' : ''}{u.disabled ? ' · disabled' : ''}{u.sso ? ' · SSO' : ''}<div className="text-[11px] text-slate-500">{u.email}</div></td>
+              <td className="py-1.5">{u.name}{u.admin ? ' · admin' : ''}{u.disabled ? ' · disabled' : ''}{u.sso ? ' · SSO' : ''}<div className="text-2xs text-slate-500">{u.email}</div></td>
               <td className="text-right space-x-1">
                 {me.mode === 'local' && !u.disabled && <Btn onClick={act(async () => showLink((await teamApi.reinvite(u.id)).invitePath))}>{u.hasPassword ? 'Reset link' : 'Invite link'}</Btn>}
                 {u.id !== me.user?.id && <Btn onClick={act(() => teamApi.updateUser(u.id, { disabled: !u.disabled }))}>{u.disabled ? 'Enable' : 'Disable'}</Btn>}
@@ -252,13 +253,13 @@ export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
         <Btn variant="primary" type="submit" data-testid="person-add">Add person</Btn>
       </form>
       {link && (
-        <div className="bg-amber-50 border border-amber-200 rounded p-2 text-xs space-y-1">
+        <div className="bg-amber-50 border border-amber-200 rounded-md p-2 text-xs space-y-1">
           <div>Send this one-time link to them (valid 7 days). It is shown only now.</div>
-          <input data-testid="invite-link" readOnly className="inp font-mono text-[11px]" value={link} onFocus={(e) => e.target.select()} />
+          <input data-testid="invite-link" readOnly className="inp font-mono text-2xs" value={link} onFocus={(e) => e.target.select()} />
         </div>
       )}
-      {me.mode === 'sso' && <p className="text-[11px] text-slate-500">People sign in with {me.sso?.map((p) => p.label).join(' or ') || 'single sign-on'}. Add someone by their work email to let them in (and give them workspace roles) before they arrive; people from your allowed domains get an account on their first sign-in.</p>}
-      {me.mode === 'proxy' && <p className="text-[11px] text-slate-500">People sign in through your SSO proxy and appear here on first visit. Adding someone here lets you give them workspace roles before they arrive.</p>}
+      {me.mode === 'sso' && <p className="text-2xs text-slate-500">People sign in with {me.sso?.map((p) => p.label).join(' or ') || 'single sign-on'}. Add someone by their work email to let them in (and give them workspace roles) before they arrive; people from your allowed domains get an account on their first sign-in.</p>}
+      {me.mode === 'proxy' && <p className="text-2xs text-slate-500">People sign in through your SSO proxy and appear here on first visit. Adding someone here lets you give them workspace roles before they arrive.</p>}
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-end"><Btn onClick={onClose}>Close</Btn></div>
     </Modal>
@@ -282,7 +283,7 @@ export function TokensModal({ onClose }: { onClose: () => void }) {
       <ul className="text-sm divide-y divide-slate-100">
         {tokens.map((t) => (
           <li key={t.id} className="flex items-center gap-2 py-1.5">
-            <span className="flex-1">{t.name}<span className="text-[11px] text-slate-500"> · created {ago(t.createdAt)}{t.lastUsedAt ? ` · used ${ago(t.lastUsedAt)}` : ' · never used'}</span></span>
+            <span className="flex-1">{t.name}<span className="text-2xs text-slate-500"> · created {ago(t.createdAt)}{t.lastUsedAt ? ` · used ${ago(t.lastUsedAt)}` : ' · never used'}</span></span>
             <Btn onClick={act(() => teamApi.revokeToken(t.id))}>Revoke</Btn>
           </li>
         ))}
@@ -291,7 +292,7 @@ export function TokensModal({ onClose }: { onClose: () => void }) {
         <Field label="Token name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Btn variant="primary" type="submit">Create token</Btn>
       </form>
-      {fresh && <div className="bg-amber-50 border border-amber-200 rounded p-2 text-xs space-y-1"><div>Copy it now; it will not be shown again.</div><input readOnly className="inp font-mono text-[11px]" value={fresh} onFocus={(e) => e.target.select()} /></div>}
+      {fresh && <div className="bg-amber-50 border border-amber-200 rounded-md p-2 text-xs space-y-1"><div>Copy it now; it will not be shown again.</div><input readOnly className="inp font-mono text-2xs" value={fresh} onFocus={(e) => e.target.select()} /></div>}
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-end"><Btn onClick={onClose}>Close</Btn></div>
     </Modal>
@@ -355,10 +356,10 @@ export function CommentsPanel({ testId, actions, comments, me, role, focusStep, 
       <ul className="flex-1 overflow-auto divide-y divide-slate-100" data-testid="comments">
         {visible.map((c) => (
           <li key={c.id} data-testid="comment" className={`px-3 py-2 text-sm ${c.resolved ? 'opacity-60' : ''}`}>
-            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+            <div className="flex items-center gap-2 text-2xs text-slate-500">
               <b className="text-slate-700">{c.author.name}</b><span>{ago(c.createdAt)}{c.editedAt ? ' (edited)' : ''}</span>
               <button className="truncate text-indigo-700 hover:underline" onClick={() => onFocusStep(c.stepId ?? null)}>{stepLabel(c.stepId)}</button>
-              {c.resolved && <span className="px-1 rounded bg-emerald-100 text-emerald-800">resolved</span>}
+              {c.resolved && <span className="px-1 rounded-md bg-emerald-100 text-emerald-800">resolved</span>}
             </div>
             <p className="whitespace-pre-wrap mt-0.5" data-testid="comment-body">{c.body}</p>
             <div className="flex gap-1 mt-1">
@@ -383,7 +384,7 @@ export function CommentsPanel({ testId, actions, comments, me, role, focusStep, 
 const VERBS: Record<string, string> = {
   'test.created': 'created test', 'test.updated': 'edited test', 'test.renamed': 'renamed test', 'test.deleted': 'deleted test',
   'test.cloned': 'cloned a test as', 'test.shared': 'shared a copy of', 'test.moved_in': 'moved in test', 'test.moved_out': 'moved out test', 'test.quarantined': 'quarantined test', 'test.released': 'took out of quarantine',
-  'run.started': 'started a run of', 'run.finished': 'run finished for', 'recording.started': 'started recording',
+  'run.started': 'started a run of', 'run.finished': 'finished a run of', 'recording.started': 'started recording',
   'heal.accepted': 'accepted an AI fix in', 'heal.rejected': 'rejected an AI fix in', 'heal.auto_applied': 'auto-applied AI fixes in',
   'ai.edit_accepted': 'applied an AI edit to', 'comment.added': 'commented on', 'comment.resolved': 'resolved a comment',
   'comment.reopened': 'reopened a comment', 'comment.deleted': 'deleted a comment',
@@ -395,7 +396,9 @@ const VERBS: Record<string, string> = {
 
 export function describeActivity(e: ActivityEvent): string {
   const d = e.details ?? {};
-  const verb = VERBS[e.action] ?? e.action;
+  // An action without its own wording still reads as words: monitor.created is "created monitor".
+  const parts = e.action.split('.');
+  const verb = VERBS[e.action] ?? `${parts.at(-1)!.replace(/_/g, ' ')} ${parts.at(-2) ?? ''}`.trim();
   if (e.action.startsWith('member.') && e.action !== 'member.left') return `${verb} ${d.name ?? 'someone'}${d.role ? ` as ${d.role}` : ''}`;
   if (e.action === 'workspace.renamed') return `${verb} to "${d.to}"`;
   if (e.action === 'test.renamed') return `${verb} "${d.from}" to "${d.to}"`;
@@ -419,13 +422,13 @@ export function ActivityPanel({ events, scope, onScope, hasTest }: { events: Act
     <div className="flex flex-col h-full">
       <div className="flex gap-2 px-3 py-2 border-b border-slate-100 text-xs">
         <label className="flex items-center gap-1"><input type="radio" checked={scope === 'workspace'} onChange={() => onScope('workspace')} /> Whole workspace</label>
-        <label className={`flex items-center gap-1 ${hasTest ? '' : 'text-slate-400'}`}><input type="radio" disabled={!hasTest} checked={scope === 'test'} onChange={() => onScope('test')} /> This test</label>
+        <label className={`flex items-center gap-1 ${hasTest ? '' : 'text-slate-500'}`}><input type="radio" disabled={!hasTest} checked={scope === 'test'} onChange={() => onScope('test')} /> This test</label>
       </div>
       <ul className="flex-1 overflow-auto divide-y divide-slate-100" data-testid="activity">
         {events.map((e) => (
           <li key={e.id} data-testid="activity-item" className="px-3 py-1.5 text-sm">
             <b>{e.actor.name}</b> {describeActivity(e)}
-            <span className="text-[11px] text-slate-400"> · {ago(e.at)}</span>
+            <span className="text-2xs text-slate-500"> · {ago(e.at)}</span>
           </li>
         ))}
         {!events.length && <li className="px-3 py-4 text-sm text-slate-500">Nothing yet.</li>}

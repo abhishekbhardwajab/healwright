@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useEffect, useMemo, useState } from 'react';
 import { describeAction, type Action, type ActionType, type Execution, type StepResult, type TestCase } from '@model/actions';
 import type { ErrorKind, ExceptionPolicy, ExceptionRule, HandledException, RecoveryStep } from '@exceptions/types';
@@ -103,8 +104,8 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
   const isFlowish = scope === 'test' && (step ? step.type === 'useFlow' : testDraft?.kind === 'flow');
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="exceptions-page">
-      <div className="max-w-6xl mx-auto space-y-3">
+    <div className="page" data-testid="exceptions-page">
+      <div className="page-body">
         <PageHeader page="exceptions">
           {scope === 'workspace' && <Btn data-testid="exc-download" onClick={download} title="Use it in CI: healwright run --exceptions healwright.exceptions.json">Download for CI</Btn>}
         </PageHeader>
@@ -116,26 +117,26 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
         <ol className="flex flex-wrap items-center gap-1 text-xs" data-testid="exc-levels" aria-label="Order the levels are tried in">
           {LEVELS.map((l, i) => (
             <li key={l.id} className="flex items-center gap-1">
-              <span title={l.hint} className={`px-2 py-1 rounded border ${(scope === 'workspace' && l.id === 'workspace') || (scope === 'test' && (step ? (step.type === 'useFlow' ? l.id === 'group' : l.id === 'step') : l.id === 'test')) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300 text-slate-700'}`}>{l.label}</span>
-              {i < LEVELS.length - 1 && <span aria-hidden className="text-slate-400">→</span>}
+              <span title={l.hint} className={`px-2 py-1 rounded-md border ${(scope === 'workspace' && l.id === 'workspace') || (scope === 'test' && (step ? (step.type === 'useFlow' ? l.id === 'group' : l.id === 'step') : l.id === 'test')) ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-300 text-slate-700'}`}>{l.label}</span>
+              {i < LEVELS.length - 1 && <span aria-hidden className="text-slate-500">→</span>}
             </li>
           ))}
         </ol>
-        <div className="flex gap-1 border-b border-slate-200" role="tablist">
+        <div className="tabs" role="tablist">
           {(['workspace', 'test'] as const).map((s) => (
             <button key={s} role="tab" aria-selected={scope === s} data-testid={`exc-tab-${s}`} onClick={() => setScope(s)}
-              className={`px-3 py-1.5 text-sm -mb-px border-b-2 ${scope === s ? 'border-indigo-600 text-indigo-700 font-medium' : 'border-transparent text-slate-600 hover:text-slate-800'}`}>
+              className="tab">
               {s === 'workspace' ? `Workspace rules (${policy.rules.length})` : 'Test and step rules'}
             </button>
           ))}
         </div>
-        {error && <div className="text-xs text-red-700" data-testid="exc-error">⚠ {error}</div>}
+        {error && <div className="text-xs text-red-700" data-testid="exc-error"><Icon name="warn" /> {error}</div>}
         {notice && <div className="text-xs text-emerald-700" data-testid="exc-notice">{notice}</div>}
 
         {scope === 'workspace' && catalog && (
           <div className="space-y-3">
             <RuleList rules={policy.rules} onChange={(rules) => { setPolicy({ ...policy, rules }); setDirty(true); }} canEdit={canEdit} catalog={catalog} flows={flows} allowFlowScope />
-            <section className="bg-white border border-slate-200 rounded p-3 space-y-2" data-testid="exc-builtins">
+            <section className="card p-4 space-y-2" data-testid="exc-builtins">
               <h2 className="text-sm font-semibold text-slate-800">Built-in handlers</h2>
               <p className="text-xs text-slate-500">Tried after every rule above, before the default retry.</p>
               <table className="w-full text-xs">
@@ -146,8 +147,8 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
                       <tr key={b.id} className="border-t border-slate-100 align-top" data-testid="exc-builtin">
                         <td className="py-1.5 w-8"><input type="checkbox" aria-label={b.name} data-testid={`builtin-${b.id.replace('builtin:', '')}`} disabled={!canEdit} checked={on}
                           onChange={(e) => { setPolicy({ ...policy, builtins: { ...policy.builtins, [b.id]: e.target.checked } }); setDirty(true); }} /></td>
-                        <td className="py-1.5 pr-3 font-medium w-72">{b.name}{!b.defaultOn && <span className="ml-1 text-[10px] text-slate-400">(off by default)</span>}</td>
-                        <td className="py-1.5 text-slate-600">{b.description}<span className="ml-1 text-slate-400">({b.platforms.join(', ')})</span></td>
+                        <td className="py-1.5 pr-3 font-medium w-72">{b.name}{!b.defaultOn && <span className="ml-1 text-3xs text-slate-500">(off by default)</span>}</td>
+                        <td className="py-1.5 text-slate-600">{b.description}<span className="ml-1 text-slate-500">({b.platforms.join(', ')})</span></td>
                       </tr>
                     );
                   })}
@@ -175,7 +176,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
               <span className="text-sm">Test</span>
               <select data-testid="exc-test" className="inp !w-72" value={testId} onChange={(e) => setTestId(e.target.value)}>
                 <option value="">choose a test…</option>
-                {tests.map((t) => <option key={t.id} value={t.id}>{t.kind === 'flow' ? '🧩 ' : ''}{t.name}{t.exceptions?.length || t.actions.some((a) => a.onError?.length) ? ' ⚡' : ''}</option>)}
+                {tests.map((t) => <option key={t.id} value={t.id}>{t.kind === 'flow' ? 'Shared steps: ' : ''}{t.name}{t.exceptions?.length || t.actions.some((a) => a.onError?.length) ? ' (has rules)' : ''}</option>)}
               </select>
               {testDraft && (
                 <>
@@ -221,7 +222,7 @@ function RuleList({ rules, onChange, canEdit, catalog, flows, allowFlowScope }: 
         <RuleCard key={r.id} rule={r} index={i} count={rules.length} canEdit={canEdit} catalog={catalog} flows={flows} allowFlowScope={allowFlowScope}
           onChange={(p) => edit(i, p)} onRemove={() => onChange(rules.filter((_, k) => k !== i))} onMove={(d) => move(i, d)} />
       ))}
-      {!rules.length && <div className="bg-white border border-dashed border-slate-300 rounded p-3 text-xs text-slate-500" data-testid="exc-empty">No rules at this level: errors go on to the next level. Add one, or start from a template.</div>}
+      {!rules.length && <div className="bg-white border border-dashed border-slate-300 rounded-md p-3 text-xs text-slate-500" data-testid="exc-empty">No rules at this level: errors go on to the next level. Add one, or start from a template.</div>}
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
           <Btn data-testid="exc-add" onClick={() => onChange([...rules, { id: newId(), name: 'New rule', match: {}, action: 'retry', retries: 1 }])}>+ Add rule</Btn>
@@ -242,27 +243,27 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
   const rec = r.recovery ?? [];
   const setRec = (next: RecoveryStep[]) => onChange({ recovery: next.length ? next : undefined });
   return (
-    <div className={`bg-white border rounded p-3 space-y-2 text-xs ${r.disabled ? 'opacity-60 border-slate-200' : 'border-slate-300'}`} data-testid="exc-rule">
+    <div className={`bg-white border rounded-md p-3 space-y-2 text-xs ${r.disabled ? 'opacity-60 border-slate-200' : 'border-slate-300'}`} data-testid="exc-rule">
       <div className="flex items-center gap-2">
         <input type="checkbox" aria-label="Rule on" disabled={!canEdit} checked={!r.disabled} onChange={(e) => onChange({ disabled: !e.target.checked || undefined })} />
-        <span className="text-slate-400 font-mono">{index + 1}</span>
+        <span className="text-slate-500 font-mono">{index + 1}</span>
         <input data-testid="exc-name" className="inp !text-sm font-medium flex-1" disabled={!canEdit} value={r.name} onChange={(e) => onChange({ name: e.target.value })} />
         {canEdit && <>
           <button className="px-1 text-slate-500 disabled:opacity-30" title="Try earlier" disabled={index === 0} onClick={() => onMove(-1)}>↑</button>
           <button className="px-1 text-slate-500 disabled:opacity-30" title="Try later" disabled={index === count - 1} onClick={() => onMove(1)}>↓</button>
-          <button className="px-1 text-red-600" title="Remove" data-testid="exc-remove" onClick={onRemove}>✕</button>
+          <button className="px-1 text-red-600" title="Remove" data-testid="exc-remove" onClick={onRemove} aria-label="Remove"><Icon name="close" /></button>
         </>}
       </div>
-      <div className="grid md:grid-cols-2 gap-3">
+      <div className="grid @3xl:grid-cols-2 gap-3">
         <fieldset className="space-y-1.5">
           <legend className="font-semibold text-slate-700">When</legend>
           <div className="flex flex-wrap gap-1" data-testid="exc-kinds">
             {catalog.kinds.map((k) => (
               <button key={k.kind} type="button" disabled={!canEdit} title={k.hint} aria-pressed={!!m.kinds?.includes(k.kind)} data-kind={k.kind} onClick={() => toggleKind(k.kind)}
-                className={`px-1.5 py-0.5 rounded border text-[11px] ${m.kinds?.includes(k.kind) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300 text-slate-600'}`}>{k.label}</button>
+                className={`px-1.5 py-0.5 rounded-md border text-2xs ${m.kinds?.includes(k.kind) ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-300 text-slate-600'}`}>{k.label}</button>
             ))}
           </div>
-          {!m.kinds?.length && <div className="text-[11px] text-slate-400">No kind picked: any kind of error.</div>}
+          {!m.kinds?.length && <div className="text-2xs text-slate-500">No kind picked: any kind of error.</div>}
           <label className="flex items-center gap-1"><span className="w-20">Error text</span><input data-testid="exc-message" className="inp font-mono !text-xs" disabled={!canEdit} placeholder='contains… or /regex/i' value={m.message ?? ''} onChange={(e) => setMatch({ message: e.target.value })} /></label>
           <label className="flex items-center gap-1"><span className="w-20">Element</span><input data-testid="exc-target" className="inp !text-xs" disabled={!canEdit} placeholder="name or selector contains…" value={m.target ?? ''} onChange={(e) => setMatch({ target: e.target.value })} /></label>
           <label className="flex items-center gap-1"><span className="w-20">Page URL</span><input className="inp font-mono !text-xs" disabled={!canEdit} placeholder="/checkout or /regex/" value={m.url ?? ''} onChange={(e) => setMatch({ url: e.target.value })} /></label>
@@ -308,7 +309,7 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
                     {flows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                   </select>
                 )}
-                {canEdit && <button className="text-red-600 px-1" title="Remove" onClick={() => setRec(rec.filter((_, j) => j !== k))}>✕</button>}
+                {canEdit && <button className="text-red-600 px-1" title="Remove" onClick={() => setRec(rec.filter((_, j) => j !== k))} aria-label="Remove"><Icon name="close" /></button>}
               </div>
             ))}
             {canEdit && rec.length < catalog.limits.recoveryPerRule && (
@@ -344,7 +345,7 @@ function TryIt({ workspaceId, catalog, policy, test, stepIdx }: { workspaceId: s
     } catch (e) { setErr((e as Error).message); }
   };
   return (
-    <section className="bg-white border border-slate-200 rounded p-3 space-y-2 text-xs" data-testid="exc-try">
+    <section className="card p-4 space-y-2 text-xs" data-testid="exc-try">
       <h2 className="text-sm font-semibold text-slate-800">Try an error</h2>
       <p className="text-slate-500">Paste an error from a run to see how it is classified and which rule handles it{test ? ` in "${test.name}" (saved version)` : ''}. Nothing runs.</p>
       <textarea data-testid="exc-try-error" className="inp font-mono !text-xs h-16" value={errorText} onChange={(e) => setErrorText(e.target.value)} />
@@ -353,10 +354,10 @@ function TryIt({ workspaceId, catalog, policy, test, stepIdx }: { workspaceId: s
         {stepIdx === undefined && <label className="flex items-center gap-1">Element <input className="inp !w-44 !text-xs" value={target} placeholder="e.g. Accept cookies" onChange={(e) => setTarget(e.target.value)} /></label>}
         <Btn data-testid="exc-try-btn" onClick={() => void go()}>Explain</Btn>
       </div>
-      {err && <div className="text-red-700">⚠ {err}</div>}
+      {err && <div className="text-red-700"><Icon name="warn" /> {err}</div>}
       {res && (
         <div className="space-y-1" data-testid="exc-try-result">
-          <div>Classified as: {res.kinds.map((k) => <span key={k} className="mr-1 px-1.5 rounded bg-slate-100">{kindLabel[k] ?? k}</span>)}</div>
+          <div>Classified as: {res.kinds.map((k) => <span key={k} className="mr-1 px-1.5 rounded-md bg-slate-100">{kindLabel[k] ?? k}</span>)}</div>
           <div data-testid="exc-try-decision" className="font-medium">
             Decided by the {res.decision.level === 'builtin' ? 'built-in' : res.decision.level} level: "{res.decision.ruleName}" → {res.decision.action}
             {res.decision.recovery.length ? ` after: ${res.decision.recovery.map((s) => RECOVERY_LABEL[s.do].toLowerCase()).join(', ')}` : ''}
@@ -364,7 +365,7 @@ function TryIt({ workspaceId, catalog, policy, test, stepIdx }: { workspaceId: s
           </div>
           <ol className="list-decimal ml-5 text-slate-600">
             {res.levels.map((l) => (
-              <li key={l.level + l.source}>{l.source}: {l.rules.map((r) => <span key={r.id} className={`mr-1 ${r.matches ? (r.id === res.decision.ruleId ? 'text-emerald-700 font-semibold' : 'text-indigo-700') : 'text-slate-400 line-through'}`}>{r.name}</span>)}</li>
+              <li key={l.level + l.source}>{l.source}: {l.rules.map((r) => <span key={r.id} className={`mr-1 ${r.matches ? (r.id === res.decision.ruleId ? 'text-emerald-700 font-semibold' : 'text-indigo-700') : 'text-slate-500 line-through'}`}>{r.name}</span>)}</li>
             ))}
           </ol>
         </div>
@@ -387,7 +388,7 @@ function LastRunExceptions({ testId, test, refreshKey }: { testId: string; test:
   });
   walk(ex.steps, test.actions, '');
   return (
-    <section className="bg-white border border-slate-200 rounded p-3 text-xs space-y-1" data-testid="exc-last-run">
+    <section className="card p-4 text-xs space-y-1" data-testid="exc-last-run">
       <h2 className="text-sm font-semibold text-slate-800">Last run ({ex.status}, {new Date(ex.startedAt).toLocaleString()})</h2>
       {!rows.length ? <p className="text-slate-500">No errors were handled in the last run.</p> : (
         <table className="w-full">

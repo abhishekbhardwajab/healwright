@@ -632,6 +632,8 @@ extension/                    Chrome extension (MV3): bridge, service worker, po
 scripts/build-extension.ts    builds dist/extension (bundles the shared recorder code)
 web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
 web/src/nav.tsx               sidebar, hash routes (#/tests, #/runs, ...), menus
+web/src/index.css             design tokens and shared styles (docs/DESIGN.md: how the studio should look)
+web/src/icons.tsx             icons by meaning, the logo
 web/src/pages/                Get started, Tests, Runs and Run in CI pages
 scripts/demo-dashboard.ts     studio with made-up history, for demos
 scripts/demo-screenshots.ts   README screenshots from made-up team data (docs/screenshots/demo)

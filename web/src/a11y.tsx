@@ -11,7 +11,7 @@ const IMPACT_STYLE: Record<A11yImpact, string> = {
 const IMPACTS: A11yImpact[] = ['critical', 'serious', 'moderate', 'minor'];
 
 export function ImpactBadge({ impact }: { impact: A11yImpact }) {
-  return <span className={`px-1.5 rounded text-[10px] uppercase ${IMPACT_STYLE[impact]}`}>{impact}</span>;
+  return <span className={`px-1.5 rounded-md text-3xs uppercase ${IMPACT_STYLE[impact]}`}>{impact}</span>;
 }
 
 /** Accessibility results of a run: violations by rule with WCAG context, AI help on request, and what still needs a person. */
@@ -29,7 +29,7 @@ export function A11yPanel({ report, aiEnabled, canExplain, onExplain }: {
     try { await onExplain(id); } finally { setBusy(null); }
   };
   return (
-    <div className="border border-sky-200 bg-sky-50 rounded p-2 space-y-2" data-testid="a11y-panel">
+    <div className="border border-sky-200 bg-sky-50 rounded-md p-2 space-y-2" data-testid="a11y-panel">
       <div className="flex items-center gap-2 flex-wrap">
         <span className="font-medium text-sky-900">Accessibility · {report.standardLabel}</span>
         <span className="text-xs text-slate-600" data-testid="a11y-summary">
@@ -44,8 +44,8 @@ export function A11yPanel({ report, aiEnabled, canExplain, onExplain }: {
         )}
       </div>
       {!!t.nodes && (
-        <div className="flex gap-1 text-[11px]">
-          {IMPACTS.filter((i) => t[i]).map((i) => <span key={i} className={`px-1.5 rounded ${IMPACT_STYLE[i]}`}>{t[i]} {i}</span>)}
+        <div className="flex gap-1 text-2xs">
+          {IMPACTS.filter((i) => t[i]).map((i) => <span key={i} className={`px-1.5 rounded-md ${IMPACT_STYLE[i]}`}>{t[i]} {i}</span>)}
         </div>
       )}
       {shown.map((v) => <ViolationCard key={v.id} v={v} busy={busy === v.id} canExplain={canExplain && aiEnabled && !!onExplain} onExplain={() => explain(v.id)} />)}
@@ -54,12 +54,12 @@ export function A11yPanel({ report, aiEnabled, canExplain, onExplain }: {
           <b>Needs a person to check:</b> {report.needsReview.map((r) => `${r.help}${r.wcag.length ? ` (WCAG ${r.wcag.join(', ')})` : ''}`).join(' · ')}
         </div>
       )}
-      <p className="text-[11px] text-slate-500">
+      <p className="text-2xs text-slate-500">
         Automated checks catch roughly a third of WCAG problems.{' '}
         <button className="underline" onClick={() => setShowManual(!showManual)} data-testid="a11y-manual-toggle">{showManual ? 'Hide' : 'Show'} the manual checklist</button>
       </p>
       {showManual && (
-        <ul className="text-[11px] text-slate-700 list-disc pl-4 max-h-56 overflow-auto" data-testid="a11y-manual">
+        <ul className="text-2xs text-slate-700 list-disc pl-4 max-h-56 overflow-auto" data-testid="a11y-manual">
           {manualChecklist().map((c) => <li key={c.id}><b>{c.id} {c.name}</b> ({c.level}{c.new22 ? ', new in 2.2' : ''}): {c.manualCheck}</li>)}
         </ul>
       )}
@@ -71,7 +71,7 @@ function ViolationCard({ v, busy, canExplain, onExplain }: { v: A11yViolation; b
   const crits = v.wcag.map((id) => criterion(id)).filter((c) => !!c);
   const c = crits[0];
   return (
-    <div className="bg-white border border-sky-100 rounded p-2 text-xs space-y-1" data-testid="a11y-violation" data-rule={v.id}>
+    <div className="bg-white border border-sky-100 rounded-md p-2 text-xs space-y-1" data-testid="a11y-violation" data-rule={v.id}>
       <div className="flex items-center gap-2">
         <ImpactBadge impact={v.impact} />
         <b className="truncate">{v.help}</b>
@@ -90,8 +90,8 @@ function ViolationCard({ v, busy, canExplain, onExplain }: { v: A11yViolation; b
             <li key={i} className="border-l-2 border-slate-200 pl-2">
               <div className="font-mono truncate" title={n.target}>{n.target}</div>
               <div className="text-slate-500 truncate" title={n.url}>{n.stepIndex >= 0 ? `after step ${n.stepIndex + 1} · ` : ''}{n.url}</div>
-              <pre className="whitespace-pre-wrap break-all bg-slate-50 p-1 rounded text-[10px]">{n.html}</pre>
-              {n.failureSummary && <pre className="whitespace-pre-wrap text-[10px] text-slate-600">{n.failureSummary}</pre>}
+              <pre className="whitespace-pre-wrap break-all bg-slate-50 p-1 rounded-md text-3xs">{n.html}</pre>
+              {n.failureSummary && <pre className="whitespace-pre-wrap text-3xs text-slate-600">{n.failureSummary}</pre>}
             </li>
           ))}
           {v.nodeCount > v.nodes.length && <li className="text-slate-500">+{v.nodeCount - v.nodes.length} more</li>}
@@ -102,7 +102,7 @@ function ViolationCard({ v, busy, canExplain, onExplain }: { v: A11yViolation; b
           <div><b>{v.ai.model}:</b> {v.ai.explanation}</div>
           <div className="text-slate-600">{v.ai.whoIsAffected}</div>
           <ol className="list-decimal pl-4">{v.ai.fixSteps.map((s, i) => <li key={i}>{s}</li>)}</ol>
-          {v.ai.codeExample && <pre className="whitespace-pre-wrap bg-white p-1 rounded text-[10px]">{v.ai.codeExample}</pre>}
+          {v.ai.codeExample && <pre className="whitespace-pre-wrap bg-white p-1 rounded-md text-3xs">{v.ai.codeExample}</pre>}
           {v.ai.falsePositive && <div className="italic text-amber-800">Possible false positive: {v.ai.falsePositive}</div>}
         </div>
       ) : canExplain && (

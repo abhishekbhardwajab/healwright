@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
 import { aiApi, api, connectWs, teamApi, type ActivityEvent, type CodegenResult, type ExportFormat, type BrowserInfo, type ChannelInfo, type Comment, type EditProposal, type Me } from './api';
@@ -397,7 +398,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   return (
     <FeatureProvider value={on}>
     <McpToolsProvider tools={mcpTools}>
-    <div className="h-full flex text-slate-800">
+    <div className="flex h-full overflow-hidden text-slate-800">
       <Sidebar page={page} go={go} recording={recording}
         workspaceSlot={<WorkspaceSwitcher workspaces={me.workspaces} current={current} onChange={switchWorkspace} onCreate={createWorkspace} />}
         items={{
@@ -407,16 +408,16 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           ...Object.fromEntries(Object.entries(PAGE_FEATURE).filter(([p]) => p !== 'start').map(([p, id]) => [p, { hidden: !current || !on(id) }])),
         }}
         extra={[
-          ...(current && canEdit && on('alerts') ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: '🔔', hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
-          ...(me.mode !== 'none' && current ? [{ onClick: () => setDialog('team'), testid: 'members-btn', label: 'Members', icon: '👥', hint: 'Workspace members' }] : []),
+          ...(current && canEdit && on('alerts') ? [{ onClick: () => setDialog('alerts'), testid: 'alerts-btn', label: 'Alerts', icon: 'alerts' as const, hint: 'Send failures, flaky tests and AI fixes to Slack, Teams or Jira' }] : []),
+          ...(me.mode !== 'none' && current ? [{ onClick: () => setDialog('team'), testid: 'members-btn', label: 'Members', icon: 'members' as const, hint: 'Workspace members' }] : []),
         ]} />
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* slim top bar: where you are, errors, the account menu */}
-        <header className="flex items-center gap-3 px-4 py-1.5 bg-white border-b border-slate-200 min-h-11">
-          <span className="text-sm text-slate-500 truncate" data-testid="breadcrumb">{current?.name}<span className="mx-1.5 text-slate-300">/</span><span className="text-slate-800 font-medium">{PAGE_INFO[page].label}</span></span>
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 px-4">
+          <span className="truncate text-xs text-slate-500" data-testid="breadcrumb">{current?.name}<span className="mx-1.5 text-slate-300">/</span><span className="text-slate-800 font-medium">{PAGE_INFO[page].label}</span></span>
           <div className="flex-1" />
-          {error && <span role="alert" className="text-xs text-red-700 max-w-md truncate flex items-center gap-1" title={error}>⚠ {error}<button aria-label="Dismiss error" className="text-slate-400 hover:text-slate-700" onClick={() => setError(null)}>✕</button></span>}
+          {error && <span role="alert" className="text-xs text-red-700 max-w-md truncate flex items-center gap-1" title={error}><Icon name="warn" /> {error}<button aria-label="Dismiss error" className="text-slate-500 hover:text-slate-700" onClick={() => setError(null)}><Icon name="close" /></button></span>}
           <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
         </header>
         {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}
@@ -467,54 +468,55 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         )}
 
       {/* The recorder stays mounted on other pages, so a recording or a run keeps going while you look around. */}
-      <div className={page === 'studio' || !current ? 'flex-1 min-h-0 flex flex-col' : 'hidden'} data-testid="studio-page">
+      <div className={page === 'studio' || !current ? '@container flex-1 min-h-0 flex flex-col overflow-y-auto' : 'hidden'} data-testid="studio-page">
         {/* test toolbar: which test, its name, and what you can do with it */}
-        <div className="flex items-center gap-2 px-3 pt-3">
-          <select data-testid="test-select" className="inp !w-56 min-w-0" value={draft.id ?? ''} onChange={(e) => loadTest(e.target.value)} aria-label="Open a test">
+        <div className="flex flex-wrap items-center gap-2 px-3 pt-3">
+          <select data-testid="test-select" className="inp max-w-56 flex-1 basis-36" value={draft.id ?? ''} onChange={(e) => loadTest(e.target.value)} aria-label="Open a test">
             <option value="">{canEdit ? '+ New test' : '(choose a test)'}</option>
             {tests.filter((t) => t.kind !== 'flow').map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            {tests.some((t) => t.kind === 'flow') && <optgroup label="🧩 Shared steps">{tests.filter((t) => t.kind === 'flow').map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
+            {tests.some((t) => t.kind === 'flow') && <optgroup label="Shared steps">{tests.filter((t) => t.kind === 'flow').map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
           </select>
-          <input data-testid="test-name" className="inp !w-64 min-w-0" value={draft.name} readOnly={!canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Test name" />
+          <input data-testid="test-name" className="inp max-w-72 flex-1 basis-40 font-medium" value={draft.name} readOnly={!canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} aria-label="Test name" />
           <Btn disabled={!canEdit} onClick={guard(async () => { await saveDraft(); })} title="Save the test">Save</Btn>
           <Btn data-testid="share" disabled={!draft.id || recording || !canEdit} onClick={() => setDialog('share')} title="Copy or move this test to another workspace">Share</Btn>
-          <MenuButton label="More ▾" testid="test-more">{(close) => <>
+          <MenuButton label="More" icon="more" testid="test-more">{(close) => <>
             <MenuItem disabled={!draft.id || !canEdit} onClick={() => { close(); guard(async () => { const c = await api.cloneTest(draft.id!); await refreshTests(); setDraft(c); })(); }}>Clone</MenuItem>
             <MenuItem disabled={!draft.id} onClick={() => { close(); window.open(`/api/tests/${draft.id}/export?format=json`); }}>Export JSON</MenuItem>
             {canEdit && <label role="menuitem" className="block w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 cursor-pointer">Import JSON…<input type="file" accept=".json" className="hidden" onChange={(e) => { close(); if (e.target.files?.[0]) importJson(e.target.files[0]); }} /></label>}
             <MenuItem testid="test-delete" danger disabled={!draft.id || recording || !canEdit} onClick={() => { close(); setConfirmDelete(true); }}>Delete test…</MenuItem>
           </>}</MenuButton>
-          <div className="flex-1" />
-          <span className="text-xs text-slate-500 hidden xl:inline">{draft.id ? `${draft.actions.length} steps` : 'Not saved yet'}</span>
+          <div className="hidden flex-1 @4xl:block" />
+          <span className="hidden text-xs text-slate-500 @5xl:inline">{draft.id ? `${draft.actions.length} steps` : 'Not saved yet'}</span>
           {current && on('environments') && <EnvRunPicker workspaceId={current.id} refreshKey={envVersion + (page === 'studio' ? 1 : 0)} value={runEnv.id} confirmed={runEnv.confirmed} onChange={(id, confirmed) => setRunEnv({ id, confirmed })} />}
-          <Btn data-testid="run" variant="primary" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()} title="Save and replay the whole test">▶ Run test</Btn>
+          <Btn data-testid="run" variant="primary" disabled={!canEdit || !draft.actions.length || exec?.status === 'running'} onClick={() => run()} title="Save and replay the whole test"><Icon name="play" /> Run test</Btn>
         </div>
-      <div className="flex-1 min-h-0 flex gap-3 p-3">
+      {/* side by side when there is room for both, one above the other when there is not */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 @max-4xl:flex-none @4xl:flex-row">
         {/* browser preview */}
-        <section className="flex-[3] min-w-0 flex flex-col gap-2 bg-white rounded-lg border border-slate-200 p-2">
-          <div className="flex items-center gap-1">
-            <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goBack')} title="Back">◀</Btn>
-            <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goForward')} title="Forward">▶</Btn>
-            <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'reload')} title="Reload">⟳</Btn>
-            <form className="flex-1 flex" onSubmit={(e) => { e.preventDefault(); if (sessionId) void api.navigate(sessionId, isNative ? deepLink : url).catch((er) => setError(er.message)); else startRecording(); }}>
+        <section className="card flex min-h-0 min-w-0 flex-[3] flex-col gap-2 p-2 @max-4xl:h-[26rem] @max-4xl:flex-none">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goBack')} title="Back" aria-label="Back" className="btn-icon"><Icon name="back" /></Btn>
+            <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'goForward')} title="Forward" aria-label="Forward" className="btn-icon"><Icon name="forward" /></Btn>
+            <Btn disabled={!recording} onClick={() => sessionId && api.history(sessionId, 'reload')} title="Reload" aria-label="Reload" className="btn-icon"><Icon name="reload" /></Btn>
+            <form className="flex min-w-0 flex-1 basis-44" onSubmit={(e) => { e.preventDefault(); if (sessionId) void api.navigate(sessionId, isNative ? deepLink : url).catch((er) => setError(er.message)); else startRecording(); }}>
               {isNative
                 ? <input data-testid="url" className="inp font-mono" value={deepLink} placeholder="Optional deep link, e.g. myapp://cart (press Enter to open)" onChange={(e) => setDeepLink(e.target.value)} aria-label="Deep link" />
                 : <input data-testid="url" className="inp font-mono" value={url} onChange={(e) => setUrl(e.target.value)} aria-label="URL" />}
             </form>
             {!recording && <TargetPicker value={targetOf(draft)} devices={devices} disabled={!canEdit} onChange={changeTarget} onAppSettings={() => setDialog('app')} />}
             {!recording && !draft.device && draft.platform !== 'android' && draft.platform !== 'ios' && (
-              <label className={`flex items-center gap-1 text-xs whitespace-nowrap px-1 ${liveAvailable ? '' : 'text-slate-400'}`}
+              <label className={`flex items-center gap-1 text-xs whitespace-nowrap px-1 ${liveAvailable ? '' : 'text-slate-500'}`}
                 title={liveAvailable ? 'Record in a real browser window on this computer. Use it like a normal browser: address bar, tabs and back/forward are recorded too.' : 'Needs a display: run the studio on your desktop, or with xvfb-run on a server.'}>
                 <input data-testid="live-toggle" type="checkbox" disabled={!liveAvailable} checked={liveWanted && liveAvailable} onChange={(e) => setLiveWanted(e.target.checked)} /> Live window
               </label>
             )}
-            {!recording && <Btn data-testid="record" variant="danger" disabled={!canEdit || draft.platform === 'windows'} title={draft.platform === 'windows' ? 'Windows apps are recorded on Windows with: healwright desktop record --app <exe>' : undefined} onClick={startRecording}>● Record</Btn>}
-            {!recording && canEdit && on('windows') && !draft.id && draft.platform !== 'windows' && !draft.actions.length && <Btn data-testid="new-windows-test" onClick={() => setDraft({ ...EMPTY, name: 'Untitled Windows test', platform: 'windows', app: { capabilities: { app: '' } } })} title="Test a Windows desktop app through WinAppDriver or Appium">🪟 Windows app</Btn>}
-            {recording && mode === 'record' && <Btn onClick={() => setRecMode('paused')}>❚❚ Pause</Btn>}
-            {recording && mode === 'paused' && <Btn onClick={() => setRecMode('record')}>● Resume</Btn>}
-            {recording && on('visual') && <Btn data-testid="snapshot-page" title="Compare the page with an approved screenshot when the test runs" onClick={() => guard(() => addSnapshot())()}>📸 Snapshot</Btn>}
-            {recording && <Btn data-testid="assert-mode" onClick={() => setRecMode(mode === 'assert' ? 'record' : 'assert')}>{mode === 'assert' ? 'Cancel pick' : '✔ Add assertion'}</Btn>}
-            {recording && <Btn data-testid="stop" variant="primary" onClick={stopRecording}>■ Stop</Btn>}
+            {!recording && <Btn data-testid="record" variant="danger" disabled={!canEdit || draft.platform === 'windows'} title={draft.platform === 'windows' ? 'Windows apps are recorded on Windows with: healwright desktop record --app <exe>' : undefined} onClick={startRecording}><Icon name="record" /> Record</Btn>}
+            {!recording && canEdit && on('windows') && !draft.id && draft.platform !== 'windows' && !draft.actions.length && <Btn data-testid="new-windows-test" onClick={() => setDraft({ ...EMPTY, name: 'Untitled Windows test', platform: 'windows', app: { capabilities: { app: '' } } })} title="Test a Windows desktop app through WinAppDriver or Appium"><Icon name="windows" /> Windows app</Btn>}
+            {recording && mode === 'record' && <Btn onClick={() => setRecMode('paused')}><Icon name="pause" /> Pause</Btn>}
+            {recording && mode === 'paused' && <Btn onClick={() => setRecMode('record')}><Icon name="record" /> Resume</Btn>}
+            {recording && on('visual') && <Btn data-testid="snapshot-page" title="Compare the page with an approved screenshot when the test runs" onClick={() => guard(() => addSnapshot())()}><Icon name="camera" /> Snapshot</Btn>}
+            {recording && <Btn data-testid="assert-mode" onClick={() => setRecMode(mode === 'assert' ? 'record' : 'assert')}>{mode === 'assert' ? 'Cancel pick' : <><Icon name="target" /> Add assertion</>}</Btn>}
+            {recording && <Btn data-testid="stop" variant="primary" onClick={stopRecording}><Icon name="stop" /> Stop</Btn>}
           </div>
           {tabs.length > 1 && (
             <div className="flex gap-1">
@@ -529,20 +531,20 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             <StepPlayback frames={playback.frames} source={playback.source} live={playback.source === 'run' && runOfDraft?.status === 'running'}
               selected={shot} onSelect={setShot} onClose={() => setPlaybackHidden(true)} />
           ) : <BrowserView sessionId={sessionId} viewport={viewport} send={ws.send} mode={mode} live={sessionLive} windowClosed={windowClosed} touch={sessionTouch} registerFrameSink={registerFrameSink} />}
-          <div className="text-[11px] text-slate-500 flex gap-3">
+          <div className="flex shrink-0 gap-3 px-1 text-2xs text-slate-500">
             <span>Status: <b data-testid="rec-status">{recording ? (mode === 'record' ? 'Recording' : mode === 'paused' ? 'Paused' : mode === 'assert' ? 'Picking element' : mode) : 'Idle'}</b>{recording && sessionLive ? ' in live window' : ''}</span>
             {log.length > 0 && <span className="truncate">{log[log.length - 1]}</span>}
           </div>
         </section>
 
         {/* side panel */}
-        <section className="flex-[2] min-w-[380px] flex flex-col bg-white rounded-lg border border-slate-200 overflow-hidden">
-          <div className="flex items-center border-b border-slate-200">
+        <section className="card flex min-h-0 min-w-0 flex-[2] flex-col overflow-hidden @max-4xl:h-[32rem] @max-4xl:flex-none @4xl:min-w-[400px]">
+          <div className="tabs shrink-0 px-1" role="tablist" aria-label="Test details">
             {(['steps', 'results', 'code', 'ai', 'doctor', 'comments', 'activity'] as const).filter(tabOn).map((p) => (
               <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} title={TAB_HINT[p]} aria-label={p === 'comments' ? 'Comments' : undefined}
-                className={`px-3 py-2 text-sm capitalize whitespace-nowrap ${shownPanel === p ? 'border-b-2 border-indigo-600 font-medium' : 'text-slate-500 hover:text-slate-800'}`}>
-                {p === 'ai' ? '✨ AI' : p === 'comments' ? '💬' : p === 'activity' ? 'Activity' : p === 'doctor' ? <span className={doctor.score >= 85 ? '' : doctor.score >= 60 ? 'text-amber-600' : 'text-red-600'}>🩺 {draft.actions.length ? doctor.score : ''}</span> : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
-                {p === 'results' && exec?.testId === draft.id && exec?.status && exec.status !== 'running' && <span aria-hidden className={`ml-1 inline-block w-1.5 h-1.5 rounded-full align-middle ${exec.status === 'passed' ? 'bg-emerald-500' : 'bg-red-500'}`} />}
+                role="tab" aria-selected={shownPanel === p} className="tab !px-2.5 capitalize">
+                {p === 'ai' ? <><Icon name="sparkle" /> AI</> : p === 'comments' ? <Icon name="comment" size={15} /> : p === 'activity' ? 'Activity' : p === 'doctor' ? <span className={`contents ${doctor.score >= 85 ? '' : doctor.score >= 60 ? 'text-amber-600' : 'text-red-600'}`}><span className="inline-flex items-center gap-1"><Icon name="doctor" size={15} /> {draft.actions.length ? doctor.score : ''}</span></span> : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
+                {p === 'results' && exec?.testId === draft.id && exec?.status && exec.status !== 'running' && <span aria-hidden className={`inline-block size-1.5 rounded-full ${exec.status === 'passed' ? 'bg-emerald-500' : 'bg-red-500'}`} />}
               </button>
             ))}
           </div>
@@ -565,7 +567,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                 />
                 {draft.actions.length === 0 && <EmptySteps canEdit={canEdit} recording={recording} />}
                 {canEdit && <div className="p-3 border-t border-slate-100 flex flex-wrap gap-2 items-center">
-                  <MenuButton label="+ Add step ▾" testid="add-step">{(close) => <>
+                  <MenuButton label="Add step" testid="add-step">{(close) => <>
                     {!isNative && <MenuItem onClick={() => { close(); setPageAssert(true); }}>Check the URL or page title</MenuItem>}
                     {!isNative && on('api') && <MenuItem testid="add-api" onClick={() => {
                       close();
@@ -585,7 +587,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                     {(isNative || draft.device) && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'swipe', direction: 'up', distance: 400, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Swipe up</MenuItem>}
                     {isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'timeout', ms: 1000, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Wait 1 second</MenuItem>}
                   </>}</MenuButton>
-                  <span className="text-[11px] text-slate-500">Hover a step to edit, replay, add a check after it or comment.</span>
+                  <span className="text-2xs text-slate-500">Hover a step to edit, replay, add a check after it or comment.</span>
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
                 {(on('data') || !!draft.dataRows?.length) && <DataRowsEditor value={draft.dataRows ?? []} readOnly={!canEdit} onError={setError} onChange={(dataRows) => { setDraft({ ...draft, dataRows }); if (draft.id) void api.updateTest(draft.id, { dataRows }); }} />}
@@ -678,8 +680,8 @@ function EmptySteps({ canEdit, recording }: { canEdit: boolean; recording: boole
           <p className="font-medium text-slate-800">Record a test in three steps</p>
           <ol className="list-decimal pl-5 space-y-1 text-xs">
             <li>Type the address of the page you want to test in the URL bar.</li>
-            <li>Press <b>● Record</b> and use the page like a user would.</li>
-            <li>Press <b>✔ Add assertion</b> and click what should be on screen, then <b>■ Stop</b>. The test is saved.</li>
+            <li>Press <b>Record</b> and use the page like a user would.</li>
+            <li>Press <b>Add assertion</b> and click what should be on screen, then <b>Stop</b>. The test is saved.</li>
           </ol>
           <p className="text-xs text-slate-500">Or open an existing test from the list above, or from the Tests page.</p>
         </>}
@@ -691,7 +693,7 @@ function SelectOptions({ sel, onPick }: { sel: { options: { value: string; label
   const [chosen, setChosen] = useState<string[]>(sel.options.filter((o) => o.selected).map((o) => o.value));
   if (!sel.multiple) {
     return (
-      <ul className="divide-y border rounded" data-testid="select-options">
+      <ul className="divide-y border rounded-md" data-testid="select-options">
         {sel.options.map((o) => (
           <li key={o.value}><button disabled={o.disabled} className={`w-full text-left px-3 py-1.5 text-sm hover:bg-indigo-50 ${o.selected ? 'font-semibold' : ''}`} onClick={() => onPick([o.value])}>{o.label || '(empty)'}</button></li>
         ))}
@@ -716,7 +718,7 @@ function PickAssertion({ pick, onAdd, onClose, onSnapshot }: { pick: { target: E
     <Modal title={`Add assertion on ${pick.target.role ?? pick.target.tagName.toLowerCase()} "${pick.target.accessibleName ?? pick.target.text ?? ''}"`} onClose={onClose}>
       <AssertionFields value={as} hasTarget onChange={setAs} />
       <div className="flex justify-end gap-2">
-        {onSnapshot && <Btn data-testid="snapshot-element" title="Compare this element with an approved screenshot instead" onClick={onSnapshot}>📸 Visual snapshot instead</Btn>}
+        {onSnapshot && <Btn data-testid="snapshot-element" title="Compare this element with an approved screenshot instead" onClick={onSnapshot}><Icon name="camera" /> Visual snapshot instead</Btn>}
         <div className="flex-1" />
         <Btn onClick={onClose}>Cancel</Btn><Btn data-testid="assert-add" variant="primary" onClick={() => onAdd(as)}>Add assertion</Btn>
       </div>
@@ -751,7 +753,7 @@ function VariablesEditor({ value, onChange }: { value: Record<string, string>; o
   return (
     <details className="px-3 py-2 border-t border-slate-100">
       <summary className="text-xs text-slate-600 cursor-pointer">Test data variables ({Object.keys(value).length})</summary>
-      <p className="text-[11px] text-slate-500 my-1">One <code>name=value</code> per line. Use <code>{'${name}'}</code> inside typed values. Exported code reads <code>process.env.NAME</code> first.</p>
+      <p className="text-2xs text-slate-500 my-1">One <code>name=value</code> per line. Use <code>{'${name}'}</code> inside typed values. Exported code reads <code>process.env.NAME</code> first.</p>
       {on('data') && <GeneratorHelp />}
       <textarea className="inp font-mono text-xs h-20" value={text} onChange={(e) => setText(e.target.value)} onBlur={() => onChange(Object.fromEntries(text.split('\n').map((l) => l.split('=')).filter((p) => p[0]?.trim()).map(([k, ...v]) => [k.trim(), v.join('=')])))} />
     </details>
@@ -761,7 +763,7 @@ function VariablesEditor({ value, onChange }: { value: Record<string, string>; o
 /** Fresh values on every run, so tests do not clash with data an earlier run created. */
 function GeneratorHelp() {
   return (
-    <details className="text-[11px] text-slate-600 mb-1" data-testid="generator-help">
+    <details className="text-2xs text-slate-600 mb-1" data-testid="generator-help">
       <summary className="cursor-pointer">Generated data: <code>{'${fake.email}'}</code>, <code>{'${unique}'}</code>, <code>{'${date:+3d}'}</code>…</summary>
       <p className="text-slate-500 my-1">Type these into any value or expected text. Each run gets new values; the same expression gives the same value within a run, so a later check can match what was typed. Add <code>#name</code> for a second one: <code>{'${fake.email#manager}'}</code>.</p>
       <table className="w-full"><tbody>
@@ -784,10 +786,10 @@ function DataRowsEditor({ value, onChange, readOnly, onError }: { value: Array<R
   return (
     <details className="px-3 py-2 border-t border-slate-100" data-testid="data-rows">
       <summary className="text-xs text-slate-600 cursor-pointer">Data rows ({value.length ? `${value.length} run${value.length > 1 ? 's' : ''}` : 'off'})</summary>
-      <p className="text-[11px] text-slate-500 my-1">Run this test once per row. First line: column names; use them as <code>{'${column}'}</code>. CI runs every row; in the studio, pick one in the run options below.</p>
+      <p className="text-2xs text-slate-500 my-1">Run this test once per row. First line: column names; use them as <code>{'${column}'}</code>. CI runs every row; in the studio, pick one in the run options below.</p>
       <textarea data-testid="data-rows-csv" readOnly={readOnly} className="inp font-mono text-xs h-24" placeholder={'role,email\nadmin,admin@example.com\nviewer,${fake.email}'} value={text} onChange={(e) => setText(e.target.value)}
         onBlur={() => { if (readOnly) return; try { onChange(text.trim() ? parseCsv(text) : []); } catch (e) { onError((e as Error).message); } }} />
-      {value.length > 0 && <div className="text-[11px] text-slate-500">Columns: {cols.map((c) => <code key={c} className="mr-1">{'${' + c + '}'}</code>)}</div>}
+      {value.length > 0 && <div className="text-2xs text-slate-500">Columns: {cols.map((c) => <code key={c} className="mr-1">{'${' + c + '}'}</code>)}</div>}
     </details>
   );
 }
@@ -841,7 +843,7 @@ function RunOptions({ value, onChange, liveAvailable, rows, browsers, channels, 
         {rows.length > 0 && <Field label="Data row"><select data-testid="run-data-row" className="inp" value={value.dataRow ?? 0} onChange={(e) => onChange({ ...value, dataRow: Number(e.target.value) })}>{rows.map((r, i) => <option key={i} value={i}>{rowLabel(r, i)}</option>)}</select></Field>}
         {devices && on('phones') && <RunDeviceField value={value.device} devices={devices} onChange={(device) => onChange({ ...value, device })} />}
         <Field label="Pause between steps (ms)"><input data-testid="step-delay" className="inp" type="number" min={0} step={100} value={value.stepDelayMs ?? 0} onChange={(e) => onChange({ ...value, stepDelayMs: Math.max(0, Number(e.target.value)) })} /></Field>
-        <label className={`flex items-center gap-1 text-xs ${liveAvailable ? '' : 'text-slate-400'}`} title={liveAvailable ? 'Watch the replay in a real browser window' : 'Needs a display'}>
+        <label className={`flex items-center gap-1 text-xs ${liveAvailable ? '' : 'text-slate-500'}`} title={liveAvailable ? 'Watch the replay in a real browser window' : 'Needs a display'}>
           <input data-testid="run-live" type="checkbox" disabled={!liveAvailable} checked={value.headless === false && liveAvailable} onChange={(e) => onChange({ ...value, headless: e.target.checked ? false : undefined })} /> Run in a live browser window
         </label>
         <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={!!value.continueOnFailure} onChange={(e) => onChange({ ...value, continueOnFailure: e.target.checked })} /> Continue on failure</label>
@@ -865,8 +867,8 @@ function DesktopAppCard({ draft, canEdit, onChange }: { draft: Draft; canEdit: b
   };
   const str = (k: string) => (typeof caps[k] === 'string' ? (caps[k] as string) : '');
   return (
-    <div data-testid="desktop-app" className="flex-1 rounded border border-slate-200 bg-slate-50 p-4 text-sm space-y-3 overflow-auto">
-      <div className="font-medium">🪟 Windows desktop test</div>
+    <div data-testid="desktop-app" className="flex-1 rounded-md border border-slate-200 bg-slate-50 p-4 text-sm space-y-3 overflow-auto">
+      <div className="font-medium"><Icon name="windows" /> Windows desktop test</div>
       <p className="text-xs text-slate-600">Runs through a Windows driver (WinAppDriver, or Appium with the Windows or NovaWindows driver) that the studio reaches at its WINDOWS_DRIVER_URL. The studio only launches apps listed in WINDOWS_APPS.</p>
       <label className="block text-xs">App (exe path or UWP app id)
         <input data-testid="desktop-app-path" className="inp font-mono mt-1" readOnly={!canEdit} placeholder="C:\\Windows\\System32\\notepad.exe" value={str('app')} onChange={(e) => set('app', e.target.value)} />
@@ -879,7 +881,7 @@ function DesktopAppCard({ draft, canEdit, onChange }: { draft: Draft; canEdit: b
       </label>
       <div className="text-xs text-slate-600 space-y-1">
         <div>Record on a Windows machine, then import the JSON here:</div>
-        <code className="block bg-white border border-slate-200 rounded px-2 py-1">npx healwright desktop record --app {str('app') || 'C:\\path\\to\\app.exe'} --out test.json</code>
+        <code className="block card px-2 py-1">npx healwright desktop record --app {str('app') || 'C:\\path\\to\\app.exe'} --out test.json</code>
         <div>Locators are UI Automation ones (AutomationId, control type + Name, Name, ClassName, XPath), and self-healing works the same as for web tests.</div>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import type { Action, TestCase } from '@model/actions';
@@ -33,8 +34,8 @@ export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onU
   const normal = tests.filter((t) => t.kind !== 'flow');
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50 p-4" data-testid="flows-page">
-      <div className="max-w-5xl mx-auto space-y-4">
+    <div className="page" data-testid="flows-page">
+      <div className="page-body">
         <PageHeader page="flows">
           {canEdit && !!data?.savedSessions && <Btn data-testid="flows-forget" onClick={act(() => flowsApi.forgetSessions(workspace.id), 'Saved sign-ins forgotten: the next runs sign in again')} title="After a password change, or to test the sign-in itself">Forget {data.savedSessions} saved sign-in(s)</Btn>}
         </PageHeader>
@@ -43,16 +44,16 @@ export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onU
           the shared steps once and every test that uses them is fixed. Turn on <b>Reuse sign-in</b> and only the first test of a run signs in:
           the others start already signed in, which makes a suite much faster.
         </p>
-        {error && <div className="text-xs text-red-700" data-testid="flows-error">⚠ {error}</div>}
+        {error && <div className="text-xs text-red-700" data-testid="flows-error"><Icon name="warn" /> {error}</div>}
         {notice && <div className="text-xs text-emerald-700" data-testid="flows-notice">{notice}</div>}
 
         {canEdit && <ExtractBox tests={normal} draft={draft} onDone={(m) => { setNotice(m); void load(); onChanged(); }} onError={setError} />}
 
         <div className="space-y-2" data-testid="flow-list">
           {data?.flows.map((f) => (
-            <div key={f.id} className="bg-white border border-slate-200 rounded p-3 text-sm" data-testid="flow-row">
+            <div key={f.id} className="card p-4 text-sm" data-testid="flow-row">
               <div className="flex items-center gap-2">
-                <span className="text-lg">🧩</span>
+                <span className="empty-icon !mb-0 !size-8"><Icon name="flows" size={16} /></span>
                 <span className="font-medium" data-testid="flow-name">{f.name}</span>
                 <span className="text-xs text-slate-500">{f.steps} step(s)</span>
                 {f.params.length > 0 && <span className="text-xs text-slate-500">· fills {f.params.map((p) => '${' + p + '}').join(', ')}</span>}
@@ -74,7 +75,7 @@ export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onU
             </div>
           ))}
           {data && !data.flows.length && (
-            <div className="text-sm text-slate-500 border border-dashed border-slate-300 rounded p-4" data-testid="flows-empty">
+            <div className="text-sm text-slate-500 border border-dashed border-slate-300 rounded-md p-4" data-testid="flows-empty">
               No shared steps yet. Pick a test above and the steps that sign in (for example steps 1 to 4), name them <b>Log in</b>, and they become shared steps.
             </div>
           )}
@@ -110,14 +111,14 @@ function ExtractBox({ tests, draft, onDone, onError }: { tests: TestCase[]; draf
   const [reuse, setReuse] = useState(true);
   useEffect(() => { if (t) { setFrom(1); setTo(Math.min(t.actions.length, 4)); } }, [testId]);
   return (
-    <div className="bg-white border border-slate-200 rounded p-3 space-y-2" data-testid="flow-extract">
+    <div className="card p-4 space-y-2" data-testid="flow-extract">
       <div className="font-medium text-sm">Make shared steps from a test</div>
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Test"><select data-testid="extract-test" className="inp !w-56" value={testId} onChange={(e) => setTestId(e.target.value)}><option value="">choose…</option>{tests.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
         <Field label="From step"><input data-testid="extract-from" className="inp !w-16" type="number" min={1} max={t?.actions.length ?? 1} value={from} onChange={(e) => setFrom(Number(e.target.value))} /></Field>
         <Field label="to step"><input data-testid="extract-to" className="inp !w-16" type="number" min={from} max={t?.actions.length ?? 1} value={to} onChange={(e) => setTo(Number(e.target.value))} /></Field>
         <Field label="Name"><input data-testid="extract-name" className="inp !w-44" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <label className="text-xs flex items-center gap-1 pb-1.5"><input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} /> reuse sign-in</label>
+        <label className="text-xs flex items-center gap-1.5 pb-1.5"><input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} /> Reuse sign-in</label>
         <Btn data-testid="extract-go" variant="primary" disabled={!t || !name.trim()} onClick={async () => {
           onError(null);
           try { const r = await flowsApi.extract(t!.id, from - 1, to - 1, name, reuse); onDone(`Created "${r.flow.name}" from ${r.steps.length} step(s); "${t!.name}" now uses it`); setTestId(''); }

@@ -1,0 +1,99 @@
+# Design of the studio
+
+What the studio should look like, and why. Read this before you add a page or a
+control. The values live in one file, [`web/src/index.css`](../web/src/index.css).
+
+## Direction
+
+The person using healwright is a QA engineer who has to find out what broke,
+fix it, and move on. They keep the studio open next to the site they test, often
+in half a window. So the studio is dense but quiet, and the only loud thing on a
+screen is a failed test.
+
+- **Neutral surfaces.** A slightly warm gray canvas with white cards. The
+  sidebar has the canvas colour, so it does not compete with the page.
+- **Colour means something.** Green, red and amber are test results. Violet is
+  "an AI wrote this". Cobalt is the one accent: links, selection, focus. Main
+  buttons are near-black.
+- **Lines, not shadows.** Cards have a hairline border. Only menus and dialogs,
+  which float, have a shadow.
+- **The run strip** is what makes it healwright: one small tick per step (or per
+  run), coloured by result. Use it wherever progress or history is shown.
+
+## Type
+
+[Geist](https://vercel.com/font) for text and Geist Mono for code, locators and
+URLs. Both are bundled (`@fontsource-variable/*`, OFL), so nothing loads from
+another server and offline installs look the same.
+
+| Class | Size | For |
+|---|---|---|
+| `text-3xs` | 11px | Counts, badges in tight rows |
+| `text-2xs` | 12px | Table headers, help text, status |
+| `text-xs` | 13px | Controls, tables, most of the interface |
+| `text-sm` | 14px | Body text, card titles |
+| `text-lg` / `text-xl` | 17 / 22px | Section and page titles |
+| `text-2xl` | 28px | The big number on a tile |
+
+Numbers in tables are tabular, so columns line up.
+
+## Colours
+
+The code uses Tailwind's names, with our own values behind them.
+
+| Scale | Meaning |
+|---|---|
+| `slate` | Neutrals: text, borders, surfaces. Text is never lighter than `slate-500` |
+| `indigo` (`blue` and `sky` are the same) | Accent |
+| `emerald` (`green` is the same), `red`, `amber` | Passed, failed, flaky or needs attention |
+| `violet` | Written or changed by an AI |
+
+Never use colour alone: a result always has a word or an icon too. The dashboard
+charts keep their own three result colours, which were checked for colour-blind
+readers.
+
+## Building blocks
+
+| Use | For |
+|---|---|
+| `PageHeader` in `nav.tsx` | Title, one-line explanation and actions of a page |
+| `.page` + `.page-body` | Every page. One width (1200px), one margin, own scrolling |
+| `Btn` (`plain`, `primary`, `remove`, `danger`), `.btn` | Buttons. One `primary` per view |
+| `.inp` | Text boxes and dropdowns. Add a width class to make one narrower |
+| `.seg` | A filter or range where one choice is on (`aria-pressed`) |
+| `.tabs` / `.tab` | Tabs (`role="tab"`, `aria-selected`) |
+| `.card`, `.table-card` | A framed block, a framed table that scrolls inside its frame |
+| `.split` / `.split-list` | A list beside its details. Stacks when narrow |
+| `.empty` | Nothing here yet: icon, one sentence, one button |
+| `.chip` | A checkbox shown as a chip |
+| `Modal`, `MenuButton`, `StatusBadge`, `StepAction` | Dialogs, menus, results, step buttons |
+| `Icon` in `icons.tsx` | Icons by meaning (`name="delete"`). No emoji in the interface |
+
+## Rules for layout
+
+1. Pages answer to **their own width**, not the window's: use `@3xl:` and the
+   other container sizes, not `md:`. The sidebar takes a different share of each
+   window.
+2. A row of controls may wrap (`flex-wrap`). Nothing may be squeezed under
+   something else.
+3. Long names shorten (`truncate` with `min-w-0`), and the full text is in
+   `title`.
+4. Pointing at something never moves its neighbours.
+5. Anything that floats is drawn on `body` (`createPortal`), so a scrolling
+   panel cannot cut it off.
+
+`tests/ui-layout.spec.ts` opens every page at 1440, 1280, 1024 and 800 pixels
+wide and fails when two controls overlap or a page scrolls sideways. Add a new
+page to its list.
+
+## Sources
+
+- [interface-design](https://github.com/Dammyjay93/interface-design) by Damola
+  Akinleye (MIT), a design skill for dashboards and tools. A copy is in
+  [`.claude/skills/interface-design`](../.claude/skills/interface-design), so
+  Claude Code uses it when it works on this repository.
+- How Linear redesigned its interface:
+  [part II](https://linear.app/now/how-we-redesigned-the-linear-ui) (quieter
+  sidebar, fewer borders, warmer grays).
+- [Geist](https://vercel.com/geist/introduction), Vercel's design system.
+- Icons are from [Lucide](https://lucide.dev) (ISC).

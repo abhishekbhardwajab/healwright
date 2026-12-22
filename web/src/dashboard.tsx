@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, insightsApi, type BrowserStat, type DayBucket, type HealEvent, type Insights, type Role, type StepStat } from './api';
 import { Btn } from './panels';
@@ -14,7 +15,7 @@ import { CATEGORY_LABEL, type TriageCategory } from '@triage/types';
 
 // Status colors (state, never series identity); always shown with a label.
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
-const C = { passed: '#0aac23', flaky: '#fbb315', failed: '#dc3c3d', line: '#257de0', grid: '#e2e8f0', axis: '#64748b' };
+const C = { passed: '#0aac23', flaky: '#fbb315', failed: '#dc3c3d', line: '#2f53d7', grid: '#e6e6e3', axis: '#6b6b66' };
 
 const pct = (n: number | null | undefined, d = 0) => (n === null || n === undefined ? '–' : `${(n * 100).toFixed(d)}%`);
 const ms = (n: number) => (n >= 60_000 ? `${(n / 60_000).toFixed(1)} min` : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
@@ -78,10 +79,10 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
 
   const s = data?.summary;
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50" data-testid="dashboard">
-      <div className="max-w-6xl mx-auto p-4 space-y-4">
+    <div className="page" data-testid="dashboard">
+      <div className="page-body">
         <div className="flex items-center gap-2 flex-wrap">
-          <h1 className="text-lg font-semibold text-slate-800 mr-2">Test health · {workspace.name}</h1>
+          <h1 className="mr-3 text-xl font-semibold tracking-tight text-slate-900">Test health · {workspace.name}</h1>
           <Segmented value={String(days)} onChange={(v) => setDays(Number(v))} options={[['7', '7 days'], ['30', '30 days'], ['90', '90 days']]} label="Time range" />
           <Segmented value={source} onChange={(v) => setSource(v as typeof source)} options={[['all', 'All runs'], ['studio', 'Studio'], ['ci', 'CI']]} label="Run source" />
           {(seenBrowsers.length > 1 || browser !== 'all') && (
@@ -90,19 +91,19 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
           )}
           <div className="flex-1" />
           {canUpload && (
-            <label className="text-xs px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-100" title="Add a CI run: the results.json written by healwright run">
+            <label className="btn btn-plain cursor-pointer" title="Add a CI run: the results.json written by healwright run">
               Upload results.json<input data-testid="upload-results" type="file" accept=".json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
             </label>
           )}
           <Btn onClick={onClose} data-testid="dashboard-close">Back to studio</Btn>
         </div>
-        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded px-3 py-2">⚠ {error}</div>}
-        {notice && <div className="text-sm text-slate-700 bg-white border border-slate-200 rounded px-3 py-2" data-testid="dashboard-notice">{notice}</div>}
+        {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"><Icon name="warn" /> {error}</div>}
+        {notice && <div className="text-sm text-slate-700 card px-3 py-2" data-testid="dashboard-notice">{notice}</div>}
         {!data && !error && <div className="text-sm text-slate-500">Loading…</div>}
         {data && s && s.runs === 0 && <EmptyState workspaceId={workspace.id} days={data.window.days} />}
         {data && s && s.runs > 0 && (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3" data-testid="kpis">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(168px,1fr))] gap-3" data-testid="kpis">
               <Tile label="Pass rate" value={pct(s.passRate, 1)} sub={s.passRateDelta === null ? `${s.passed + s.flaky} of ${s.runs} runs` : <Delta v={s.passRateDelta} />} testId="kpi-pass-rate" />
               <Tile label="Runs" value={String(s.runs)} sub={<>{`${s.studioRuns} studio · ${s.ciRuns} CI · ${s.testsRun} tests`}{s.visual?.checks ? <span data-testid="kpi-visual" className="block">{`${s.visual.checks} visual checks · ${s.visual.changed} changed${s.visual.passedAsNoise ? ` · ${s.visual.passedAsNoise} noise` : ''}`}</span> : null}</>} testId="kpi-runs" />
               <Tile label="Flaky tests" value={String(s.flakyTests)} sub={`${s.flaky} run(s) passed on retry`} testId="kpi-flaky" />
@@ -112,7 +113,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                   onChange={(e) => { const v = Math.max(0, Math.min(480, Number(e.target.value) || 0)); setMinutes(v); localStorage.setItem('minutesPerHeal', String(v)); }} /> min each</span>} />
             </div>
 
-            <div className="grid md:grid-cols-2 gap-3">
+            <div className="grid @3xl:grid-cols-2 gap-3">
               <Card title="Pass rate by day" subtitle="Runs that passed, including passes on retry">
                 <PassRateChart trend={data.trend} />
               </Card>
@@ -149,7 +150,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                   <tbody>
                     {data.flaky.map((f) => (
                       <tr key={`${f.testId}:${f.browser ?? ''}`} className="border-b border-slate-100">
-                        <td className="py-1.5"><TestLink id={f.testId} name={f.testName} onOpen={onOpenTest} />{f.browser && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-100 text-slate-600">{BROWSER_LABEL[f.browser]}</span>}{f.quarantined && <span className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-600 text-white" title={f.quarantined.reason}>Quarantined</span>}</td>
+                        <td className="py-1.5"><TestLink id={f.testId} name={f.testName} onOpen={onOpenTest} />{f.browser && <span className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-100 text-slate-600">{BROWSER_LABEL[f.browser]}</span>}{f.quarantined && <span className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-600 text-white" title={f.quarantined.reason}>Quarantined</span>}</td>
                         <td className="w-40"><Meter value={f.score} /></td>
                         <td className="text-right tabular-nums">{f.runs}</td>
                         <td className="text-right tabular-nums">{f.retryPasses}</td>
@@ -161,7 +162,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                           <td className="text-right">
                             {f.quarantined
                               ? <button className="text-xs underline text-slate-600" data-testid={`release-${f.testId}`} onClick={() => void quarantine(f.testId, false)}>Release</button>
-                              : on('retries') && <button className="text-xs px-1.5 py-0.5 rounded border border-slate-300 hover:bg-slate-100" data-testid={`quarantine-${f.testId}`}
+                              : on('retries') && <button className="btn btn-plain btn-sm" data-testid={`quarantine-${f.testId}`}
                                   title="Keep running it, but stop its failures from failing CI builds and sending alerts until it is fixed"
                                   onClick={() => void quarantine(f.testId, true, `Flaky: ${pct(f.score)} flakiness over ${f.runs} runs`)}>Quarantine</button>}
                           </td>
@@ -197,7 +198,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               </Card>
             )}
 
-            <div className="grid md:grid-cols-2 gap-3">
+            <div className="grid @3xl:grid-cols-2 gap-3">
               <Card title="Most failing steps" subtitle="Where runs break">
                 <StepTable rows={data.failingSteps} kind="failing" onOpen={onOpenTest} />
               </Card>
@@ -220,7 +221,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                     {data.recentCiRuns.map((b) => (
                       <tr key={b.id} className="border-b border-slate-100">
                         <td className="py-1.5">{when(b.startedAt)}</td>
-                        <td>{b.ci.provider}{b.browsers?.length ? <span className="block text-[11px] text-slate-500">{b.browsers.map((x) => BROWSER_LABEL[x]).join(' · ')}</span> : null}</td>
+                        <td>{b.ci.provider}{b.browsers?.length ? <span className="block text-2xs text-slate-500">{b.browsers.map((x) => BROWSER_LABEL[x]).join(' · ')}</span> : null}</td>
                         <td className="truncate max-w-48">{b.ci.branch ?? '–'}{b.ci.pullRequest ? ` (#${b.ci.pullRequest})` : ''}</td>
                         <td className="font-mono text-xs">{b.ci.commit?.slice(0, 7) ?? '–'}</td>
                         <td className="text-right tabular-nums">{b.totals.passed}</td>
@@ -246,7 +247,7 @@ function FailureCauses({ causes }: { causes: Insights['causes']; onOpen: (id: st
     <div className="space-y-3" data-testid="failure-causes">
       <div className="flex flex-wrap gap-2 text-xs">
         {causes.byCategory.map((c) => (
-          <span key={c.category} className="border border-slate-200 rounded px-2 py-0.5 bg-slate-50" data-testid={`cause-cat-${c.category}`}>
+          <span key={c.category} className="border border-slate-200 rounded-md px-2 py-0.5 bg-slate-50" data-testid={`cause-cat-${c.category}`}>
             {CATEGORY_LABEL[c.category as TriageCategory] ?? c.category} <b className="tabular-nums">{c.runs}</b> <span className="text-slate-500">({pct(c.runs / Math.max(1, total))})</span>
           </span>
         ))}
@@ -271,7 +272,7 @@ function FailureCauses({ causes }: { causes: Insights['causes']; onOpen: (id: st
 
 function EmptyState({ workspaceId, days }: { workspaceId: string; days: number }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg p-6 text-sm text-slate-700 space-y-2" data-testid="dashboard-empty">
+    <div className="card p-6 text-sm text-slate-700 space-y-2" data-testid="dashboard-empty">
       <p className="font-medium">No runs in the last {days} days yet.</p>
       <p>Run a test from the studio, or send CI runs here. In CI, add <code>--upload {location.origin} --workspace {workspaceId}</code> to <code>healwright run</code> (with an editor's API token in <code>STUDIO_TOKEN</code>), or upload a <code>results.json</code> with the button above.</p>
     </div>
@@ -280,9 +281,9 @@ function EmptyState({ workspaceId, days }: { workspaceId: string; days: number }
 
 function Segmented({ value, options, onChange, label }: { value: string; options: [string, string][]; onChange: (v: string) => void; label: string }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded border border-slate-300 bg-white overflow-hidden">
+    <div role="group" aria-label={label} className="seg">
       {options.map(([v, l]) => (
-        <button key={v} aria-pressed={v === value} onClick={() => onChange(v)} className={`text-xs px-2 py-1 ${v === value ? 'bg-indigo-600 text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{l}</button>
+        <button key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>
       ))}
     </div>
   );
@@ -290,10 +291,10 @@ function Segmented({ value, options, onChange, label }: { value: string; options
 
 function Tile({ label, value, sub, testId }: { label: string; value: string; sub?: React.ReactNode; testId?: string }) {
   return (
-    <div className="bg-white border border-slate-200 rounded-lg px-3 py-2" data-testid={testId}>
+    <div className="card px-4 py-3" data-testid={testId}>
       <div className="text-xs text-slate-500">{label}</div>
       <div className="text-2xl font-semibold text-slate-900 tabular-nums" data-testid={testId ? `${testId}-value` : undefined}>{value}</div>
-      {sub && <div className="text-[11px] text-slate-500 leading-snug">{sub}</div>}
+      {sub && <div className="text-2xs text-slate-500 leading-snug">{sub}</div>}
     </div>
   );
 }
@@ -301,12 +302,12 @@ function Tile({ label, value, sub, testId }: { label: string; value: string; sub
 function Delta({ v }: { v: number }) {
   const pts = Math.round(v * 1000) / 10;
   if (pts === 0) return <span>No change vs previous period</span>;
-  return <span>{pts > 0 ? '▲' : '▼'} {Math.abs(pts)} pts vs previous period</span>;
+  return <span>{pts > 0 ? '↑' : '↓'} {Math.abs(pts)} pts vs previous period</span>;
 }
 
 function Card({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <section className="bg-white border border-slate-200 rounded-lg p-3 space-y-2">
+    <section className="card p-4 space-y-2">
       <div><h2 className="text-sm font-semibold text-slate-800">{title}</h2>{subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}</div>
       {children}
     </section>
@@ -316,14 +317,14 @@ function Card({ title, subtitle, children }: { title: string; subtitle?: string;
 function Meter({ value, good }: { value: number; good?: boolean }) {
   return (
     <div className="flex items-center gap-2" title={`${good ? 'Pass rate' : 'Flakiness'} ${pct(value)}`}>
-      <div className="h-1.5 flex-1 rounded bg-slate-100"><div className={`h-1.5 rounded ${good ? 'bg-emerald-600' : 'bg-slate-500'}`} style={{ width: `${Math.max(4, value * 100)}%` }} /></div>
+      <div className="h-1.5 flex-1 rounded-md bg-slate-100"><div className={`h-1.5 rounded-md ${good ? 'bg-emerald-600' : 'bg-slate-500'}`} style={{ width: `${Math.max(4, value * 100)}%` }} /></div>
       <span className="text-xs tabular-nums w-9 text-right">{pct(value)}</span>
     </div>
   );
 }
 
 function Outcome({ o }: { o: 'passed' | 'failed' | 'flaky' }) {
-  const m = { passed: ['✓', 'Passed'], flaky: ['↻', 'Flaky'], failed: ['✕', 'Failed'] }[o];
+  const m = { passed: ['✓', 'Passed'], flaky: ['↻', 'Flaky'], failed: ['✗', 'Failed'] }[o];
   return <span className="inline-flex items-center gap-1 text-xs"><span aria-hidden style={{ color: C[o] }}>{m[0]}</span>{m[1]}</span>;
 }
 
@@ -342,7 +343,7 @@ function StepTable({ rows, kind, onOpen }: { rows: StepStat[]; kind: 'failing' |
             <td className="py-1.5 pr-2">
               <div className="truncate" title={r.stepName}>{r.stepName}</div>
               <div className="text-xs text-slate-500 truncate"><TestLink id={r.testId} name={r.testName} onOpen={onOpen} />{r.healed ? ` · healed ${r.healed}×` : ''}</div>
-              {kind === 'failing' && r.lastError && <div className="text-[11px] text-slate-500 truncate font-mono" title={r.lastError}>{r.lastError}</div>}
+              {kind === 'failing' && r.lastError && <div className="text-2xs text-slate-500 truncate font-mono" title={r.lastError}>{r.lastError}</div>}
             </td>
             {kind === 'failing'
               ? <><td className="text-right tabular-nums">{r.failures}</td><td className="text-right tabular-nums">{pct(r.failureRate)}</td></>
@@ -359,7 +360,7 @@ function HealTimeline({ heals, onOpen }: { heals: HealEvent[]; onOpen: (id: stri
   const [all, setAll] = useState(false);
   if (!heals.length) return <p className="text-sm text-slate-500">No locator fixes in this period. When a recorded locator breaks and a fallback or the AI finds the element, the fix shows up here.</p>;
   const badge = (h: HealEvent) => h.status === 'accepted' ? (h.auto ? ['✓', 'Auto-applied', 'bg-green-50 text-green-800'] : ['✓', 'Accepted', 'bg-green-50 text-green-800'])
-    : h.status === 'rejected' ? ['✕', 'Rejected', 'bg-red-50 text-red-800'] : ['…', h.runSource === 'ci' ? 'Suggested in CI' : 'Awaiting review', 'bg-amber-50 text-amber-900'];
+    : h.status === 'rejected' ? ['✗', 'Rejected', 'bg-red-50 text-red-800'] : ['…', h.runSource === 'ci' ? 'Suggested in CI' : 'Awaiting review', 'bg-amber-50 text-amber-900'];
   return (
     <ol className="relative border-l border-slate-200 ml-2 space-y-3" data-testid="heal-timeline">
       {(all ? heals : heals.slice(0, 8)).map((h) => {
@@ -369,8 +370,8 @@ function HealTimeline({ heals, onOpen }: { heals: HealEvent[]; onOpen: (id: stri
             <span className="absolute -left-[5px] mt-1.5 w-2.5 h-2.5 rounded-full bg-white border-2 border-slate-400" aria-hidden />
             <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
               <span>{when(h.at)}</span>
-              <span className={`px-1.5 rounded ${cls}`}><span aria-hidden>{icon}</span> {label}</span>
-              <span className="px-1.5 rounded bg-slate-100 text-slate-700">{h.source === 'ai' ? `AI${h.model ? ` · ${h.model}` : ''}` : 'Fallback locator'}</span>
+              <span className={`px-1.5 rounded-md ${cls}`}><span aria-hidden>{icon}</span> {label}</span>
+              <span className="px-1.5 rounded-md bg-slate-100 text-slate-700">{h.source === 'ai' ? `AI${h.model ? ` · ${h.model}` : ''}` : 'Fallback locator'}</span>
               {h.confidence !== undefined && <span>confidence {pct(h.confidence)}</span>}
               <span>{h.runSource === 'ci' ? `CI${h.ci?.branch ? ` · ${h.ci.branch}` : ''}` : 'Studio run'}</span>
               {h.minutesSaved > 0 && <span className="text-slate-700">saved ~{h.minutesSaved} min</span>}
@@ -399,7 +400,7 @@ function xTicks(trend: DayBucket[]) {
 
 function Tooltip({ x, w, children }: { x: number; w: number; children: React.ReactNode }) {
   const left = Math.min(Math.max(x - 80, 0), w - 160);
-  return <div className="absolute top-0 pointer-events-none bg-white border border-slate-200 shadow-sm rounded px-2 py-1 text-xs text-slate-700 w-40" style={{ left }}>{children}</div>;
+  return <div className="absolute top-0 pointer-events-none bg-white border border-slate-200 shadow-sm rounded-md px-2 py-1 text-xs text-slate-700 w-40" style={{ left }}>{children}</div>;
 }
 
 function TrendTable({ trend }: { trend: DayBucket[] }) {
@@ -438,7 +439,7 @@ function PassRateChart({ trend }: { trend: DayBucket[] }) {
           onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - PAD.l) / iw) * (trend.length - 1)); setHover(Math.max(0, Math.min(trend.length - 1, i))); }}>
           {[lo, (lo + 1) / 2, 1].map((g) => <g key={g}><line x1={PAD.l} x2={w - PAD.r} y1={y(g)} y2={y(g)} stroke={C.grid} /><text x={PAD.l - 6} y={y(g) + 4} textAnchor="end" fontSize="10" fill={C.axis}>{Math.round(g * 100)}%</text></g>)}
           {xTicks(trend).map((i) => <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === trend.length - 1 ? 'end' : 'middle'} fontSize="10" fill={C.axis}>{dayLabel(trend[i].day)}</text>)}
-          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="#94a3b8" strokeDasharray="3 3" />}
+          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="#a3a39d" strokeDasharray="3 3" />}
           <path d={d} fill="none" stroke={C.line} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {trend.map((b, i) => b.passRate !== null && (trend.length <= 31 || i === hover) && (
             <circle key={b.day} cx={x(i)} cy={y(b.passRate)} r={i === hover ? 5 : 4} fill={C.line} stroke="#fff" strokeWidth={2} />
@@ -476,7 +477,7 @@ function RunsChart({ trend }: { trend: DayBucket[] }) {
             const cx = PAD.l + slot * i + (slot - bw) / 2;
             return (
               <g key={b.day} onMouseEnter={() => setHover(i)}>
-                <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={ih} fill={i === hover ? '#f1f5f9' : 'transparent'} />
+                <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={ih} fill={i === hover ? '#f3f3f1' : 'transparent'} />
                 {series.map(([k]) => {
                   const h = y(b[k]);
                   if (!h) return null;

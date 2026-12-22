@@ -63,8 +63,8 @@ npm run healwright -- run ./healwright-tests --base-url http://localhost:3000` }
   const copy = () => { void navigator.clipboard?.writeText(snippets[tab].code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); };
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50" data-testid="ci-page">
-      <div className="max-w-4xl mx-auto p-4 space-y-4">
+    <div className="page" data-testid="ci-page">
+      <div className="page-body">
         <PageHeader page="ci" />
         <ol className="space-y-3">
           <Step n={1} title="Get your tests into the repository">
@@ -77,14 +77,14 @@ npm run healwright -- run ./healwright-tests --base-url http://localhost:3000` }
               : <p>This studio runs in single-user mode. Use the access token it was started with (<code>STUDIO_TOKEN</code>), or start it with <code>AUTH_MODE=local</code> for personal tokens.</p>}
           </Step>
           <Step n={3} title="Add the run to your pipeline">
-            <div className="flex gap-1" role="tablist">
+            <div className="seg" role="tablist">
               {(Object.keys(snippets) as (typeof tab)[]).map((k) => (
-                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`text-xs px-2 py-1 rounded border ${tab === k ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300 hover:bg-slate-100'}`}>{snippets[k].label}</button>
+                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{snippets[k].label}</button>
               ))}
             </div>
             <div className="relative">
-              <pre data-testid="ci-snippet" className="bg-slate-900 text-slate-100 text-xs rounded p-3 overflow-auto">{snippets[tab].code}</pre>
-              <button onClick={copy} className="absolute top-2 right-2 text-[11px] px-2 py-0.5 rounded bg-white/10 text-white hover:bg-white/20">{copied ? 'Copied' : 'Copy'}</button>
+              <pre data-testid="ci-snippet" className="bg-slate-900 text-slate-100 text-xs rounded-md p-3 overflow-auto">{snippets[tab].code}</pre>
+              <button onClick={copy} className="absolute top-2 right-2 text-2xs px-2 py-0.5 rounded-md bg-white/10 text-white hover:bg-white/20">{copied ? 'Copied' : 'Copy'}</button>
             </div>
             <p>Exit code 0 means everything passed, 1 that a test failed. <code>--retries 1</code> re-runs a failure once and reports a pass on retry as <b>flaky</b> instead of failing the build. Only failures a re-run can fix (environment problems, timeouts, elements that showed up late) are re-run; product bugs and failed checks fail at once. Use <code>--retry-on any</code> to re-run everything, <code>--retry-delay 5</code> to wait between attempts, and <code>--fail-on-flaky</code> to be strict. Quarantined tests (Dashboard or Tests page) still run but never fail the build.</p>
           </Step>
@@ -100,7 +100,7 @@ npm run healwright -- run ./healwright-tests --base-url http://localhost:3000` }
 
 function Step({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
   return (
-    <li className="bg-white border border-slate-200 rounded-lg p-4 flex gap-3">
+    <li className="card p-4 flex gap-3">
       <span aria-hidden className="w-6 h-6 shrink-0 rounded-full bg-indigo-100 text-indigo-800 text-xs font-semibold flex items-center justify-center">{n}</span>
       <div className="flex-1 min-w-0 space-y-2 text-xs text-slate-700"><h2 className="font-medium text-sm text-slate-800">{title}</h2>{children}</div>
     </li>

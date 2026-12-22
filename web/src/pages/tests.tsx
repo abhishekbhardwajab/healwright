@@ -1,3 +1,4 @@
+import { Icon } from '../icons';
 import { useEffect, useMemo, useState } from 'react';
 import type { TestCase } from '@model/actions';
 import { api, insightsApi, type RunRecord, type Workspace } from '../api';
@@ -66,32 +67,31 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-slate-50" data-testid="tests-page">
-      <div className="max-w-6xl mx-auto p-4 space-y-3">
+    <div className="page" data-testid="tests-page">
+      <div className="page-body">
         <PageHeader page="tests">
-          {canEdit && <label className="text-xs px-2 py-1 rounded border border-slate-300 bg-white cursor-pointer hover:bg-slate-100" title="Import a test exported as JSON">Import JSON<input type="file" accept=".json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onImport(f); }} /></label>}
-          {canEdit && <Btn variant="primary" data-testid="new-test" onClick={onNew}>⏺ Record a new test</Btn>}
+          {canEdit && <label className="btn btn-plain cursor-pointer" title="Import a test exported as JSON">Import JSON<input type="file" accept=".json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onImport(f); }} /></label>}
+          {canEdit && <Btn variant="primary" data-testid="new-test" onClick={onNew}><Icon name="record" /> Record a new test</Btn>}
         </PageHeader>
 
         <div className="flex items-center gap-2 flex-wrap">
           <input className="inp !w-64" placeholder="Search tests" aria-label="Search tests" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="flex gap-1" role="group" aria-label="Filter by last result">
+          <div className="seg" role="group" aria-label="Filter by last result">
             {([['all', `All (${tests.length})`], ['failed', `Failing (${count('failed')})`], ['flaky', `Flaky (${count('flaky')})`], ['passed', `Passing (${count('passed')})`], ['never', `Never run (${count('never')})`]] as const).map(([f, label]) => (
-              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}
-                className={`text-xs px-2 py-1 rounded border ${filter === f ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-300 hover:bg-slate-100'}`}>{label}</button>
+              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{label}</button>
             ))}
           </div>
         </div>
 
         {tests.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-2" data-testid="tests-empty">
-            <div className="text-3xl">🗂️</div>
+          <div className="empty" data-testid="tests-empty">
+            <div className="empty-icon"><Icon name="tests" size={20} /></div>
             <p className="font-medium">No tests in {workspace.name} yet</p>
             <p className="text-sm text-slate-500">Record one in the browser, import a JSON export, or use the Chrome extension.</p>
-            {canEdit && <Btn variant="primary" onClick={onNew}>⏺ Record your first test</Btn>}
+            {canEdit && <Btn variant="primary" onClick={onNew}><Icon name="record" /> Record your first test</Btn>}
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="card overflow-hidden">
             <table className="w-full text-sm" data-testid="tests-table">
               <thead className="bg-slate-50 text-xs text-slate-500 text-left">
                 <tr><th className="px-3 py-2 font-medium">Test</th><th className="px-3 py-2 font-medium">Last result</th><th className="px-3 py-2 font-medium">Last 10 runs</th><th className="px-3 py-2 font-medium">Steps</th><th className="px-3 py-2 font-medium">Updated</th><th className="px-3 py-2" /></tr>
@@ -102,8 +102,8 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                   const running = started[t.id] && (!l || l.last.startedAt < started[t.id]);
                   return (
                     <tr key={t.id} className="hover:bg-slate-50" data-testid="test-row">
-                      <td className="px-3 py-2"><button className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-[11px] px-1.5 rounded bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
-                      <td className="px-3 py-2 whitespace-nowrap">{running ? <StatusBadge status="running" /> : l ? <><StatusBadge status={l.last.outcome} /> <span className="text-xs text-slate-500">{ago(l.last.startedAt)} · {l.last.source === 'ci' ? 'CI' : 'studio'}</span></> : <span className="text-xs text-slate-400">never run</span>}</td>
+                      <td className="px-3 py-2"><button className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
+                      <td className="px-3 py-2 whitespace-nowrap">{running ? <StatusBadge status="running" /> : l ? <><StatusBadge status={l.last.outcome} /> <span className="text-xs text-slate-500">{ago(l.last.startedAt)} · {l.last.source === 'ci' ? 'CI' : 'studio'}</span></> : <span className="text-xs text-slate-500">never run</span>}</td>
                       <td className="px-3 py-2"><RunStrip runs={l?.recent ?? []} /></td>
                       <td className="px-3 py-2 text-slate-600">{t.actions.length}</td>
                       <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">{ago(t.updatedAt)}</td>
@@ -115,8 +115,8 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                             <Btn onClick={() => setConfirm(null)}>Keep</Btn>
                           </>}
                           <Btn onClick={() => onOpen(t.id)}>Open</Btn>
-                          {canEdit && <Btn data-testid="row-run" disabled={!!running || !t.actions.length} onClick={() => void run(t.id)}>▶ Run</Btn>}
-                          <MenuButton label="⋯" testid="row-more">{(close) => <>
+                          {canEdit && <Btn data-testid="row-run" disabled={!!running || !t.actions.length} onClick={() => void run(t.id)}><Icon name="play" /> Run</Btn>}
+                          <MenuButton label="More" icon="more" testid="row-more">{(close) => <>
                             <MenuItem disabled={!canEdit} onClick={() => { close(); void onClone(t.id).catch((e) => onError(e.message)); }}>Clone</MenuItem>
                             <MenuItem onClick={() => { close(); window.open(`/api/tests/${t.id}/export?format=json`); }}>Export JSON</MenuItem>
                             {(on('retries') || t.quarantine) && <MenuItem disabled={!canEdit} onClick={() => { close(); void (t.quarantine ? api.releaseQuarantine(t.id) : api.quarantine(t.id, 'Quarantined from the Tests page')).catch((e) => onError(e.message)); }}>{t.quarantine ? 'Take out of quarantine' : 'Quarantine (keep running, stop failing builds)'}</MenuItem>}
