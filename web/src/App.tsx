@@ -60,6 +60,16 @@ export function App() {
   return <Studio key={me.user.id} me={me} refreshMe={refreshMe} />;
 }
 
+/**
+ * Adds a run that came with an API reply. A reply sent while the run was going
+ * can arrive after the live update that finished it; the finished run stays, or
+ * the studio would show it as running (and block Run test) for good.
+ */
+function withReply(all: Record<string, Execution>, x: Execution): Record<string, Execution> {
+  const known = all[x.id];
+  return known && known.status !== 'running' && known.status !== 'queued' && (x.status === 'running' || x.status === 'queued') ? all : { ...all, [x.id]: x };
+}
+
 function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }) {
   // --- team: workspace, role, comments, activity ---
   const params = new URLSearchParams(location.search);
@@ -303,7 +313,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const decideHeal = (p: HealProposal, accept: boolean) => guard(async () => {
     if (!exec) return;
     const r = await api.decideHeal(exec.id, p.id, accept);
-    setExecutions((e) => ({ ...e, [r.execution.id]: r.execution }));
+    setExecutions((e) => withReply(e, r.execution));
     if (accept && !sessionId) setDraft({ ...r.test });
     await refreshTests();
   })();
@@ -321,7 +331,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const acceptAllHeals = guard(async () => {
     if (!exec) return;
     const r = await api.acceptAllHeals(exec.id);
-    setExecutions((e) => ({ ...e, [r.execution.id]: r.execution }));
+    setExecutions((e) => withReply(e, r.execution));
     if (!sessionId) setDraft({ ...r.test });
     await refreshTests();
   });
@@ -345,7 +355,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     const t = await api.test(id);
     setDraft(t); setCurrentExec(null); setProposal(null);
     const ex = await api.executions(id);
-    if (ex[0]) { setExecutions((e) => ({ ...e, [ex[0].id]: ex[0] })); setCurrentExec(ex[0].id); }
+    if (ex[0]) { setExecutions((e) => withReply(e, ex[0])); setCurrentExec(ex[0].id); }
     const firstNav = t.actions.find((a) => a.type === 'navigate') as Extract<Action, { type: 'navigate' }> | undefined;
     if (firstNav) setUrl(firstNav.url);
   })();
