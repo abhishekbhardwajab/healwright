@@ -32,6 +32,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | ✍️ | [Team defect style](#team-defect-style) | Learns how your team writes and files bugs in Jira (title pattern, sections, priority, severity, labels, components, attachments) and drafts new ones the same way, reviewed before filing; learns from every correction | [DEFECT_STYLE.md](docs/DEFECT_STYLE.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
 | 🔔 | [Alerts](#alerts-slack-teams-jira-and-webhooks) | Real failures, flaky tests and fixes to review in Slack or Teams; a Jira issue per real failure | [INTEGRATIONS.md](docs/INTEGRATIONS.md) |
+| 🎛 | [Feature switches](#feature-switches) | A workspace owner turns each feature on or off for the team; what is off is hidden, and its data is kept | [FEATURES.md](docs/FEATURES.md) |
 | 👥 | [Teams](#work-as-a-team) | Accounts, workspaces, viewer/editor/owner roles, comments on steps, sharing, activity trail | [TEAM.md](docs/TEAM.md) |
 | 🔐 | [Single sign-on](#single-sign-on) | Google, Microsoft Entra ID or any OIDC provider, for the studio and the extension | [SSO.md](docs/SSO.md) |
 | 🧩 | [Chrome extension](#record-in-your-own-chrome) | Record in your everyday Chrome, with your sign-ins, and save to a workspace | [EXTENSION.md](docs/EXTENSION.md) |
@@ -209,6 +210,12 @@ The **📡 Monitors** page runs one action (an HTTP ping, a page load in a fresh
 
 The **🧪 Script suites** page runs test code your team already has, in any language or framework: Selenium in Java, Python, JavaScript or C#, Cypress, Playwright, WebdriverIO, pytest, Robot Framework, .NET test projects, or any shell script. Upload a `.zip` of the project or give its git repository, pick the runtime (the install step and test command are filled in), and point at the result files (JUnit XML, TRX or none: the exit code decides). Run it now, or on one or more schedules ("every weekday at 07:00", any cron, in your time zone). Each destination from 🔔 Alerts (Slack, Teams, **email**, Google Chat, Discord, webhooks) chooses whether it hears about every run, only failures, or only changes. Results go into run history, so the dashboard, flaky ranking and Jira defects work for these tests too. Selenium suites can use the studio's grid with one tick. On a shared studio, runs go in a locked-down Docker container per run (`SCRIPTS=docker`). From CI: `healwright suite run "Checkout" --wait`. From your IDE: `healwright run-scripts` (or `--file <current file>`) runs the tests you have open, as they are on your disk, with the suite's settings and streams the output back into the IDE's terminal; VS Code tasks and JetBrains run configurations are in [examples/ide](examples/ide). See **[docs/SCRIPTS.md](docs/SCRIPTS.md)**.
 
+### Feature switches
+
+Open **Features** in the sidebar to choose which tools a workspace uses. The owner's choices apply to everyone in it, and other workspaces keep their own. Turning a feature off hides it and keeps its data, and tests that already use it still run. See [docs/FEATURES.md](docs/FEATURES.md) for the list and the defaults.
+
+![The Features page](docs/screenshots/features.png)
+
 ### Work as a team
 
 By default the studio is for one person and needs no accounts. Start it with `AUTH_MODE=local` (or `sso`, or `proxy` behind an authenticating proxy) and it becomes a shared studio:
@@ -297,6 +304,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/DEFECT_STYLE.md](docs/DEFECT_STYLE.md) | Team defect style: learning from Jira, drafts in the team's style, review and corrections, alerts |
 | [docs/DASHBOARD.md](docs/DASHBOARD.md) | Dashboard panels, how flakiness is scored, uploading CI results |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Slack, Teams, Jira and webhook alerts, events, filters, security |
+| [docs/FEATURES.md](docs/FEATURES.md) | Feature switches: every feature, its default, what turning it off does, `FEATURES_DEFAULT` |
 | [docs/TEAM.md](docs/TEAM.md) | Sign-in modes, workspaces, roles, comments, sharing, activity, API tokens |
 | [docs/SSO.md](docs/SSO.md) | Google, Microsoft and OIDC set-up, sign-in rules, the extension |
 | [docs/EXTENSION.md](docs/EXTENSION.md) | The Chrome extension recorder |
@@ -481,6 +489,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
+| `FEATURES_DEFAULT` | `recommended` | Which features a workspace starts with: `recommended`, or `all` for everything on. Owners change them on the Features page. See [docs/FEATURES.md](docs/FEATURES.md). |
 | `AI_JUDGING` | single | AI agent test judging: `jury` or `jury+escalate` with `AI_JURORS` and `AI_JURY_CHAIR`. See [docs/AI-JURY.md](docs/AI-JURY.md). |
 | `AGENT_TESTS` | on | AI agent testing: `off` turns it off. `AGENT_ALLOWED_HOSTS` lets agents on private hosts (or plain http) be tested (default `INTEGRATION_ALLOWED_HOSTS`). |
 | `MONITORS` | on | Synthetic monitors: `off` turns them off. `MONITOR_LOCAL=off` (agents only), `MONITOR_MAX_ITERATIONS`, `MONITOR_MAX_CONCURRENCY`, `MONITOR_LOCAL_CONCURRENCY`, `MONITOR_MAX_LOCAL`: see docs/MONITORING.md. |

@@ -1,5 +1,6 @@
 import type express from 'express';
 import type { Store } from '../store/Store.js';
+import type { FeatureService } from '../features/service.js';
 import type { Access } from '../team/access.js';
 import { HttpError, notFound } from '../team/access.js';
 import type { Principal } from '../team/auth.js';
@@ -10,6 +11,7 @@ type Handler = (req: express.Request, res: express.Response) => unknown;
 type Wrap = (fn: Handler) => express.RequestHandler;
 
 export interface RecordingRouteDeps {
+  features: FeatureService;
   store: Store;
   access: Access;
   wrap: Wrap;
@@ -71,14 +73,18 @@ export function sanitizeRecordedActions(input: unknown): Action[] {
  */
 export function mountRecordingRoutes(app: express.Express, d: RecordingRouteDeps) {
   const { store, access, wrap, who, broadcastTo } = d;
+  const canRecord = (p: Principal, ws: string) => access.can(p, ws, 'editor') && d.features.on(ws, 'extension');
 
   app.get('/api/recorder/config', wrap((req) => {
     const p = who(req);
     return {
       user: { id: p.user.id, name: p.user.name },
-      workspaces: access.workspacesFor(p).map((w) => ({ id: w.id, name: w.name, role: w.role, canRecord: access.can(p, w.id, 'editor') })),
-      /** null when the caller cannot record anywhere yet (viewer only). */
-      defaultWorkspaceId: (() => { try { return access.defaultWorkspaceFor(p); } catch { return null; } })(),
+      workspaces: access.workspacesFor(p).map((w) => ({ id: w.id, name: w.name, role: w.role, canRecord: canRecord(p, w.id) })),
+      /** null when the caller cannot record anywhere yet (viewer only, or the extension is switched off everywhere). */
+      defaultWorkspaceId: (() => {
+        try { const d0 = access.defaultWorkspaceFor(p); if (canRecord(p, d0)) return d0; } catch { /* viewer only */ }
+        return access.workspacesFor(p).find((w) => canRecord(p, w.id))?.id ?? null;
+      })(),
     };
   }));
 

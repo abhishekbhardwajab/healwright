@@ -3,6 +3,7 @@ import { PageHeader } from './nav';
 import { aiApi, type AiProviderId, type AiSecretsInput, type AiSettingsInput, type Role, type WorkspaceAiView } from './api';
 import { Btn, Field } from './panels';
 import { JudgingPanel } from './judging';
+import { useFeatures } from './features';
 
 type Mode = 'default' | 'custom' | 'off';
 
@@ -18,6 +19,7 @@ const SOURCE: Record<WorkspaceAiView['effective']['source'], string> = {
  * (Ollama, vLLM) picks it here; keys are write-only and sealed per tenant.
  */
 export function AiModelPage({ workspace, onChanged }: { workspace: { id: string; name: string; role: Role }; onChanged?: () => void }) {
+  const on = useFeatures();
   const [view, setView] = useState<WorkspaceAiView | null>(null);
   const [mode, setMode] = useState<Mode>('default');
   const [form, setForm] = useState<AiSettingsInput>({ provider: 'openai', model: '' });
@@ -150,7 +152,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
         )}
         {notice && <div className="text-sm text-emerald-700" data-testid="ai-notice">{notice}</div>}
         {error && <div className="text-sm text-red-700" data-testid="ai-error">⚠ {error}</div>}
-        {view.effective.enabled && <JudgingPanel workspaceId={workspace.id} providers={view.providers} />}
+        {on('jury') && view.effective.enabled && <JudgingPanel workspaceId={workspace.id} providers={view.providers} />}
       </div>
     </div>
   );

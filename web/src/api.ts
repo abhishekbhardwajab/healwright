@@ -1,4 +1,5 @@
 import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
+import type { FeatureId, WorkspaceFeaturesView } from '@features/catalog';
 import type { A11yViolation } from '@a11y/types';
 import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
 import type { KnownLogError, LogDecisionAction, LogLevel, PublicLogSource } from '@logs/types';
@@ -85,6 +86,12 @@ export interface GridStatus {
   browsers: Array<{ browserName: string; version?: string; channel?: string; label?: string }>;
   relays: Array<{ name: string; url: string; match?: Record<string, string[]>; maxSessions?: number; running: number }>;
 }
+export const featuresApi = {
+  get: (ws: string) => call<WorkspaceFeaturesView>('GET', `/api/workspaces/${ws}/features`),
+  set: (ws: string, features: Partial<Record<FeatureId, boolean>>) => call<WorkspaceFeaturesView>('PUT', `/api/workspaces/${ws}/features`, { features }),
+  reset: (ws: string) => call<WorkspaceFeaturesView>('PUT', `/api/workspaces/${ws}/features`, { reset: true }),
+};
+
 export const gridApi = {
   status: () => call<GridStatus>('GET', '/api/grid/status'),
   sessions: (q: { workspace?: string; status?: string; build?: string; limit?: number }) => {

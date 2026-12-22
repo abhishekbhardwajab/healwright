@@ -3,6 +3,8 @@ import type { TestCase } from '@model/actions';
 import { insightsApi, integrationsApi, teamApi, type Me, type RunRecord, type Workspace } from '../api';
 import { Btn } from '../panels';
 import { PageHeader, type Page } from '../nav';
+import type { FeatureId } from '@features/catalog';
+import { PAGE_FEATURE, useFeatures, type FeatureCheck } from '../features';
 
 export interface SetupStep { id: string; title: string; why: string; done: boolean; action?: { label: string; run: () => void }; optional?: boolean }
 
@@ -31,7 +33,7 @@ export function useSetupProgress(me: Me, workspace: Workspace | undefined, tests
   };
 }
 
-export function setupSteps(p: ReturnType<typeof useSetupProgress>, me: Me, workspace: Workspace | undefined, go: (pg: Page) => void, open: (d: 'alerts' | 'team') => void, ai: boolean): SetupStep[] {
+export function setupSteps(p: ReturnType<typeof useSetupProgress>, me: Me, workspace: Workspace | undefined, go: (pg: Page) => void, open: (d: 'alerts' | 'team') => void, ai: boolean, on: FeatureCheck): SetupStep[] {
   const owner = workspace?.role === 'owner';
   const steps: SetupStep[] = [
     { id: 'record', title: 'Record your first test', done: p.hasTests,
@@ -56,7 +58,9 @@ export function setupSteps(p: ReturnType<typeof useSetupProgress>, me: Me, works
   steps.push({ id: 'ai', title: 'Turn on AI self-healing', done: ai, optional: true,
     why: ai ? 'AI is on. Broken locators are repaired during replay, and you can edit a test by describing the change.' : 'Pick your company\'s AI provider and model on the AI model page (Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock, or your own Ollama/vLLM). Without it, healwright still heals with its own fallback locators.',
     action: ai ? undefined : { label: 'Choose a model', run: () => go('ai') } });
-  return steps;
+  // Steps for features the workspace switched off are left out.
+  const needs: Record<string, FeatureId> = { ci: 'ci', alerts: 'alerts', ai: 'heal' };
+  return steps.filter((s) => !needs[s.id] || on(needs[s.id]));
 }
 
 const PROBLEMS: { problem: string; answer: string; page: Page; cta: string }[] = [
@@ -68,6 +72,8 @@ const PROBLEMS: { problem: string; answer: string; page: Page; cta: string }[] =
 ];
 
 export function GetStartedPage({ steps, ai, go }: { steps: SetupStep[]; ai: boolean; go: (p: Page) => void }) {
+  const on = useFeatures();
+  const pageOn = (p: Page) => { const f = PAGE_FEATURE[p]; return !f || on(f); };
   const required = steps.filter((s) => !s.optional);
   const doneCount = required.filter((s) => s.done).length;
   const next = steps.find((s) => !s.done && !s.optional) ?? steps.find((s) => !s.done);
@@ -99,7 +105,7 @@ export function GetStartedPage({ steps, ai, go }: { steps: SetupStep[]; ai: bool
         <section className="space-y-2" aria-labelledby="problems-h">
           <h2 id="problems-h" className="font-semibold">What healwright helps with</h2>
           <div className="grid md:grid-cols-2 gap-2">
-            {PROBLEMS.map((p) => (
+            {PROBLEMS.filter((p) => pageOn(p.page)).map((p) => (
               <div key={p.problem} className="bg-white border border-slate-200 rounded-lg p-3 space-y-1">
                 <div className="font-medium text-sm">{p.problem}</div>
                 <p className="text-xs text-slate-600">{p.answer}</p>
@@ -115,10 +121,11 @@ export function GetStartedPage({ steps, ai, go }: { steps: SetupStep[]; ai: bool
             <dt className="font-medium">🗂️ Tests</dt><dd className="text-slate-600">All tests with their last result. Search, filter to failing or flaky, run, clone, export.</dd>
             <dt className="font-medium">⏺️ Recorder</dt><dd className="text-slate-600">The recorder and step editor for one test: steps, results, generated code, AI edits, comments.</dd>
             <dt className="font-medium">▶️ Runs</dt><dd className="text-slate-600">Recent runs from the studio and CI, with the failing step.</dd>
-            <dt className="font-medium">📊 Dashboard</dt><dd className="text-slate-600">Pass-rate trend, flaky ranking, slowest steps and self-heal history.</dd>
-            <dt className="font-medium">🔁 Run in CI</dt><dd className="text-slate-600">Copy-paste setup for GitHub Actions, Jenkins and GitLab, and API tokens.</dd>
+            {pageOn('dashboard') && <><dt className="font-medium">📊 Dashboard</dt><dd className="text-slate-600">Pass-rate trend, flaky ranking, slowest steps and self-heal history.</dd></>}
+            {pageOn('ci') && <><dt className="font-medium">🔁 Run in CI</dt><dd className="text-slate-600">Copy-paste setup for GitHub Actions, Jenkins and GitLab, and API tokens.</dd></>}
+            <dt className="font-medium">🎛️ Features</dt><dd className="text-slate-600">Every tool healwright has, with a switch for each. Workspace owners choose what the team sees.</dd>
           </dl>
-          {!ai && <p className="text-xs text-slate-500">Tip: AI features are off. Choose a provider and model on the <a className="underline" href="#/ai">AI model</a> page to turn on AI healing and "edit with a prompt".</p>}
+          {!ai && on('ai') && <p className="text-xs text-slate-500">Tip: AI features are off. Choose a provider and model on the <a className="underline" href="#/ai">AI model</a> page to turn on AI healing and "edit with a prompt".</p>}
         </section>
       </div>
     </div>

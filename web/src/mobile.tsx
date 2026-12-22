@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AppTarget, DeviceSetting, TestCase, TestPlatform } from '@model/actions';
+import { useFeatures } from './features';
 import { Btn, Field, Modal } from './panels';
 
 export interface DeviceInfo {
@@ -25,8 +26,12 @@ const valueOf = (t: Target) => (t.platform === 'android' || t.platform === 'ios'
 export function TargetPicker({ value, devices, disabled, onChange, onAppSettings }: {
   value: Target; devices: DeviceInfo[]; disabled?: boolean; onChange: (t: Target) => void; onAppSettings: () => void;
 }) {
-  const featured = devices.filter((d) => d.featured);
-  const others = devices.filter((d) => !d.featured);
+  const on = useFeatures();
+  // A test that already runs on a phone or app keeps its setting in the list.
+  const phones = on('phones') ? devices : devices.filter((d) => d.name === value.device?.name);
+  const nativeOk = on('native') || value.platform === 'android' || value.platform === 'ios';
+  const featured = phones.filter((d) => d.featured);
+  const others = phones.filter((d) => !d.featured);
   const pick = (v: string) => {
     if (v === 'android' || v === 'ios') {
       onChange({ platform: v, app: value.app?.capabilities && Object.keys(value.app.capabilities).length ? value.app : { capabilities: CAPS_TEMPLATE[v] }, device: undefined });
@@ -35,18 +40,19 @@ export function TargetPicker({ value, devices, disabled, onChange, onAppSettings
     else onChange({ platform: undefined, app: undefined, device: undefined });
   };
   const native = value.platform === 'android' || value.platform === 'ios';
+  if (!phones.length && !nativeOk) return null;
   return (
     <div className="flex items-center gap-1">
       <select data-testid="target-select" className="inp !w-40 min-w-0 text-xs" value={valueOf(value)} disabled={disabled} onChange={(e) => pick(e.target.value)} aria-label="Run on" title="Where this test records and runs">
         <option value="web">🖥 Desktop browser</option>
-        <optgroup label="Mobile web (emulated)">
+        {featured.length > 0 && <optgroup label="Mobile web (emulated)">
           {featured.map((d) => <option key={d.name} value={`web:${d.name}`}>📱 {d.name}</option>)}
-        </optgroup>
+        </optgroup>}
         {others.length > 0 && <optgroup label="More devices">{others.map((d) => <option key={d.name} value={`web:${d.name}`}>📱 {d.name}</option>)}</optgroup>}
-        <optgroup label="Native app (Appium)">
+        {nativeOk && <optgroup label="Native app (Appium)">
           <option value="android">🤖 Android app</option>
           <option value="ios">🍏 iOS app</option>
-        </optgroup>
+        </optgroup>}
       </select>
       {value.device && !native && (
         <label className="flex items-center gap-1 text-xs whitespace-nowrap" title="Rotate the device">

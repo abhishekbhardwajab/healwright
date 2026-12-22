@@ -104,6 +104,10 @@ export function guardedFetch(http: HttpClient, maxBytes = 32 * 1024 * 1024): Fet
 // ---------------------------------------------------------------------------
 
 export interface AiResolverOptions {
+  /** false: the workspace switched AI off (Features page). */
+  allowed?: (workspaceId: string) => boolean;
+  /** false: the workspace switched the jury off, so one judge scores. */
+  juryAllowed?: (workspaceId: string) => boolean;
   store: AiSettingsStore;
   keys: KeyProvider;
   tenant: string;
@@ -143,6 +147,7 @@ export class AiResolver {
   }
 
   describe(workspaceId: string | undefined): { model?: AiModel; source: AiSource; error?: string } {
+    if (workspaceId && this.o.allowed?.(workspaceId) === false) return { source: 'off' };
     const a = workspaceId ? this.o.store.getWorkspaceAi(workspaceId) : undefined;
     if (!a || !this.o.policy.workspaceSettings) return { model: this.o.fallback, source: this.o.fallback ? 'studio' : 'off' };
     if (a.mode === 'off') return { source: 'off' };
@@ -184,6 +189,7 @@ export class AiResolver {
   judging(workspaceId: string | undefined): { options?: Omit<JuryOptions, 'random'>; source: JudgingSource; error?: string } {
     const eff = this.describe(workspaceId);
     if (!eff.model) return { source: 'off' };
+    if (workspaceId && this.o.juryAllowed?.(workspaceId) === false) return { source: 'single' };
     const rec = workspaceId && this.o.policy.workspaceSettings ? this.o.store.getWorkspaceJudging(workspaceId) : undefined;
     if (!rec) return this.o.studioJury && eff.source === 'studio' ? { options: this.o.studioJury, source: 'studio' } : { source: 'single' };
     if (rec.mode === 'single') return { source: 'single' };

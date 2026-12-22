@@ -23,6 +23,8 @@ export const LOG_TAIL_BYTES = 64 * 1024;
 export const LOG_FILE_BYTES = 5 * 1024 * 1024;
 
 export interface ScriptServiceOptions {
+  /** false: the workspace switched script suites off, so its schedules are skipped. */
+  allowed?: (workspaceId: string) => boolean;
   store: Store;
   tenant: string;
   keys: KeyProvider;
@@ -136,6 +138,7 @@ export class ScriptService {
         const late = now - sch.nextRunAt > 10 * 60_000;
         const upd: Partial<SuiteSchedule> = { nextRunAt: nextRun(parseCron(sch.cron), now, sch.timezone) };
         if (late) upd.lastSkip = { at: now, reason: `Missed the ${new Date(sch.nextRunAt).toISOString()} run (the studio was not running)` };
+        else if (this.o.allowed?.(s.workspaceId) === false) upd.lastSkip = { at: now, reason: 'Script suites are turned off for this workspace' };
         else {
           // Someone's IDE run of the suite's settings does not hold up the schedule.
           const busy = [...this.active.values()].some((a) => a.run.suiteId === s.id && !a.run.local) || this.queue.some((q) => q.run.suiteId === s.id && !q.run.local);

@@ -21,7 +21,7 @@ import { MAX_CORRECTIONS, type DefectDraft, type DefectStyleProfile, type DraftF
 type Handler = (req: express.Request, res: express.Response) => unknown;
 type Wrap = (fn: Handler) => express.RequestHandler;
 
-export interface DefectRouteDeps extends Pick<BugRouteDeps, 'publicUrl' | 'finishedRun'> {
+export interface DefectRouteDeps extends Pick<BugRouteDeps, 'publicUrl' | 'finishedRun' | 'features'> {
   store: Store;
   access: Access;
   wrap: Wrap;
@@ -210,6 +210,7 @@ export function mountDefectRoutes(app: express.Express, d: DefectRouteDeps) {
   /** Writes a draft defect in the team's style from a failed run, for review. */
   app.post('/api/runs/:runId/defect-draft', wrap(async (req) => {
     const l = load(req, 'editor');
+    d.features.require(l.ws, 'defects');
     const r: BugReport = report(req, l);
     const p = profileOf(l.ws);
     const base = templateDraft({
@@ -242,6 +243,7 @@ export function mountDefectRoutes(app: express.Express, d: DefectRouteDeps) {
     const p = who(req);
     if (!draft || !access.can(p, draft.workspaceId, 'viewer')) throw notFound('draft');
     access.require(p, draft.workspaceId, need, 'draft');
+    d.features.require(draft.workspaceId, 'defects');
     return { draft, p };
   };
 

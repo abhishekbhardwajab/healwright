@@ -1,4 +1,5 @@
 import { A11yPanel } from './a11y';
+import { useFeatures } from './features';
 import { ServerLogsCard } from './logs';
 import { useState } from 'react';
 import Editor, { DiffEditor } from '@monaco-editor/react';
@@ -398,6 +399,7 @@ const CHANNEL_LABEL: Record<NonNullable<Execution['channel']>, string> = {
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
 
 export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, onRerunSameData, onBugReport, aiEnabled = false, onExplainA11y, onApproveSnapshot }: { execution?: Execution; actions: Action[]; onStop: () => void; onHeal?: (p: HealProposal, accept: boolean) => void; onAcceptAll?: () => void; onRerunSameData?: () => void; onBugReport?: () => void; aiEnabled?: boolean; onExplainA11y?: (ruleId: string) => Promise<void>; onApproveSnapshot?: (stepIndex: number) => void }) {
+  const on = useFeatures();
   if (!execution) return <p className="text-sm text-slate-500 p-4">No runs yet. Press Run test.</p>;
   const done = execution.steps.filter((s) => ['passed', 'failed', 'skipped'].includes(s.status)).length;
   const pct = Math.round((done / Math.max(1, execution.steps.length)) * 100);
@@ -424,7 +426,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       )}
       {execution.retryOf && execution.status === 'passed' && <div data-testid="retry-flaky" className="text-xs border border-amber-200 bg-amber-50 text-amber-900 rounded p-2">Passed on attempt {execution.attempt}, after an earlier attempt failed: recorded as <b>flaky</b> on the dashboard.</div>}
       {execution.retry && execution.status !== 'running' && <div data-testid="retry-note" className="text-xs text-slate-600">{execution.retry.reason}</div>}
-      {execution.triage && execution.status !== 'running' && <TriageCard triage={execution.triage} />}
+      {on('triage') && execution.triage && execution.status !== 'running' && <TriageCard triage={execution.triage} />}
       {execution.serverLogs && execution.status !== 'running' && <ServerLogsCard execution={execution} stepNames={actions.map((a) => a.name || describeAction(a))} />}
       {execution.data && (execution.data.rowLabel || Object.keys(execution.data.generated).length > 0) && (
         <details className="border border-slate-200 rounded p-2" data-testid="run-data" open={execution.status === 'failed'}>

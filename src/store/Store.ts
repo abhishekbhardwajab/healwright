@@ -18,13 +18,20 @@ import { AGENT_LIMITS, type AgentRun, type AgentSuite, type AgentTarget } from '
 import { READINESS_LIMITS, type AuditEntry, type ReadinessTemplate, type Release } from '../readiness/types.js';
 import { chain } from '../readiness/audit.js';
 import type { DigestSchedule, ShareLink } from '../reports/types.js';
+import type { WorkspaceFeatures } from '../features/catalog.js';
 
 /**
  * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore {}
+
+/** Which features each workspace switched on or off (one record per workspace). */
+export interface FeatureStore {
+  getWorkspaceFeatures(workspaceId: string): WorkspaceFeatures | undefined;
+  saveWorkspaceFeatures(f: WorkspaceFeatures): WorkspaceFeatures;
+}
 
 /**
  * Release readiness: each workspace's definition of done, its releases and a
@@ -339,9 +346,11 @@ interface Db {
   audit: Record<string, AuditEntry[]>;
   digestSchedules: Record<string, DigestSchedule>;
   shareLinks: Record<string, ShareLink>;
+  /** key: workspaceId */
+  workspaceFeatures: Record<string, WorkspaceFeatures>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -488,6 +497,7 @@ export class JsonFileStore implements Store {
     delete this.db.exceptionPolicies[id];
     delete this.db.workspaceAi[id];
     delete this.db.workspaceJudging[id];
+    delete this.db.workspaceFeatures[id];
     for (const s of this.listSuites(id)) this.deleteSuite(s.id);
     for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
     for (const l of this.listMonitorLocations(id)) delete this.db.monitorLocations[l.id];
@@ -638,6 +648,9 @@ export class JsonFileStore implements Store {
   // --- QA planner ----------------------------------------------------------------------
   // --- exception handling ------------------------------------------------------------
   // --- workspace AI settings ---------------------------------------------------------
+  getWorkspaceFeatures(workspaceId: string) { return this.db.workspaceFeatures[workspaceId]; }
+  saveWorkspaceFeatures(f: WorkspaceFeatures) { this.db.workspaceFeatures[f.workspaceId] = f; this.flush(); return f; }
+
   getWorkspaceAi(workspaceId: string) { return this.db.workspaceAi[workspaceId]; }
   saveWorkspaceAi(a: WorkspaceAi) { this.db.workspaceAi[a.workspaceId] = a; this.flush(); return a; }
   deleteWorkspaceAi(workspaceId: string) { const had = !!this.db.workspaceAi[workspaceId]; delete this.db.workspaceAi[workspaceId]; this.flush(); return had; }
