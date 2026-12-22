@@ -67,7 +67,7 @@ export function StepPlayback({ frames, source, live, selected, onSelect, onClose
         <button className="btn btn-icon btn-sm hover:bg-slate-100" title="Hide the playback" aria-label="Hide the playback" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-slate-100 p-3">
-        <img data-testid="playback-image" src={`/artifacts/${frame.shot}`} alt={`Screenshot after step ${frame.index + 1}`} className="max-w-full max-h-full rounded-sm bg-white object-contain shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_6px_20px_-8px_rgb(0_0_0/0.2)]" />
+        <img data-testid="playback-image" src={`/artifacts/${frame.shot}`} alt={`Screenshot after step ${frame.index + 1}`} className="max-w-full max-h-full rounded-sm bg-white object-contain shadow-float" />
       </div>
       <div className="flex items-center gap-2 px-1 text-xs text-slate-600">
         <button data-testid="playback-prev" className="btn btn-plain btn-icon btn-sm" disabled={pos === 0} onClick={() => go(pos - 1)} aria-label="Previous step"><Icon name="prev" /></button>

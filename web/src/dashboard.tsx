@@ -15,7 +15,7 @@ import { CATEGORY_LABEL, type TriageCategory } from '@triage/types';
 
 // Status colors (state, never series identity); always shown with a label.
 const BROWSER_LABEL = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' } as const;
-const C = { passed: '#0aac23', flaky: '#fbb315', failed: '#dc3c3d', line: '#2f53d7', grid: '#e6e6e3', axis: '#6b6b66' };
+const C = { passed: '#0aac23', flaky: '#fbb315', failed: '#dc3c3d', line: 'var(--color-indigo-600)', grid: 'var(--color-slate-200)', axis: 'var(--color-slate-500)' };
 
 const pct = (n: number | null | undefined, d = 0) => (n === null || n === undefined ? '–' : `${(n * 100).toFixed(d)}%`);
 const ms = (n: number) => (n >= 60_000 ? `${(n / 60_000).toFixed(1)} min` : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
@@ -439,10 +439,10 @@ function PassRateChart({ trend }: { trend: DayBucket[] }) {
           onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - PAD.l) / iw) * (trend.length - 1)); setHover(Math.max(0, Math.min(trend.length - 1, i))); }}>
           {[lo, (lo + 1) / 2, 1].map((g) => <g key={g}><line x1={PAD.l} x2={w - PAD.r} y1={y(g)} y2={y(g)} stroke={C.grid} /><text x={PAD.l - 6} y={y(g) + 4} textAnchor="end" fontSize="10" fill={C.axis}>{Math.round(g * 100)}%</text></g>)}
           {xTicks(trend).map((i) => <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === trend.length - 1 ? 'end' : 'middle'} fontSize="10" fill={C.axis}>{dayLabel(trend[i].day)}</text>)}
-          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="#a3a39d" strokeDasharray="3 3" />}
+          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="var(--color-slate-400)" strokeDasharray="3 3" />}
           <path d={d} fill="none" stroke={C.line} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {trend.map((b, i) => b.passRate !== null && (trend.length <= 31 || i === hover) && (
-            <circle key={b.day} cx={x(i)} cy={y(b.passRate)} r={i === hover ? 5 : 4} fill={C.line} stroke="#fff" strokeWidth={2} />
+            <circle key={b.day} cx={x(i)} cy={y(b.passRate)} r={i === hover ? 5 : 4} fill={C.line} stroke="var(--color-white)" strokeWidth={2} />
           ))}
         </svg>
         {hb && <Tooltip x={x(hover!)} w={w}><div className="font-medium">{dayLabel(hb.day)}</div>{hb.runs ? <>Pass rate {pct(hb.passRate, 1)}<br />{hb.runs} runs</> : 'No runs'}</Tooltip>}
@@ -477,7 +477,7 @@ function RunsChart({ trend }: { trend: DayBucket[] }) {
             const cx = PAD.l + slot * i + (slot - bw) / 2;
             return (
               <g key={b.day} onMouseEnter={() => setHover(i)}>
-                <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={ih} fill={i === hover ? '#f3f3f1' : 'transparent'} />
+                <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={ih} fill={i === hover ? 'var(--color-slate-100)' : 'transparent'} />
                 {series.map(([k]) => {
                   const h = y(b[k]);
                   if (!h) return null;

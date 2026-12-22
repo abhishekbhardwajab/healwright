@@ -8,7 +8,7 @@ import { ImpactBadge } from './a11y';
  * Impact colours are status colours and always come with the impact's name.
  */
 
-const LINE = '#2f53d7', GRID = '#e6e6e3', AXIS = '#6b6b66';
+const LINE = 'var(--color-indigo-600)', GRID = 'var(--color-slate-200)', AXIS = 'var(--color-slate-500)';
 const PAD = { l: 40, r: 12, t: 10, b: 22 };
 const H = 150;
 const dayLabel = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -116,10 +116,10 @@ function IssuesChart({ trend }: { trend: A11yInsights['trend'] }) {
           onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); const i = Math.round(((e.clientX - r.left - PAD.l) / iw) * (trend.length - 1)); setHover(Math.max(0, Math.min(trend.length - 1, i))); }}>
           {[0, top / 2, top].map((g) => <g key={g}><line x1={PAD.l} x2={w - PAD.r} y1={y(g)} y2={y(g)} stroke={GRID} /><text x={PAD.l - 6} y={y(g) + 4} textAnchor="end" fontSize="10" fill={AXIS}>{g}</text></g>)}
           {ticks.map((i) => <text key={i} x={x(i)} y={H - 6} textAnchor={i === 0 ? 'start' : i === trend.length - 1 ? 'end' : 'middle'} fontSize="10" fill={AXIS}>{dayLabel(trend[i].day)}</text>)}
-          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="#a3a39d" strokeDasharray="3 3" />}
+          {hb && <line x1={x(hover!)} x2={x(hover!)} y1={PAD.t} y2={PAD.t + ih} stroke="var(--color-slate-400)" strokeDasharray="3 3" />}
           <path d={d} fill="none" stroke={LINE} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
           {trend.map((b, i) => b.issues !== null && (b.tests > 0 || i === hover) && (trend.length <= 31 || i === hover) && (
-            <circle key={b.day} cx={x(i)} cy={y(b.issues)} r={i === hover ? 5 : 4} fill={LINE} stroke="#fff" strokeWidth={2} />
+            <circle key={b.day} cx={x(i)} cy={y(b.issues)} r={i === hover ? 5 : 4} fill={LINE} stroke="var(--color-white)" strokeWidth={2} />
           ))}
         </svg>
         {hb && (

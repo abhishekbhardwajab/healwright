@@ -634,6 +634,7 @@ web/src/dashboard.tsx         dashboard UI (SVG charts, no chart library)
 web/src/nav.tsx               sidebar, hash routes (#/tests, #/runs, ...), menus
 web/src/index.css             design tokens and shared styles (docs/DESIGN.md: how the studio should look)
 web/src/icons.tsx             icons by meaning, the logo
+web/src/theme.ts              day, night or automatic theme (night colours are in index.css)
 web/src/pages/                Get started, Tests, Runs and Run in CI pages
 scripts/demo-dashboard.ts     studio with made-up history, for demos
 scripts/demo-screenshots.ts   README screenshots from made-up team data (docs/screenshots/demo)

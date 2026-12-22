@@ -52,6 +52,25 @@ Never use colour alone: a result always has a word or an icon too. The dashboard
 charts keep their own three result colours, which were checked for colour-blind
 readers.
 
+## Day and night
+
+The switch in the top bar has Day, Night and Automatic, which is the default and
+follows the computer. The choice is kept in the browser (`hw.theme`), not in the
+workspace. `web/public/theme.js` sets `data-theme` before the first paint and
+`web/src/theme.ts` keeps it up to date.
+
+Night turns the scales round under the same names: `white` is the card surface,
+`slate-50` the canvas, `slate-900` the strongest text. So the same classes work
+in both, and screens need no `dark:` variants. What follows from that:
+
+- Never write a colour as hex in a screen. In SVG use `var(--color-slate-200)`.
+- Text on a solid colour is `text-white`; it turns dark when the colour turns light.
+- Terminal and code blocks are `bg-code text-code-text`, dark in both themes.
+- Floating things use `shadow-float` or `shadow-dialog`, the backdrop `bg-scrim`.
+
+`tests/ui-theme.spec.ts` measures the contrast of all text on every page in both
+themes (WCAG AA).
+
 ## Building blocks
 
 | Use | For |

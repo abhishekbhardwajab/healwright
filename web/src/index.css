@@ -22,6 +22,9 @@
   --text-xl: 1.375rem;   --text-xl--line-height: 1.75rem;
   --text-2xl: 1.75rem;   --text-2xl--line-height: 2.125rem;
 
+  --color-code: #171716; --color-code-text: #f3f3f1;
+  --color-scrim: rgb(23 23 22 / 0.35);
+
   --radius-sm: 4px; --radius-md: 7px; --radius-lg: 10px; --radius-xl: 14px;
 
   --color-slate-50: #fafaf9;  --color-slate-100: #f3f3f1; --color-slate-200: #e6e6e3; --color-slate-300: #d5d5d1; --color-slate-400: #a3a39d;
@@ -41,6 +44,42 @@
 
   --color-amber-50: #fff9eb; --color-amber-100: #fdefc8; --color-amber-200: #f8dc93; --color-amber-300: #f2c55a; --color-amber-400: #e9ab2c; --color-amber-500: #d18f13;
   --color-amber-600: #ac6d0c; --color-amber-700: #88540e; --color-amber-800: #6f4512; --color-amber-900: #5d3a13;
+}
+
+/* Not in @theme: Tailwind copies shadow values into its classes, and night could not change them. */
+:root {
+  --float: 0 0 0 1px rgb(0 0 0 / 0.08), 0 8px 24px -6px rgb(0 0 0 / 0.18);
+  --dialog: 0 0 0 1px rgb(0 0 0 / 0.06), 0 24px 64px -16px rgb(0 0 0 / 0.35);
+}
+@utility shadow-float { box-shadow: var(--float); }
+@utility shadow-dialog { box-shadow: var(--dialog); }
+
+/*
+ * Night. The same names with the scales turned round: white is the card
+ * surface, 50 the faintest tint and 900 the strongest text. So `bg-white`,
+ * `text-slate-900` and `bg-red-600 text-white` all work in both themes, and a
+ * screen needs no dark: variants. Code blocks and the dialog backdrop stay
+ * dark in both.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-white: #1c1c1a;
+  --color-slate-50: #131312;  --color-slate-100: #262624; --color-slate-200: #30302d; --color-slate-300: #42423e; --color-slate-400: #85857e;
+  --color-slate-500: #a0a099; --color-slate-600: #b8b8b1; --color-slate-700: #d0d0ca; --color-slate-800: #e4e4df; --color-slate-900: #f4f4f1; --color-slate-950: #ffffff;
+  --color-code: #0d0d0c; --color-code-text: #e4e4df;
+  --color-scrim: rgb(0 0 0 / 0.6);
+  --float: 0 0 0 1px rgb(255 255 255 / 0.12), 0 8px 24px -6px rgb(0 0 0 / 0.7);
+  --dialog: 0 0 0 1px rgb(255 255 255 / 0.12), 0 24px 64px -16px rgb(0 0 0 / 0.8);
+  --color-indigo-50: #1a2138; --color-indigo-100: #212b4d; --color-indigo-200: #2d3c6e; --color-indigo-300: #3f559c; --color-indigo-400: #5874d3; --color-indigo-500: #7590f2; --color-indigo-600: #8fa6f8; --color-indigo-700: #a9bbfb; --color-indigo-800: #c3d0fd; --color-indigo-900: #dce4fe;
+  --color-emerald-50: #12241a; --color-emerald-100: #173324; --color-emerald-200: #1f4a32; --color-emerald-300: #2a6b48; --color-emerald-400: #379a66; --color-emerald-500: #3fb87a; --color-emerald-600: #5acb90; --color-emerald-700: #7ddaa9; --color-emerald-800: #a2e7c3; --color-emerald-900: #c8f3dc;
+  --color-red-50: #2b1715; --color-red-100: #3d1e1b; --color-red-200: #5a2a25; --color-red-300: #823b34; --color-red-400: #c4584e; --color-red-500: #e5695e; --color-red-600: #f08279; --color-red-700: #f5a199; --color-red-800: #f9bfb9; --color-red-900: #fcdcd9;
+  --color-amber-50: #271e0d; --color-amber-100: #392b10; --color-amber-200: #554015; --color-amber-300: #7b5b1a; --color-amber-400: #b98521; --color-amber-500: #dda63a; --color-amber-600: #e8ba5c; --color-amber-700: #f0cb80; --color-amber-800: #f6dca7; --color-amber-900: #fbedd0;
+  --color-violet-50: #211a35; --color-violet-100: #2d2349; --color-violet-200: #41336b; --color-violet-300: #5a479a; --color-violet-400: #8066d6; --color-violet-500: #977df0; --color-violet-600: #ab96f6; --color-violet-700: #c1b1fa; --color-violet-800: #d6cbfc; --color-violet-900: #e9e3fe;
+  --color-blue-50: #1a2138; --color-blue-100: #212b4d; --color-blue-700: #a9bbfb; --color-blue-800: #c3d0fd;
+  --color-sky-50: #1a2138; --color-sky-100: #212b4d; --color-sky-800: #c3d0fd; --color-sky-900: #dce4fe;
+  --color-green-50: #12241a; --color-green-100: #173324; --color-green-500: #3fb87a; --color-green-600: #5acb90; --color-green-700: #7ddaa9; --color-green-800: #a2e7c3;
+  --color-orange-100: #3c2413; --color-orange-400: #d97a35; --color-orange-500: #f08c45; --color-orange-600: #f5a365; --color-orange-800: #fbc9a2;
+  --color-teal-100: #12332f; --color-teal-800: #8fdccf; --color-rose-100: #401d28; --color-rose-800: #fbb9c8; --color-yellow-700: #e3c25f;
 }
 
 @layer base {
@@ -74,6 +113,10 @@
     background-repeat: no-repeat; background-position: right 0.45rem center;
   }
 
+  [data-theme="dark"] select.inp:not([multiple]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a0a099' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  }
+
   /* Buttons. The Btn component picks one; links and file pickers that look like buttons use the class. */
   .btn {
     @apply inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent px-3 text-xs font-medium whitespace-nowrap select-none;
@@ -89,6 +132,9 @@
   .btn-remove:hover:not(:disabled) { @apply border-red-300 bg-red-50; }
   .btn-danger { @apply bg-red-600 text-white; }
   .btn-danger:hover:not(:disabled) { @apply bg-red-700; }
+  /* Record stays a real red at night, not the pale one text uses. */
+  [data-theme="dark"] .btn-danger { background: #c7362b; color: #fff; }
+  [data-theme="dark"] .btn-danger:hover:not(:disabled) { background: #a82a21; }
   .btn-icon { @apply w-8 px-0; }
   .btn-sm, td .btn, li .btn { @apply h-7 px-2.5; }
   .btn-icon.btn-sm, td .btn-icon, li .btn-icon { @apply w-7 px-0; }
@@ -103,6 +149,8 @@
   .seg > button { @apply inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap text-slate-600; }
   .seg > button:hover { @apply text-slate-900; }
   .seg > button:is([aria-pressed="true"], [aria-selected="true"]) { @apply bg-white text-slate-900 shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.07)]; }
+
+  [data-theme="dark"] .seg > button:is([aria-pressed="true"], [aria-selected="true"]) { @apply bg-slate-300 shadow-none; }
 
   /* A page: scrolls on its own, one width, one margin, whatever it shows. */
   .page { @apply flex-1 min-h-0 min-w-0 overflow-y-auto; container-type: inline-size; }

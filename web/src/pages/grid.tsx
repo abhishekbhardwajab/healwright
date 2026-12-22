@@ -184,7 +184,7 @@ driver = webdriver.Remote("${hub}", options=options)` },
         </div>
         <Btn className="ml-auto" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Btn>
       </div>
-      <pre className="text-xs bg-slate-900 text-slate-100 rounded-md p-3 overflow-auto" data-testid="grid-snippet">{code[lang].text}</pre>
+      <pre className="text-xs bg-code text-code-text rounded-md p-3 overflow-auto" data-testid="grid-snippet">{code[lang].text}</pre>
       <p className="text-2xs text-slate-500">Pick a browser with <code>browserName</code> (chrome, chromium, MicrosoftEdge) and <code>browserVersion</code> (stable, beta, dev, a version like 158, or latest-1). See docs/GRID.md for every option.</p>
     </div>
   );

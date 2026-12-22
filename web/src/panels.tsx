@@ -6,6 +6,7 @@ import { McpFields, McpResults } from './mcp';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import Editor, { DiffEditor } from '@monaco-editor/react';
+import { useTheme } from './theme';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
 import type { CodegenResult, EditProposal, ExportFormat } from './api';
 import { describeAction } from '@model/actions';
@@ -349,8 +350,8 @@ export function Field({ label, children }: { label: string; children: React.Reac
 export function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   // Drawn over the whole window from <body>, so no page can clip it or sit on top of it.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 p-4" onMouseDown={onClose}>
-      <div role="dialog" aria-label={title} className="max-h-full w-full max-w-[680px] space-y-3.5 overflow-auto rounded-xl bg-white p-6 shadow-[0_0_0_1px_rgb(0_0_0/0.06),0_24px_64px_-16px_rgb(0_0_0/0.35)]" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4" onMouseDown={onClose}>
+      <div role="dialog" aria-label={title} className="max-h-full w-full max-w-[680px] space-y-3.5 overflow-auto rounded-xl bg-white p-6 shadow-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <h2 className="pr-2 text-lg font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere]">{title}</h2>
         {children}
       </div>
@@ -363,6 +364,7 @@ export function Modal({ title, children, onClose }: { title: string; children: R
 export function CodePanel({ result, fallbackName, formats, format, onFormat }: {
   result: CodegenResult; fallbackName: string; formats: ExportFormat[]; format: string; onFormat: (f: string) => void;
 }) {
+  const { dark } = useTheme();
   const [copied, setCopied] = useState(false);
   const { code } = result;
   const fileName = result.fileName ?? fallbackName;
@@ -391,7 +393,7 @@ export function CodePanel({ result, fallbackName, formats, format, onFormat }: {
         </ul>
       )}
       <div className="flex-1 min-h-0" data-testid="code">
-        <Editor language={result.editorLanguage ?? 'typescript'} value={code} theme="vs" options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12.5, fontFamily: '"Geist Mono Variable", ui-monospace, monospace', scrollBeyondLastLine: false, wordWrap: 'on' }}
+        <Editor language={result.editorLanguage ?? 'typescript'} value={code} theme={dark ? 'vs-dark' : 'vs'} options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12.5, fontFamily: '"Geist Mono Variable", ui-monospace, monospace', scrollBeyondLastLine: false, wordWrap: 'on' }}
           loading={<pre className="p-2 text-xs">{code}</pre>} />
       </div>
       <pre className="sr-only" data-testid="code-text">{code}</pre>
@@ -485,7 +487,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       </table>
       <details>
         <summary className="cursor-pointer text-xs text-slate-600">Execution log ({execution.logs.length})</summary>
-        <pre className="text-2xs bg-slate-900 text-slate-100 p-2 rounded-md max-h-64 overflow-auto whitespace-pre-wrap">
+        <pre className="text-2xs bg-code text-code-text p-2 rounded-md max-h-64 overflow-auto whitespace-pre-wrap">
           {execution.logs.map((l) => `${new Date(l.ts).toLocaleTimeString()} ${l.level.toUpperCase()} ${l.message}`).join('\n')}
         </pre>
       </details>
@@ -638,6 +640,7 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
   enabled: boolean; model: string | null; busy: boolean; proposal: EditProposal | null;
   onAsk: (instruction: string) => void; onAccept: () => void; onReject: () => void;
 }) {
+  const { dark } = useTheme();
   const [text, setText] = useState('');
   const bad = proposal?.operations.some((o) => o.error);
   if (!enabled) return (
@@ -675,7 +678,7 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
             </div>
           </div>
           <div className="flex-1 min-h-[260px] border-t border-slate-200" data-testid="ai-diff">
-            <DiffEditor language="typescript" original={proposal.codeBefore} modified={proposal.codeAfter} theme="vs"
+            <DiffEditor language="typescript" original={proposal.codeBefore} modified={proposal.codeAfter} theme={dark ? 'vs-dark' : 'vs'}
               options={{ readOnly: true, renderSideBySide: false, minimap: { enabled: false }, fontSize: 12.5, fontFamily: '"Geist Mono Variable", ui-monospace, monospace', scrollBeyondLastLine: false }}
               loading={<pre className="p-2 text-2xs">{proposal.diff}</pre>} />
           </div>

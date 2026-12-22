@@ -243,8 +243,8 @@ function TokenDialog({ name, token, onClose }: { name: string; token: string; on
     <Modal title={`Start the agent for ${name}`} onClose={onClose}>
       <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">Copy the token now: it is shown only this once. Anyone with it can take this location's monitor runs.</p>
       <Field label="Agent token"><input readOnly className="inp w-full font-mono text-xs" data-testid="agent-token" value={token} onFocus={(e) => e.target.select()} /></Field>
-      <Field label="On any machine with Node.js 20+ (in a healwright checkout)"><pre className="text-xs bg-slate-900 text-slate-100 rounded-md p-2 whitespace-pre-wrap break-all">{cli}</pre></Field>
-      <Field label="Or with Docker (the healwright image)"><pre className="text-xs bg-slate-900 text-slate-100 rounded-md p-2 whitespace-pre-wrap break-all">{docker}</pre></Field>
+      <Field label="On any machine with Node.js 20+ (in a healwright checkout)"><pre className="text-xs bg-code text-code-text rounded-md p-2 whitespace-pre-wrap break-all">{cli}</pre></Field>
+      <Field label="Or with Docker (the healwright image)"><pre className="text-xs bg-code text-code-text rounded-md p-2 whitespace-pre-wrap break-all">{docker}</pre></Field>
       <p className="text-xs text-slate-500">Add <code>--max-concurrency 50</code> on a bigger machine to let it run more at once. The location shows Online here within a few seconds.</p>
       <div className="flex justify-end"><Btn variant="primary" onClick={onClose}>Done</Btn></div>
     </Modal>
@@ -490,24 +490,24 @@ function StripChart({ run }: { run: MonitorRun }) {
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Finish time of each iteration by location">
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={x(t)} x2={x(t)} y1={top} y2={H - 18} stroke="#e6e6e3" strokeWidth={1} />
-            <text x={x(t)} y={H - 4} fontSize={10} textAnchor="middle" fill="#6b6b66">{msText(t)}</text>
+            <line x1={x(t)} x2={x(t)} y1={top} y2={H - 18} stroke="var(--color-slate-200)" strokeWidth={1} />
+            <text x={x(t)} y={H - 4} fontSize={10} textAnchor="middle" fill="var(--color-slate-500)">{msText(t)}</text>
           </g>
         ))}
         {rows.map((l, r) => {
           const cy = top + r * rowH + rowH / 2;
           return (
             <g key={l.locationId}>
-              <text x={left - 8} y={cy + 4} fontSize={11} textAnchor="end" fill="#3c3c39">{l.locationName.slice(0, 18)}</text>
+              <text x={left - 8} y={cy + 4} fontSize={11} textAnchor="end" fill="var(--color-slate-700)">{l.locationName.slice(0, 18)}</text>
               {l.iterations.map((it) => {
                 const cx = x(it.finishMs ?? 0);
                 const jitter = ((it.i * 7919) % 11 - 5) * 1.2;
                 const tip = `#${it.i + 1} ${it.ok ? 'passed' : 'failed'} · load ${msText(it.loadMs)} · finish ${msText(it.finishMs)}${it.status ? ` · HTTP ${it.status}` : ''}${it.error ? ` · ${it.error}` : ''}`;
                 return it.ok
-                  ? <circle key={it.i} cx={cx} cy={cy + jitter} r={4} fill="#2f53d7" fillOpacity={0.75} stroke="#ffffff" strokeWidth={1}><title>{tip}</title></circle>
-                  : <text key={it.i} x={cx} y={cy + jitter + 4} fontSize={12} textAnchor="middle" fill="#a82a21">✗<title>{tip}</title></text>;
+                  ? <circle key={it.i} cx={cx} cy={cy + jitter} r={4} fill="var(--color-indigo-600)" fillOpacity={0.75} stroke="var(--color-white)" strokeWidth={1}><title>{tip}</title></circle>
+                  : <text key={it.i} x={cx} y={cy + jitter + 4} fontSize={12} textAnchor="middle" fill="var(--color-red-700)">✗<title>{tip}</title></text>;
               })}
-              {l.stats?.finish && <line x1={x(l.stats.finish.p95)} x2={x(l.stats.finish.p95)} y1={cy - 10} y2={cy + 10} stroke="#171716" strokeWidth={2}><title>{`p95 ${msText(l.stats.finish.p95)}`}</title></line>}
+              {l.stats?.finish && <line x1={x(l.stats.finish.p95)} x2={x(l.stats.finish.p95)} y1={cy - 10} y2={cy + 10} stroke="var(--color-slate-900)" strokeWidth={2}><title>{`p95 ${msText(l.stats.finish.p95)}`}</title></line>}
             </g>
           );
         })}
@@ -545,8 +545,8 @@ function Trend({ workspace, monitorId, tick }: { workspace: Workspace; monitorId
     <div className="text-2xs text-slate-500" data-testid="monitor-trend">
       <div>Finish p95, last {pts.length} runs: {msText(vals[vals.length - 1])} now (range {msText(min)} to {msText(max)})</div>
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-10" role="img" aria-label="Finish p95 over recent runs">
-        <polyline points={pts.map((_, i) => `${px(i)},${py(vals[i])}`).join(' ')} fill="none" stroke="#2f53d7" strokeWidth={2} strokeLinejoin="round" />
-        {pts.map((r, i) => <circle key={r.id} cx={px(i)} cy={py(vals[i])} r={r.status === 'passed' ? 2.5 : 4} fill={r.status === 'passed' ? '#2f53d7' : '#a82a21'} stroke="#ffffff" strokeWidth={1}><title>{`${new Date(r.queuedAt).toLocaleString()} · p95 ${msText(vals[i])} · ${r.status}`}</title></circle>)}
+        <polyline points={pts.map((_, i) => `${px(i)},${py(vals[i])}`).join(' ')} fill="none" stroke="var(--color-indigo-600)" strokeWidth={2} strokeLinejoin="round" />
+        {pts.map((r, i) => <circle key={r.id} cx={px(i)} cy={py(vals[i])} r={r.status === 'passed' ? 2.5 : 4} fill={r.status === 'passed' ? 'var(--color-indigo-600)' : 'var(--color-red-700)'} stroke="var(--color-white)" strokeWidth={1}><title>{`${new Date(r.queuedAt).toLocaleString()} · p95 ${msText(vals[i])} · ${r.status}`}</title></circle>)}
       </svg>
     </div>
   );
