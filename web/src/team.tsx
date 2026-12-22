@@ -1,3 +1,4 @@
+import { featureDef } from '@features/catalog';
 import { useEffect, useState } from 'react';
 import type { Action } from '@model/actions';
 import { describeAction } from '@model/actions';
@@ -403,6 +404,11 @@ export function describeActivity(e: ActivityEvent): string {
   if (e.action === 'test.shared') return `${verb} "${d.name}" to ${d.to}`;
   if (e.action === 'test.moved_in') return `${verb} "${d.name}" from ${d.from}`;
   if (e.action === 'test.moved_out') return `${verb} "${d.name}" to ${d.to}`;
+  if (e.action === 'features.reset') return 'set all features back to their defaults';
+  if (e.action === 'features.changed') {
+    const names = (on: boolean) => Object.keys(d).filter((id) => d[id] === on).map((id) => featureDef(id)?.label ?? id).join(', ');
+    return [names(true) && `turned on ${names(true)}`, names(false) && `turned off ${names(false)}`].filter(Boolean).join(' and ');
+  }
   if (d.name) return `${verb} "${d.name}"${d.via && typeof d.via === 'string' && d.via.startsWith('shared') ? ` (${d.via})` : ''}`;
   if (e.action === 'comment.added' && d.test) return `${verb} "${d.test}"`;
   return verb;
