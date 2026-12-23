@@ -28,6 +28,7 @@ import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTe
 import type { LoadedTest, RunReport } from '../ci/types.js';
 import { gitChanges, pullRequestChanges, type Changes } from '../ci/changes.js';
 import { GitHubError, findPullRequest, gitHubFromEnv, type GitHubClient, type PullRequestRef } from '../ci/github.js';
+import { proofLine, proveTests, unproven } from '../ci/prove.js';
 import { parseImpactMap, selectByChange, type Selection } from '../ci/impact.js';
 import { commentBody, commentMarker, upsertComment } from '../ci/prComment.js';
 import { desktopCmd } from '../desktop/cli.js';
@@ -117,6 +118,10 @@ Selecting tests:
                            matches no test runs them all. See docs/PR_CHECK.md
   --impact-map <file>      Which files belong to which tests (default: ./healwright.impact.json if present)
   --history <file>         results.json from an earlier run; with --changed, tests that failed there run too
+  --prove <n>              Run new and changed tests n times (with --changed), or every selected test n times
+                           (without it), every second time with a slower server. A test that does not pass every
+                           time fails the run. See docs/PROVE.md
+  --no-slow-server         With --prove: never slow the server down
   --shard <i/n>            Run part i of n (one per CI machine); merge the parts with healwright merge
   --durations <file>       results.json from an earlier run, to balance shards by test duration
 
@@ -376,6 +381,8 @@ async function run(args: string[], io: Io): Promise<number> {
       changed: { type: 'string' },
       'impact-map': { type: 'string' },
       history: { type: 'string', multiple: true },
+      prove: { type: 'string' },
+      'no-slow-server': { type: 'boolean' },
       'pr-comment': { type: 'boolean' },
       'wait-for-site': { type: 'string' },
       durations: { type: 'string' },
@@ -526,6 +533,9 @@ async function run(args: string[], io: Io): Promise<number> {
   }
 
   if (values['pr-comment'] && values.shard) throw new ConfigError('--pr-comment does not work with --shard: each part would overwrite the others');
+  const prove = values.prove === undefined ? 0 : int(values.prove, 'prove', 2, 0);
+  if (!Number.isInteger(prove) || prove > 100) throw new ConfigError('--prove must be a whole number from 2 to 100');
+  if (values['no-slow-server'] && !prove) throw new ConfigError('--no-slow-server needs --prove');
   const waitForSite = int(values['wait-for-site'], 'wait-for-site', 0, 0);
   if (waitForSite && !(baseUrl ?? environment?.baseUrl)) throw new ConfigError('--wait-for-site needs --base-url');
   const gh = values['pr-comment'] || values.changed === 'pr' ? gitHubFromEnv(env, io.fetch) : undefined;
@@ -592,14 +602,19 @@ async function run(args: string[], io: Io): Promise<number> {
   if (waitForSite && tests.length) await siteReady((baseUrl ?? environment?.baseUrl)!, waitForSite, io);
   // Tests read secrets from the environment by name: the check's own GitHub token is not theirs.
   const { HEALWRIGHT_GITHUB_TOKEN: _token, ...testEnv } = env;
-  const report = await runSuite(tests, {
+  const options: RunOptions = {
     artifactsDir, tenant, baseUrl, environment, browsers, ...(channel ? { channel } : {}), workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
     failOnFlaky: !!values['fail-on-flaky'], ci, env: testEnv, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
     exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined, logs, mcp,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
-  }).finally(() => mcp?.close());
+  };
+  let report: RunReport;
+  try {
+    report = await runSuite(tests, options);
+    if (prove) await proveInto(report, tests, options, { runs: prove, slow: !values['no-slow-server'] }, values.changed ? selection?.changedTests ?? [] : undefined, io);
+  } finally { mcp?.close(); }
   if (selection) report.selection = selection;
   const files = writeReports(report, reportDir, artifactsDir);
   publishToGitHub(report, files, env, io.out);
@@ -637,6 +652,22 @@ function browsersCmd(io: Io): number {
   io.out('Branded browsers for Chromium runs (--channel):');
   for (const c of channelInfo()) io.out(`  ${c.installed ? '✓' : '✗'} ${c.channel.padEnd(14)} ${c.label}`);
   return EXIT.OK;
+}
+
+/** --prove: repeats the new and changed tests that passed the main run, and adds the outcome to the report. */
+async function proveInto(report: RunReport, tests: LoadedTest[], options: RunOptions, o: { runs: number; slow: boolean }, changed: string[] | undefined, io: Io): Promise<void> {
+  const wanted = tests.filter((t) => (!changed || changed.includes(t.test.id)) && !(t.test.quarantine && options.quarantine === 'skip'));
+  if (!wanted.length) { io.out('healwright: --prove: no new or changed test files'); return; }
+  const bad = new Set(report.tests.filter((r) => r.outcome === 'failed').map((r) => r.testId.replace(/#\d+$/, '')));
+  const ready = wanted.filter((t) => !bad.has(t.test.id));
+  if (ready.length) io.out(`\nhealwright: running ${ready.length} ${changed ? 'new or changed ' : ''}test(s) ${o.runs} times${o.slow ? ', every second time with a slower server' : ''}`);
+  const proof = ready.length ? await proveTests(ready, options, { ...o, onRound: (i, n, failed) => io.out(`  run ${i}/${n}: ${failed.length ? `failed: ${failed.join(', ')}` : 'passed'}`) }) : { runs: o.runs, tests: [], notProven: [] };
+  proof.notProven = wanted.filter((t) => bad.has(t.test.id)).map((t) => t.test.id);
+  report.proof = proof;
+  report.finishedAt = Date.now();
+  for (const t of proof.tests) io.out(`${t.verdict === 'stable' ? 'STABLE  ' : 'UNSTABLE'} ${t.name} ${proofLine(t)}${t.quarantined ? ' (quarantined: does not fail the build)' : ''}`);
+  if (proof.notProven.length) io.out(`Not repeated, because they already failed: ${wanted.filter((t) => bad.has(t.test.id)).map((t) => t.test.name).join(', ')}`);
+  if (unproven(report).length) io.out('Fix an unstable test before it joins the build, or keep it out of the way with: healwright quarantine add <file>');
 }
 
 /** Tests affected by a change; undefined = no change to compare (a push, not a pull request), so run them all. */

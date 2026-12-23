@@ -96,5 +96,6 @@ export function mergeReports(reports: RunReport[]): RunReport {
       ...(tests.some((t) => t.quarantined) ? { quarantined: tests.filter((t) => t.quarantined).length } : {}),
     },
     tests,
+    ...(reports.some((r) => r.proof) ? { proof: { runs: Math.max(...reports.map((r) => r.proof?.runs ?? 0)), tests: ordered.flatMap((r) => r.proof?.tests ?? []), notProven: ordered.flatMap((r) => r.proof?.notProven ?? []) } } : {}),
   };
 }

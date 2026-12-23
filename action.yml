@@ -82,6 +82,10 @@ inputs:
     description: On a pull request, run only the tests its changed files can affect (all of them when that is unclear). Other events run every test. See docs/PR_CHECK.md.
     required: false
     default: 'false'
+  prove-new:
+    description: On a pull request, run new and changed test files this many times (for example 10) and fail the job when one does not pass every time. Needs changed-only. See docs/PROVE.md.
+    required: false
+    default: ''
   pr-comment:
     description: Write the result as one comment on the pull request, updated on every run. The job needs the pull-requests write permission.
     required: false
@@ -227,6 +231,7 @@ runs:
         HW_DATA_DIR: ${{ inputs.data-dir }}
         HW_REPORT_DIR: ${{ inputs.report-dir }}
         HW_CHANGED_ONLY: ${{ inputs.changed-only }}
+        HW_PROVE_NEW: ${{ inputs.prove-new }}
         HW_PR_COMMENT: ${{ inputs.pr-comment }}
         HW_GITHUB_TOKEN: ${{ inputs.github-token }}
         HW_WAIT_FOR_SITE: ${{ inputs.wait-for-site }}
@@ -269,6 +274,8 @@ runs:
         unset HW_GITHUB_TOKEN
         if [ "$HW_CHANGED_ONLY" = "true" ]; then args+=(--changed pr); fi
         if [ "$HW_PR_COMMENT" = "true" ]; then args+=(--pr-comment); fi
+        if [ -n "$HW_PROVE_NEW" ] && [ "$HW_CHANGED_ONLY" != "true" ]; then echo "::error::prove-new needs changed-only: true"; exit 2; fi
+        [ -n "$HW_PROVE_NEW" ] && args+=(--prove "$HW_PROVE_NEW")
         [ -n "$HW_WAIT_FOR_SITE" ] && args+=(--wait-for-site "$HW_WAIT_FOR_SITE")
         if [ -n "$HW_ARGS" ]; then read -r -a extra <<< "$HW_ARGS"; args+=("${extra[@]}"); fi
         set +e

@@ -1,3 +1,4 @@
+import { proofLine, unproven } from './prove.js';
 import type { GitHubClient } from './github.js';
 import type { RunReport, TestRunResult } from './types.js';
 import { CATEGORY_LABEL } from '../triage/types.js';
@@ -28,7 +29,7 @@ export function commentBody(r: RunReport, o: { marker: string; headSha?: string;
   const s = r.selection;
   const failed = r.tests.filter((t) => t.outcome === 'failed' && !t.quarantined);
   const T = r.totals;
-  const title = !T.total ? 'No browser tests needed' : failed.length ? `${failed.length} browser test${failed.length > 1 ? 's' : ''} failed` : o.exitCode ? 'A browser test was flaky' : `Browser tests passed`;
+  const title = !T.total ? 'No browser tests needed' : failed.length ? `${failed.length} browser test${failed.length > 1 ? 's' : ''} failed` : unproven(r).length ? `${unproven(r).length} new or changed test${unproven(r).length > 1 ? 's are' : ' is'} not stable` : o.exitCode ? 'A browser test was flaky' : `Browser tests passed`;
   const out = [o.marker, `### ${o.exitCode ? '❌' : '✅'} ${title}`, ''];
   const facts = [
     ...(T.total ? [`${T.passed} passed`, `${T.failed} failed`, ...(T.flaky ? [`${T.flaky} flaky`] : []), ...(T.skipped ? [`${T.skipped} skipped`] : [])] : []),
@@ -39,6 +40,11 @@ export function commentBody(r: RunReport, o: { marker: string; headSha?: string;
   if (failed.length) {
     for (const t of failed.slice(0, 10)) out.push(...failure(t));
     if (failed.length > 10) out.push(`And ${failed.length - 10} more, in the report.`, '');
+  }
+  if (r.proof?.tests.length) {
+    out.push(`**New and changed tests, run ${r.proof.runs} times**`, '', ...r.proof.tests.slice(0, 20).map((t) => `- ${t.verdict === 'stable' ? '✅' : '❌'} ${plain(t.name, 100)} ${plain(proofLine(t), 300)}${t.quarantined ? ' (quarantined, not counted)' : ''}`));
+    if (r.proof.tests.length > 20) out.push(`- and ${r.proof.tests.length - 20} more`);
+    out.push('');
   }
   const flaky = r.tests.filter((t) => t.outcome === 'flaky');
   if (flaky.length) out.push(`**Passed only on a re-run:** ${flaky.slice(0, 10).map((t) => plain(t.name, 80)).join(', ')}`, '');

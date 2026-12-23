@@ -33,6 +33,8 @@ export interface Selection {
   unmatched: string[];
   /** Files changed in total. */
   files: number;
+  /** Ids of tests whose own file is new or changed. */
+  changedTests?: string[];
 }
 
 export function parseImpactMap(raw: unknown): ImpactMap {
@@ -181,14 +183,17 @@ export function selectByChange(tests: LoadedTest[], flows: LoadedTest[], changes
     tests: chosen,
     selection: {
       against: changes.against, outOf: tests.length, files: changes.files.length, unmatched, ...(all ? { all } : {}),
+      changedTests: chosen.filter((t) => changes.files.some((f) => ownFile(t, changes.prefix, f))).map((t) => t.test.id),
       picked: chosen.map((t) => ({ testId: t.test.id, name: t.test.name, reasons: reasons.get(t) ?? [] })),
     },
   };
 }
 
+const ownFile = (t: LoadedTest, prefix: string, f: ChangedFile) => prefix + t.source.replace(/\\/g, '/') === f.path;
+
 /** A changed test, shared-steps file or baseline image: run the tests it belongs to. */
 function matchTestFile(f: ChangedFile, prefix: string, profiles: Profile[], flows: LoadedTest[], pick: (t: LoadedTest, why: string) => void): boolean {
-  const isSource = (t: LoadedTest) => prefix + t.source.replace(/\\/g, '/') === f.path;
+  const isSource = (t: LoadedTest) => ownFile(t, prefix, f);
   let hit = false;
   for (const p of profiles) if (isSource(p.test)) { pick(p.test, 'the test itself changed'); hit = true; }
   for (const flow of flows.filter(isSource)) {

@@ -37,6 +37,7 @@ jobs:
           base-url: ${{ github.event.deployment_status.environment_url }}
           wait-for-site: 120
           changed-only: true
+          prove-new: 10        # repeat new and changed tests before they count
           pr-comment: true
           workers: 2
           retries: 1

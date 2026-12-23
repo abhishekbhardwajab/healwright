@@ -9,6 +9,7 @@ import { applyHealProposal } from '../ai/edit.js';
 import { selectAutoApplicable, type AutoHealPolicy } from '../ai/guard.js';
 import { clusterFailures, triageExecution } from '../triage/classify.js';
 import { decideRetry, retryDelayFor, type RetryOn } from '../triage/retry.js';
+import { unproven } from './prove.js';
 import type { CiMetadata, LoadedTest, RunReport, TestRunResult } from './types.js';
 import type { A11yOptions } from '../a11y/types.js';
 import { summarizeSuite } from '../a11y/report.js';
@@ -362,6 +363,7 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
 export function exitCodeFor(r: RunReport): 0 | 1 {
   const counts = r.tests.filter((t) => !t.quarantined);
   if (counts.some((t) => t.outcome === 'failed')) return 1;
+  if (unproven(r).length) return 1;
   if (r.options.failOnFlaky && counts.some((t) => t.outcome === 'flaky')) return 1;
   return 0;
 }
