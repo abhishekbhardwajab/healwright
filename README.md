@@ -102,7 +102,7 @@ The same recordings also replay over **W3C WebDriver**: `healwright run tests/ -
 
 ### AI self-healing and prompt editing
 
-When every recorded locator for a step fails, Claude looks at the page and picks the element the step meant. The studio rebuilds locators for it, checks they match exactly that element, and carries on. Each fix shows the old and new locator, the confidence and the reasoning, with **Accept** / **Reject**. In the **✨ AI** tab, describe a change ("drop the Remember me step, check the heading says Welcome") and review the code diff before anything is saved. Optional: needs an Anthropic API key (Step 6 below).
+A recorded fallback locator is used only when it still points at the recorded element, so a button that was removed fails the step (or goes to the AI) instead of clicking the one next to it. When every recorded locator for a step fails, Claude looks at the page and picks the element the step meant. The studio rebuilds locators for it, checks they match exactly that element, and carries on. Each fix shows the old and new locator, the confidence and the reasoning, with **Accept** / **Reject**. In the **✨ AI** tab, describe a change ("drop the Remember me step, check the heading says Welcome") and review the code diff before anything is saved. Optional: needs an Anthropic API key (Step 6 below).
 
 ![Reviewing an AI locator fix](docs/screenshots/ai-heal-review.png)
 
@@ -537,7 +537,7 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
 - **Encrypted at rest.** `data/db.json` is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. An existing plain-text `db.json` is encrypted on the next start.
 - **Rate limited.** Each client gets a budget of API calls (300 burst, 10/s), a tighter one for starting recordings, runs and AI calls (20 burst, one every 2 s), and at most 20 WebSocket connections. JSON bodies are capped at 2 MB (15 MB for file uploads) and WebSocket messages at 256 KB. Normal use never hits these.
-- **AI heals can't be steered by the page.** Page text sent to Claude is escaped and labelled untrusted. Heals are checked without trusting the model: a typing step can only land on a text field, a check step on a checkbox, a select step on a list; and heals from pages with instruction-like text, hidden targets, changed element kinds or a different site are flagged and never saved automatically.
+- **AI heals can't be steered by the page.** Page text sent to Claude is escaped and labelled untrusted. Heals are checked without trusting the model: a typing step can only land on a text field, a check step on a checkbox, a select step on a list; and heals from pages with instruction-like text, hidden targets, changed element kinds or a different site are flagged and never saved automatically. Neither are fixes on check steps or fixes found only by position.
 - **Secrets stay local.** Password-class values never enter the saved test, the generated code, logs, or the live update stream — they live only in memory and are read from `TEST_*` env vars at replay.
 
 Screenshots and uploads under `data/artifacts` and `data/uploads` are not encrypted; protect that folder with normal file permissions. For a shared deployment, put the studio behind TLS and turn on sign-in (`AUTH_MODE=local`, `sso` or `proxy`).
@@ -560,6 +560,7 @@ npm run build:extension    # the Chrome extension, in dist/extension
 ```bash
 npm test          # 328 tests: 20 recording/replay scenarios, generated specs run by Playwright Test, UI end-to-end,
                   # codegen units, 11 AI healing/editing tests and an AI UI end-to-end (scripted model),
+                  # 7 healing-identity tests (removed, renamed and moved elements, rows with the same button, auto mode),
                   # 6 security regression tests (auth/CSRF/WebSocket/navigation),
                   # 17 security follow-up tests (encryption at rest, rate limits, prompt-injection guards),
                   # 5 live browser window tests (skipped without a display; use `xvfb-run -a npm test` on a server),
@@ -610,6 +611,7 @@ src/codegen/playwright.ts     model -> @playwright/test spec
 src/replay/engines.ts         picks the replay engine by test.platform (web, windows)
 src/desktop/                  Windows desktop apps: WebDriver client, UIA locators, replay, recorder, WebdriverIO export
 src/replay/ReplayEngine.ts    model -> execution with fallback locators and step results
+src/replay/identity.ts        is the element a fallback locator found really the recorded one?
 src/store/Store.ts            persistence port + JSON adapter (encrypted at rest)
 src/store/crypto.ts           AES-256-GCM sealing, KeyProvider port, local key provider
 src/ai/claude.ts              Claude client (structured outputs), prompts, env config

@@ -15,6 +15,7 @@ import { createDataContext, interpolate, type DataContext } from '../data/genera
 import { rowLabel } from '../data/csv.js';
 import { triageExecution } from '../triage/classify.js';
 import { browserFamily, resolveWebDriverUrl, webDriverCapabilities } from './webdriverTarget.js';
+import { checkIdentity, healFlags, identifiesElement, LIVE_ELEMENT_SOURCE, type IdentityVerdict, type LiveElement } from './identity.js';
 import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
 import { handleAppFailure } from '../exceptions/app.js';
 import type { ExceptionPolicy } from '../exceptions/types.js';
@@ -63,6 +64,7 @@ const SCRIPTS = {
   deepQuery: `const [css, root] = arguments; const out = []; const walk = (r) => { for (const e of r.querySelectorAll(css)) out.push(e); for (const e of r.querySelectorAll('*')) if (e.shadowRoot) walk(e.shadowRoot); }; walk(root || document); return out;`,
   setValue: `const [el, v] = arguments; const proto = Object.getPrototypeOf(el); const d = Object.getOwnPropertyDescriptor(proto, 'value'); if (d && d.set) d.set.call(el, v); else el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));`,
   select: `const [el, wanted] = arguments; if (!el.options) return 'not a <select>'; let hit = 0; for (const o of el.options) { const on = wanted.includes(o.value) || wanted.includes(o.label) || wanted.includes(o.textContent.trim()); if (el.multiple) o.selected = on; else if (on && !hit) o.selected = true; if (on) hit++; } if (!hit) return 'no option matches ' + JSON.stringify(wanted); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return '';`,
+  liveElement: `return (${LIVE_ELEMENT_SOURCE})(arguments[0]);`,
   textContent: `return (arguments[0].textContent || '').replace(/\\s+/g, ' ').trim();`,
   center: `const r = arguments[0].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };`,
   scrollIntoView: `arguments[0].scrollIntoView({ block: 'center', inline: 'center' });`,
@@ -361,7 +363,7 @@ export class WebDriverReplayEngine extends EventEmitter {
     let delay = 100;
     while (true) {
       const tried: string[] = [];
-      let ambiguous: { el: string; sel: SelectorCandidate } | undefined;
+      const ambiguous: Array<{ els: string[]; sel: SelectorCandidate; idx: number }> = [];
       const inGrace = Date.now() < graceUntil;
       try {
         await this.enterFrames(t);
@@ -376,15 +378,17 @@ export class WebDriverReplayEngine extends EventEmitter {
           tried.push(`${selectorLabel(sel)} -> ${found.length}`);
           const unique = loc.index !== undefined ? found[loc.index] : found.length === 1 ? found[0] : undefined;
           if (unique) {
+            const id = idx > 0 ? await this.identity(t, sel, unique) : { ok: true };
+            if (!id.ok) { tried[tried.length - 1] += ` (not used: ${id.reason})`; continue; }
             step.usedSelector = sel;
             step.healed = idx > 0;
             if (step.healed && a) {
               step.logs?.push(`primary locator failed; healed with ${selectorLabel(sel)}`);
-              this.propose({ actionId: a.id, stepIndex: step.index, field, source: 'fallback', selectors: [sel, ...t.selectors.filter((c) => c !== sel)], previousPrimary: t.selectors[0], reasoning: `Recorded fallback locator ${selectorLabel(sel)} still matches exactly one element; the primary did not.` });
+              this.propose({ actionId: a.id, stepIndex: step.index, field, source: 'fallback', selectors: [sel, ...t.selectors.filter((c) => c !== sel)], previousPrimary: t.selectors[0], reasoning: `Recorded fallback locator ${selectorLabel(sel)} still matches exactly one element; the primary did not.`, ...healFlags(a.type, id.flag) });
             }
             return unique;
           }
-          if (found.length > 1 && !ambiguous) ambiguous = { el: found[0], sel };
+          if (found.length > 1) ambiguous.push({ els: found, sel, idx });
         }
       } catch (e) {
         // A frame that is not there yet is like an element that is not there yet.
@@ -392,11 +396,13 @@ export class WebDriverReplayEngine extends EventEmitter {
         tried.push((e as Error).message.split('\n')[0]);
       }
       if (Date.now() > deadline) {
-        if (ambiguous) {
-          step.usedSelector = ambiguous.sel;
+        for (const c of ambiguous) {
+          const first = c.idx === 0 && identifiesElement(c.sel) ? c.els[0] : await this.firstIdentified(t, c.sel, c.els);
+          if (!first) { tried.push(`${selectorLabel(c.sel)} (not used: none of its matches is the recorded element)`); continue; }
+          step.usedSelector = c.sel;
           step.healed = true;
-          step.logs?.push(`no unique match; using first of ${selectorLabel(ambiguous.sel)}`);
-          return ambiguous.el;
+          step.logs?.push(`no unique match; using first of ${selectorLabel(c.sel)}`);
+          return first;
         }
         throw new Error(`Element not found: ${t.accessibleName ?? t.tagName}. Tried:\n  ${tried.join('\n  ')}`);
       }
@@ -404,6 +410,17 @@ export class WebDriverReplayEngine extends EventEmitter {
       await sleep(delay);
       delay = Math.min(delay * 2, 500);
     }
+  }
+
+  /** Compares the element behind a fallback locator with the recorded one. */
+  private async identity(t: ElementTarget, sel: SelectorCandidate, el: string): Promise<IdentityVerdict> {
+    return checkIdentity(t, sel, await this.wd!.execute<LiveElement>(SCRIPTS.liveElement, [elementRef(el)]));
+  }
+
+  private async firstIdentified(t: ElementTarget, sel: SelectorCandidate, els: string[]): Promise<string | undefined> {
+    const weak = { ...sel, matchCount: els.length };
+    for (const el of els.slice(0, 25)) if ((await this.identity(t, weak, el).catch(() => ({ ok: false }))).ok) return el;
+    return undefined;
   }
 
   private propose(p: Omit<HealProposal, 'id' | 'status'>) {

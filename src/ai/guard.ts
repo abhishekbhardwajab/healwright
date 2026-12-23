@@ -16,7 +16,7 @@ import type { SnapshotElement } from './types.js';
  *     a checkbox, a select on a list. A mismatch rejects the heal outright.
  *  3. Risk flags: instruction-like text on the page or in the model's reasoning,
  *     a hidden target, a role change, or a different site than was recorded.
- *  4. Auto mode only applies heals with no risk flags, above a higher confidence
+ *  4. Auto mode only applies heals with no risk flags (recorded fallback locators included), above a higher confidence
  *     bar, and at most a few per run. Everything else waits for human review.
  */
 
@@ -165,9 +165,9 @@ export function selectAutoApplicable(proposals: HealProposal[], policy: AutoHeal
   let ai = 0;
   for (const p of proposals) {
     if (p.status !== 'pending') continue;
-    if (p.source === 'fallback') { out.push(p); continue; } // recorded locators, no model involved
     let held: string | undefined;
     if (p.riskFlags?.length) held = 'flagged for review';
+    else if (p.source === 'fallback') { out.push(p); continue; } // names the recorded element, no model involved
     else if ((p.confidence ?? 0) < policy.minConfidence) held = `confidence ${(p.confidence ?? 0).toFixed(2)} is below the auto-apply bar of ${policy.minConfidence}`;
     else if (ai >= policy.maxPerRun) held = `more than ${policy.maxPerRun} AI fixes in one run`;
     if (held) { p.heldForReview = held; continue; }

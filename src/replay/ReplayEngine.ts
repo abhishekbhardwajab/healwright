@@ -18,6 +18,7 @@ import { INJECTED } from '../recorder/RecorderSession.js';
 import type { AiModel } from '../ai/types.js';
 import { AiHealer, HealRejected } from '../ai/heal.js';
 import type { HealProposal, SnapshotAction, UseFlowAction, VisualResult } from '../model/actions.js';
+import { checkIdentity, healFlags, identifiesElement, readLiveElement, type IdentityVerdict } from './identity.js';
 import { SessionCache, type SavedSession } from '../flows/sessions.js';
 import { A11yCollector, a11ySummary } from '../a11y/scan.js';
 import { createDataContext, interpolate, type DataContext } from '../data/generators.js';
@@ -648,7 +649,7 @@ export class ReplayEngine extends EventEmitter {
     let lastCounts: string[] = [];
     while (true) {
       lastCounts = [];
-      let ambiguous: { loc: Locator; sel: SelectorCandidate; idx: number } | null = null;
+      const ambiguous: Array<{ loc: Locator; sel: SelectorCandidate; idx: number }> = [];
       const hopCount = t.framePath?.length ?? 0;
       const hopChoices: number[][] = hopCount ? frameHopChoices(t) : [[]];
       const inGrace = Date.now() < graceUntil;
@@ -661,30 +662,36 @@ export class ReplayEngine extends EventEmitter {
           try { n = await loc.count(); } catch { n = 0; }
           lastCounts.push(`${selectorLabel(sel)} -> ${n}`);
           if (n === 1) {
+            // A fallback that only knows a position may now point at a neighbour of a removed element.
+            const id = idx > 0 ? await this.identity(t, sel, loc) : { ok: true };
+            if (!id.ok) { lastCounts[lastCounts.length - 1] += ` (not used: ${id.reason})`; continue; }
             step.usedSelector = sel;
             step.healed = idx > 0 || hopChoice.some((c) => c > 0);
             if (step.healed) {
               step.logs?.push(`primary selector failed; healed with ${selectorLabel(sel)}`);
-              if (a && idx > 0) this.propose({ actionId: a.id, stepIndex: step.index, field, source: 'fallback', selectors: [sel, ...cands.filter((c) => c !== sel)], previousPrimary: cands[0], reasoning: `Recorded fallback locator ${selectorLabel(sel)} still matches exactly one element; the primary did not.` });
+              if (a && idx > 0) this.propose({ actionId: a.id, stepIndex: step.index, field, source: 'fallback', selectors: [sel, ...cands.filter((c) => c !== sel)], previousPrimary: cands[0], reasoning: `Recorded fallback locator ${selectorLabel(sel)} still matches exactly one element; the primary did not.`, ...healFlags(a.type, id.flag) });
             }
             return loc;
           }
-          if (n > 1 && !ambiguous) ambiguous = { loc, sel, idx };
+          if (n > 1) ambiguous.push({ loc, sel, idx });
         }
       }
       if (Date.now() > deadline) {
-        const failure = ambiguous
-          ? `No recorded locator matches exactly one element (first ambiguous: ${selectorLabel(ambiguous.sel)}).`
+        const failure = ambiguous.length
+          ? `No recorded locator matches exactly one element (first ambiguous: ${selectorLabel(ambiguous[0].sel)}).`
           : `No recorded locator matches. Tried: ${lastCounts.join('; ')}`;
         if (a && this.aiHealing !== 'off') {
           const healed = await this.aiHeal(page, t, step, a, field, failure);
           if (healed) return healed;
         }
-        if (ambiguous) {
-          step.usedSelector = ambiguous.sel;
+        for (const c of ambiguous) {
+          // The primary still names its element, there are just several of it now: take the first, as before.
+          const first = c.idx === 0 && identifiesElement(c.sel) ? c.loc.first() : await this.firstIdentified(t, c.sel, c.loc);
+          if (!first) { lastCounts.push(`${selectorLabel(c.sel)} (not used: none of its matches is the recorded element)`); continue; }
+          step.usedSelector = c.sel;
           step.healed = true;
-          step.logs?.push(`no unique match; using first of ${selectorLabel(ambiguous.sel)}`);
-          return ambiguous.loc.first();
+          step.logs?.push(`no unique match; using first of ${selectorLabel(c.sel)}`);
+          return first;
         }
         throw new ResolveError(`Element not found: ${describeTarget(t)}. Tried:\n  ${lastCounts.join('\n  ')}`);
       }
@@ -692,6 +699,22 @@ export class ReplayEngine extends EventEmitter {
       await new Promise((r) => setTimeout(r, delay));
       delay = Math.min(delay * 2, 500);
     }
+  }
+
+  /** Compares the element behind a fallback locator with the recorded one. */
+  private async identity(t: ElementTarget, sel: SelectorCandidate, loc: Locator): Promise<IdentityVerdict> {
+    try {
+      return checkIdentity(t, sel, await loc.evaluate(readLiveElement, undefined, { timeout: 1000 }));
+    } catch (e) { return { ok: false, reason: `it could not be compared with the recorded one: ${cleanError(e).split('\n')[0]}` }; }
+  }
+
+  /** First match of an ambiguous locator that is recognisably the recorded element. */
+  private async firstIdentified(t: ElementTarget, sel: SelectorCandidate, loc: Locator): Promise<Locator | null> {
+    const n = Math.min(await loc.count().catch(() => 0), 25);
+    // It matches several elements now, so on its own it no longer identifies one: the name has to match too.
+    const weak = { ...sel, matchCount: n };
+    for (let i = 0; i < n; i++) if ((await this.identity(t, weak, loc.nth(i))).ok) return loc.nth(i);
+    return null;
   }
 
   private async aiHeal(page: Page, t: ElementTarget, step: StepResult, a: Action, field: 'target' | 'destination', failure: string): Promise<Locator | null> {
@@ -712,7 +735,7 @@ export class ReplayEngine extends EventEmitter {
         // new verified locators first, the old ones kept as last-resort fallbacks
         selectors: [...out.selectors, ...t.selectors.map((s) => ({ ...s, notes: [...(s.notes ?? []), 'failed during replay'] }))].slice(0, 10),
         previousPrimary: t.selectors[0], reasoning: out.response.reasoning, confidence: out.response.confidence, model: this.deps.ai!.name,
-        ...(out.riskFlags.length ? { riskFlags: out.riskFlags } : {}),
+        ...healFlags(a.type, ...out.riskFlags),
       });
       return out.locator;
     } catch (e) {

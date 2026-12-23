@@ -246,13 +246,13 @@ Both features use Claude through the Anthropic SDK (`src/ai/claude.ts`) with str
 
 ### Healing flow
 
-1. Replay tries the recorded locators as before: primary first for a grace period, then fallbacks. Each needs exactly one match.
+1. Replay tries the recorded locators as before: primary first for a grace period, then fallbacks. Each needs exactly one match. A fallback that only gives a position, a style or a kind (`#r > button:nth-of-type(1)`, an absolute XPath, a class) also has to land on an element that still has the recorded name, because after an element is removed its position belongs to a neighbour (`src/replay/identity.ts`). If the name differs, or several elements shared that name when the step was recorded, the fallback is skipped and the step log says what is there now. The WebDriver, Windows and native mobile engines apply the same rule.
 2. If none is unique by the step deadline and healing is not `off`, `AiHealer` snapshots the step's frame: up to 250 visible, interactive or labelled elements, including open shadow DOM, each tagged with a one-off `data-rp-ai` id. Password values are never included.
 3. Claude gets the step description, what was recorded about the element, the old locators, the failure and the snapshot. It answers `{elementIndex, confidence, reasoning}` and is told to answer -1 rather than guess.
 4. Below `AI_HEAL_MIN_CONFIDENCE` (0.7) or -1, the step fails as before, with the model's reasoning in the step log.
 5. Otherwise the in-page selector ranker builds new candidates for the chosen element. Each is checked with Playwright to match exactly one element **and the same node** Claude chose. The step runs with the best one and is marked *AI-healed*.
-6. A `HealProposal` is attached to the execution: new locators first, then the old ones (kept as fallbacks, noted "failed during replay"). Rule-based fallback heals produce proposals too.
-7. In `suggest` mode the user accepts or rejects in the Results panel. In `auto` mode the server applies the proposals after the run. Accepting rewrites the step's selectors, which also changes the generated code.
+6. A `HealProposal` is attached to the execution: new locators first, then the old ones (kept as fallbacks, noted "failed during replay"). Rule-based fallback heals produce proposals too. A fallback found only by position, an element that changed kind, and any heal on a check or snapshot step carry a review flag.
+7. In `suggest` mode the user accepts or rejects in the Results panel. In `auto` mode the server applies the proposals after the run, except flagged ones, which wait for review. Accepting rewrites the step's selectors, which also changes the generated code.
 
 ### Prompt editing flow
 
@@ -265,4 +265,4 @@ Both features use Claude through the Anthropic SDK (`src/ai/claude.ts`) with str
 
 - Page text and test content reach the model as data inside delimited blocks, and the prompts tell it to treat them as untrusted. The model can only return the fixed schemas; it never runs code or touches the page itself.
 - Secrets stay out: recorded secret values are never in the action model, and password field values are excluded from snapshots.
-- Healing can hide a real regression (the button the test needed may truly be gone, and a look-alike chosen). That is why `suggest` is the default and every heal shows its reasoning.
+- Healing can hide a real regression (the button the test needed may truly be gone, and a look-alike chosen). That is why `suggest` is the default and every heal shows its reasoning. The identity check covers fallback locators; when several elements carry the same name, or an id is reused for another element, a person still has to notice.
