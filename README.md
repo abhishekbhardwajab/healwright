@@ -23,6 +23,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🔁 | [Retries and quarantine](#retries-and-quarantine) | Smart re-runs (only failures a re-run can fix), waits between attempts, step retries, and quarantine for known-flaky tests, in CI and the studio | [RETRIES.md](docs/RETRIES.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
+| 🔁 | [Rerun new tests](#rerun-new-tests-before-they-count) | Runs new and changed tests ten times on their pull request, half of them with a slower server, before they join the build | [PROVE.md](docs/PROVE.md) |
 | 🎯 | [Bug-catching score](#bug-catching-score) | Plants bugs in the data pages receive, shows which ones no test notices, and says which check to add | [BUG_SCORE.md](docs/BUG_SCORE.md) |
 | 🔀 | [Pull request check](#pull-request-check) | Runs only the tests a pull request can affect, against its preview, with one comment and one pass or fail | [PR_CHECK.md](docs/PR_CHECK.md) |
 | 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
@@ -185,6 +186,10 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 ### Pull request check
 
 `healwright run --changed pr --pr-comment` (or `changed-only` and `pr-comment` in the GitHub Action) picks the tests a pull request can affect from its changed files, runs them against the preview site, and keeps one comment up to date with what failed and why. When it is unclear what a file affects, every test runs. See **[docs/PR_CHECK.md](docs/PR_CHECK.md)**.
+
+### Rerun new tests before they count
+
+`healwright run --changed origin/main --prove 10` (or `prove-new: 10` in the GitHub Action) repeats every new or changed test, each time with a new browser and new data, and every second time with a slower server. A test that does not pass every time fails the check, so it is fixed before it joins the build. See **[docs/PROVE.md](docs/PROVE.md)**.
 
 ### Coding agents
 

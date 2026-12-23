@@ -1,6 +1,7 @@
 import { buildBugReport, bugToMarkdown } from '../bugs/report.js';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { proofLine, unproven } from './prove.js';
 import type { Execution } from '../model/actions.js';
 import type { RunReport, TestRunResult } from './types.js';
 import type { A11yReport } from '../a11y/types.js';
@@ -151,7 +152,7 @@ pre{white-space:pre-wrap;background:#f3f4f6;padding:8px;border-radius:6px;font-s
 <h1>healwright test report</h1><div class="meta">${meta}</div>
 ${r.triage?.length ? clustersHtml(r.triage) : ''}
 <div class="tot"><div><b>${T.total}</b>tests</div><div style="color:${BADGE.passed}"><b>${T.passed}</b>passed</div><div style="color:${BADGE.failed}"><b>${T.failed}</b>failed</div><div style="color:${BADGE.flaky}"><b>${T.flaky}</b>flaky</div><div style="color:${BADGE.healed}"><b>${T.healedSteps}</b>healed steps</div>${r.accessibility ? `<div style="color:${r.accessibility.totals.critical + r.accessibility.totals.serious ? IMPACT_COLOR.serious : BADGE.passed}"><b>${r.accessibility.totals.nodes}</b>a11y issues</div>` : ''}</div>
-${suiteA11yHtml(r)}
+${proofHtml(r)}${suiteA11yHtml(r)}
 ${tests || '<p>No tests ran.</p>'}
 </body></html>
 `;
@@ -174,6 +175,11 @@ ${c ? `<div class="m">Affects: ${html(c.affects)} Fix: ${html(c.fix)}</div>` : '
   }).join('');
   const review = a.needsReview.length ? `<p class="m">Needs a person to check: ${a.needsReview.map((x) => `${html(x.help)} (<code>${html(x.id)}</code>)`).join('; ')}</p>` : '';
   return `${head}<ul>${rules}</ul>${review}`;
+}
+
+function proofHtml(r: RunReport): string {
+  if (!r.proof?.tests.length) return '';
+  return `<div class="cl"><h2>New and changed tests, run ${r.proof.runs} times</h2><ul>${r.proof.tests.map((t) => `<li><span class="b" style="background:${t.verdict === 'stable' ? BADGE.passed : BADGE.failed}">${t.verdict === 'stable' ? 'stable' : 'not stable'}</span> <b>${html(t.name)}</b> ${html(proofLine(t))}${t.quarantined ? ' (quarantined, not counted)' : ''}</li>`).join('')}</ul></div>\n`;
 }
 
 function suiteA11yHtml(r: RunReport): string {
@@ -214,6 +220,11 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
     '',
   ];
   if (r.selection) lines.push(r.selection.all ? `Ran all ${r.selection.outOf} tests: ${md(r.selection.all)}` : `Ran ${r.selection.picked.length} of ${r.selection.outOf} tests, picked from ${r.selection.files} changed file(s)`, '');
+  if (r.proof?.tests.length) {
+    lines.push(`**New and changed tests, run ${r.proof.runs} times**`, '');
+    for (const t of r.proof.tests) lines.push(`- ${t.verdict === 'stable' ? '✅' : '❌'} ${md(t.name)} ${md(proofLine(t))}${t.quarantined ? ' (quarantined, not counted)' : ''}`);
+    lines.push('');
+  }
   if (T.quarantined) lines.push(`_Quarantined tests still run and are listed below, but they do not fail the build._`, '');
   if (r.triage?.length) {
     lines.push('**Why tests failed**', '');
@@ -303,6 +314,7 @@ export function publishToGitHub(r: RunReport, files: WrittenReports, env: NodeJS
     if (t.outcome === 'failed' || t.outcome === 'flaky') continue;
     if (t.healProposals.some((p) => p.status === 'pending')) log(`::notice ${file}title=${prop(`healwright: ${t.name}`)}::${esc(`${t.healProposals.length} locator fix(es) found; review them in the report`)}`);
   }
+  for (const t of unproven(r)) log(`::error ${t.source.endsWith('.json') && !path.isAbsolute(t.source) ? `file=${prop(t.source.replace(/\\/g, '/'))},` : ''}title=${prop(`healwright: ${t.name} is not stable`)}::${esc(proofLine(t))}`);
   if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, markdownSummary(r) + '\n');
   if (env.GITHUB_OUTPUT) {
     const T = r.totals;

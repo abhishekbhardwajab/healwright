@@ -73,6 +73,10 @@ Healwright has no coverage data, so this is an informed guess. A change in a sha
 
 `--history results.json` (may repeat) adds tests that failed or were flaky in an earlier run, and runs them first. A file that does not exist yet is skipped.
 
+## New and changed tests
+
+`--prove 10` (`prove-new: 10` in the action) also repeats the tests the pull request adds or changes, and fails the check when one is unstable. See [PROVE.md](PROVE.md).
+
 ## The comment
 
 One comment per job, rewritten on every run: passed and failed counts, the commit, the failing step with its likely cause and next step, and why each test was picked. Page text, test names and errors are escaped, so they cannot add links, images or mentions.

@@ -4,6 +4,7 @@ import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
 import type { A11ySuiteSummary } from '../a11y/report.js';
 import type { ReplayProbe } from '../bugscore/probe.js';
 import type { Selection } from './impact.js';
+import type { Proof } from './prove.js';
 import type { A11yStandard } from '../a11y/standards.js';
 
 /**
@@ -109,6 +110,8 @@ export interface RunReport {
   triage?: TriageCluster[];
   /** How the tests were picked from the changed files (--changed). */
   selection?: Selection;
+  /** New and changed tests, run several times (--prove). */
+  proof?: Proof;
 }
 
 export interface LoadedTest {
