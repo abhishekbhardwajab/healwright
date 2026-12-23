@@ -5,6 +5,8 @@ Many teams already run [Model Context Protocol](https://modelcontextprotocol.io)
 - **In tests**: a new step type, *Call a tool on a company MCP server*, calls a tool, checks the result and saves values for later steps. Use it to create test data before a UI flow, or to check in the back office that the UI did what it said.
 - **For the AI**: the test planner can let the AI read context through a server's *read-only* tools (requirements, epics, existing orders) before it writes a plan.
 
+To let a coding agent use healwright instead, see [Coding agents](CODING_AGENTS.md).
+
 Servers are added per workspace on the **🔌 MCP servers** page. CI and the CLI read the same servers from `healwright.mcp.json`, so a test runs unchanged in both.
 
 ![MCP servers page](screenshots/mcp-servers.png)

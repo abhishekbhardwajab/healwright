@@ -1,4 +1,5 @@
 import { agentTestCmd } from './agents.js';
+import { mcpServerCmd } from './mcpserver.js';
 import { faultServerCmd } from './faults.js';
 import { cliJudge, judgeEvalCmd, JudgeConfigError } from './judge.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
@@ -83,6 +84,9 @@ Usage:
   healwright fault-server [--port 4010] [--fault lookup_order:isError]
                            A test MCP server and HTTP API that fail on purpose, for agent tools and Power
                            Automate flows (healwright fault-server --help)
+  healwright mcp-server [test folder]
+                           Let a coding agent (Claude Code, Cursor, Copilot) list, run and draft tests
+                           (healwright mcp-server --help)
   healwright run-scripts [folder] [--suite <name>] [--file <path>]
                            Run the test scripts open in your IDE on a studio, with a suite's settings,
                            and stream the output here (healwright run-scripts --help)
@@ -254,6 +258,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'agent') return await agentCmd(rest, io);
     if (cmd === 'fault-server') return await faultServerCmd(rest, io);
     if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io, cliJudge(io));
+    if (cmd === 'mcp-server') return await mcpServerCmd(rest, io);
     if (cmd === 'judge-eval') return await judgeEvalCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
