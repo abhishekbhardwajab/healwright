@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions, type HealProposal,
+  assertKnownCheck, newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions, type HealProposal,
   type SelectorCandidate, type StepResult, type TestCase,
 } from '../model/actions.js';
 import { selectorLabel } from '../selectors/locator.js';
@@ -477,6 +477,7 @@ export class DesktopReplayEngine extends EventEmitter {
 
   private async assert(a: Extract<Action, { type: 'assert' }>, step: StepResult, timeout: number) {
     const as = a.assertion;
+    assertKnownCheck(as);
     const expected = as.expected === undefined ? '' : this.value(as.expected);
     const match = (actual: string, full: boolean) => as.regex ? safeRegExp(expected).test(actual) : full ? actual === expected : actual.includes(expected);
     const neg = (ok: boolean) => (as.negate ? !ok : ok);

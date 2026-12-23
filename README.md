@@ -23,6 +23,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🔁 | [Retries and quarantine](#retries-and-quarantine) | Smart re-runs (only failures a re-run can fix), waits between attempts, step retries, and quarantine for known-flaky tests, in CI and the studio | [RETRIES.md](docs/RETRIES.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
+| 🎯 | [Bug-catching score](#bug-catching-score) | Plants bugs in the data pages receive, shows which ones no test notices, and says which check to add | [BUG_SCORE.md](docs/BUG_SCORE.md) |
 | 🔀 | [Pull request check](#pull-request-check) | Runs only the tests a pull request can affect, against its preview, with one comment and one pass or fail | [PR_CHECK.md](docs/PR_CHECK.md) |
 | 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
 | 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
@@ -176,6 +177,10 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 **🔌 MCP servers** connects the Model Context Protocol servers your company already runs (Streamable HTTP or legacy SSE; bearer, header or OAuth client-credential sign-in). Test steps can call their tools with JSON arguments, check the result and save values for later steps, and the test planner's AI can gather context through the tools an owner marked for AI, which must only read data. Each tool is pinned when approved: if the server changes it, it is blocked until an owner looks again. Secrets are encrypted per workspace and masked in results. CI uses the same servers from `healwright.mcp.json` (`healwright run --mcp`). See **[docs/MCP.md](docs/MCP.md)**.
 
 ![MCP tool calls in a run](docs/screenshots/mcp-run.png)
+
+### Bug-catching score
+
+`healwright bug-score healwright-tests --base-url <url>` answers "would our tests notice?". It runs each test with one bug at a time in the data the page receives: a server error, an empty list, a missing item or a wrong value. If the page looked wrong and the test still passed, the report names the check to add. `--fail-under 70` turns the score into a gate. See **[docs/BUG_SCORE.md](docs/BUG_SCORE.md)**.
 
 ### Pull request check
 

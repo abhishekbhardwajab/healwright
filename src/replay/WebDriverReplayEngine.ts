@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions, type HealProposal,
+  assertKnownCheck, newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions, type HealProposal,
   type SelectorCandidate, type StepResult, type TestCase, type UseFlowAction,
 } from '../model/actions.js';
 import type { SecretVault } from '../recorder/secrets.js';
@@ -688,6 +688,7 @@ export class WebDriverReplayEngine extends EventEmitter {
 
   private async assert(a: Extract<Action, { type: 'assert' }>, step: StepResult, timeout: number) {
     const as = a.assertion;
+    assertKnownCheck(as);
     const wd = this.wd!;
     const neg = !!as.negate;
     const expected = this.value(as.expected ?? '');
