@@ -78,7 +78,7 @@ export async function mcpServerCmd(argv: string[], io: Io, streams: { input: Rea
 
   const environment = environmentFor(values, io);
   const exceptions = exceptionsFor(io);
-  const snapshots = source.baselines?.(tenant) ?? new FileSnapshotStore(path.join(folder ?? io.cwd, '__snapshots__'));
+  const snapshots = source.baselines?.(tenant) ?? new FileSnapshotStore(path.join(folder ?? path.dirname(path.resolve(io.cwd, positionals[0])), '__snapshots__'), { tenantDirs: false });
   const artifactsDir = mkdtempSync(path.join(os.tmpdir(), 'healwright-mcp-'));
   const version = JSON.parse(readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../package.json'), 'utf8')).version as string;
 

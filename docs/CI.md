@@ -96,6 +96,7 @@ artifact (even when tests fail), and then fails the job if needed. All inputs ar
 listed in [`action.yml`](../action.yml). Complete workflows:
 
 - [`examples/ci/github-actions.yml`](../examples/ci/github-actions.yml): start your app and run the tests on every push and pull request.
+- [`examples/ci/github-pr-check.yml`](../examples/ci/github-pr-check.yml): run only the tests a pull request can affect, against its preview, with one comment ([PR_CHECK.md](PR_CHECK.md)).
 - [`examples/ci/github-actions-ai-fix.yml`](../examples/ci/github-actions-ai-fix.yml): a nightly run with AI healing that opens a pull request with the locator fixes.
 
 While the healwright repository is private, other repositories can use the

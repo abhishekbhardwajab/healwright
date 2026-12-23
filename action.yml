@@ -78,6 +78,22 @@ inputs:
     description: Only run tests whose name matches this regular expression.
     required: false
     default: ''
+  changed-only:
+    description: On a pull request, run only the tests its changed files can affect (all of them when that is unclear). Other events run every test. See docs/PR_CHECK.md.
+    required: false
+    default: 'false'
+  pr-comment:
+    description: Write the result as one comment on the pull request, updated on every run. The job needs the pull-requests write permission.
+    required: false
+    default: 'false'
+  github-token:
+    description: Token used to read the changed files and write the comment.
+    required: false
+    default: ${{ github.token }}
+  wait-for-site:
+    description: Seconds to wait for base-url to answer, for example while a preview is deploying.
+    required: false
+    default: ''
   tenant:
     description: Tenant (data scope) the tests belong to.
     required: false
@@ -210,6 +226,10 @@ runs:
         HW_WORKSPACE: ${{ inputs.workspace }}
         HW_DATA_DIR: ${{ inputs.data-dir }}
         HW_REPORT_DIR: ${{ inputs.report-dir }}
+        HW_CHANGED_ONLY: ${{ inputs.changed-only }}
+        HW_PR_COMMENT: ${{ inputs.pr-comment }}
+        HW_GITHUB_TOKEN: ${{ inputs.github-token }}
+        HW_WAIT_FOR_SITE: ${{ inputs.wait-for-site }}
         HW_ARGS: ${{ inputs.args }}
         HW_BIN: ${{ github.action_path }}/bin/healwright.mjs
       run: |
@@ -244,6 +264,12 @@ runs:
           args+=(--a11y-mode "$HW_A11Y" --a11y-standard "$HW_A11Y_STANDARD")
           if [ -n "$HW_A11Y_FAIL_ON" ]; then args+=(--a11y-fail-on "$HW_A11Y_FAIL_ON"); fi
         fi
+        if [ "$HW_CHANGED_ONLY" = "true" ] || [ "$HW_PR_COMMENT" = "true" ]; then export HEALWRIGHT_GITHUB_TOKEN="$HW_GITHUB_TOKEN"; fi
+        # Tests can read environment variables as secrets: do not leave the token in one they could name.
+        unset HW_GITHUB_TOKEN
+        if [ "$HW_CHANGED_ONLY" = "true" ]; then args+=(--changed pr); fi
+        if [ "$HW_PR_COMMENT" = "true" ]; then args+=(--pr-comment); fi
+        [ -n "$HW_WAIT_FOR_SITE" ] && args+=(--wait-for-site "$HW_WAIT_FOR_SITE")
         if [ -n "$HW_ARGS" ]; then read -r -a extra <<< "$HW_ARGS"; args+=("${extra[@]}"); fi
         set +e
         node "$HW_BIN" "${args[@]}"

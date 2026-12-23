@@ -1,0 +1,44 @@
+# Example workflow for YOUR application's repository: when a preview of a pull
+# request is live, run the healwright tests its changes can affect, against the
+# preview, and write one comment on the pull request.
+#
+# Works with hosts that report deployments to GitHub (Vercel, Netlify, Render,
+# Cloudflare Pages...). Without previews, use "on: pull_request", start your app
+# in the job and set base-url to it (see docs/PR_CHECK.md).
+#
+# Copy to .github/workflows/healwright-pr.yml. GitHub runs deployment_status
+# workflows from your default branch, so merge this file first.
+name: healwright pull request check
+
+on: deployment_status
+
+permissions:
+  contents: read
+  deployments: read
+  pull-requests: write
+
+concurrency:
+  group: healwright-${{ github.event.deployment.sha }}
+  cancel-in-progress: true
+
+jobs:
+  browser-tests:
+    # Adjust the environment name to the one your host uses for previews.
+    if: github.event.deployment_status.state == 'success' && startsWith(github.event.deployment_status.environment, 'Preview')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: abhishekbhardwajab/healwright@main
+        with:
+          tests: healwright-tests
+          base-url: ${{ github.event.deployment_status.environment_url }}
+          wait-for-site: 120
+          changed-only: true
+          pr-comment: true
+          workers: 2
+          retries: 1
+        env:
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
