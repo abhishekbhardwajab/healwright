@@ -133,6 +133,22 @@ test('--list plants nothing, and secrets on the page stay out of the report', as
   expect(await score('bad', [t], ['--max-bugs', '0'])).toMatchObject({ code: 2 });
 });
 
+test('a check of an unknown type fails instead of passing without doing anything', async () => {
+  const cwd = path.join(DIR, 'unknown');
+  mkdirSync(path.join(cwd, 't'), { recursive: true });
+  const body = see('x').target;
+  const cases = [
+    { type: 'assert', assertion: { kind: 'containText', expected: 'not on the page' }, target: body },
+    { type: 'assert', assertion: { kind: 'containText', expected: 'x', negate: true }, target: body },
+  ];
+  cases.forEach((s, i) => writeFileSync(path.join(cwd, 't', `${i}.json`), JSON.stringify(saved(`Typo ${i}`, [go('/static'), s]))));
+  const out: string[] = [];
+  const code = await main(['run', 't', '--step-timeout', '1'], { out: (s) => out.push(s), err: () => {}, cwd, env: { PATH: process.env.PATH } });
+  expect(code).toBe(1);
+  expect(out.join('\n')).toContain('0 passed, 2 failed');
+  expect(out.join('\n')).toContain('Unknown check type "containText". Use one of: visible');
+});
+
 test('planting: only the named value changes, and answers without it are left alone', () => {
   const json = JSON.parse('{"a":[{"p":1,"q":"x"},{"p":2.5}],"ok":true,"__proto__":{"z":1}}');
   expect(plant(json, { kind: 'wrong-value', path: ['a', '[]', 'p'] })!.json).toEqual(JSON.parse('{"a":[{"p":2,"q":"x"},{"p":3.5}],"ok":true,"__proto__":{"z":1}}'));

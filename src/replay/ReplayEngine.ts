@@ -5,7 +5,7 @@ import { request as playwrightRequest, type APIRequestContext, type BrowserConte
 import { expect } from '@playwright/test';
 import { browserLabel, getBrowser, channelLabel } from '../recorder/browser.js';
 import {
-  newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions,
+  assertKnownCheck, newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions,
   type SelectorCandidate, type StepResult, type TestCase,
 } from '../model/actions.js';
 import { buildLocator, frameRoot, selectorLabel } from '../selectors/locator.js';
@@ -933,6 +933,7 @@ export class ReplayEngine extends EventEmitter {
       case 'api': await this.api(a, page, step, timeout); break;
       case 'mcp': await runMcpStep(a, { runner: this.deps.mcp, fill: (v) => this.valueWithSecrets(v), mask: (v) => this.deps.vault!.mask(v), vars: this.runVars, timeoutMs: timeout, step, log: (l) => step.logs?.push(l) }); break;
       case 'snapshot': await this.snapshot(a, page, step, timeout); break;
+      default: throw new Error(`Unknown step type "${(a as Action).type}"`);
     }
 
     if (popup) {
@@ -1036,6 +1037,7 @@ export class ReplayEngine extends EventEmitter {
 
   private async assert(a: Extract<Action, { type: 'assert' }>, page: Page, step: StepResult, timeout: number) {
     const as = a.assertion;
+    assertKnownCheck(as);
     const val = (s?: string) => (as.regex ? new RegExp(s ?? '') : this.value(s ?? ''));
     if (as.kind === 'url') { const m = expect.configure({ timeout })(page); await (as.negate ? m.not : m).toHaveURL(val(as.expected)); return; }
     if (as.kind === 'title') { const m = expect.configure({ timeout })(page); await (as.negate ? m.not : m).toHaveTitle(val(as.expected)); return; }

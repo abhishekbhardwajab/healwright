@@ -109,19 +109,13 @@ export type ActionType =
   | 'mcp'
   | 'snapshot';
 
-export type AssertionKind =
-  | 'visible'
-  | 'hidden'
-  | 'containsText'
-  | 'hasText'
-  | 'url'
-  | 'title'
-  | 'enabled'
-  | 'disabled'
-  | 'checked'
-  | 'value'
-  | 'attribute'
-  | 'count';
+export const ASSERTION_KINDS = ['visible', 'hidden', 'containsText', 'hasText', 'url', 'title', 'enabled', 'disabled', 'checked', 'value', 'attribute', 'count'] as const;
+export type AssertionKind = (typeof ASSERTION_KINDS)[number];
+
+/** Test files can be written by hand: a check of a kind nobody knows must fail, not pass without checking anything. */
+export function assertKnownCheck(a: { kind: unknown }): void {
+  if (!(ASSERTION_KINDS as readonly unknown[]).includes(a?.kind)) throw new Error(`Unknown check type "${String(a?.kind)}". Use one of: ${ASSERTION_KINDS.join(', ')}`);
+}
 
 export interface Assertion {
   kind: AssertionKind;
