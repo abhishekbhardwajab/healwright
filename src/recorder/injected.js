@@ -826,6 +826,7 @@
     setMode(m) { mode = m; if (m !== 'assert') highlight(null); },
     getMode() { return mode; },
     describe,
+    describeForCheck(el) { return { ...describe(el), selectors: rankForAssertion(el) }; },
     rankSelectors,
     accessibleName,
     getRole,

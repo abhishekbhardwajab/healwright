@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CASE_TYPE_INFO, CASE_TYPES, DOC_KINDS, PRIORITIES } from '@planner/types';
 import {
   plannerApi,
-  type CaseType, type DocKind, type DomainPack, type Limit, type PlanCase, type PlannerOverview, type PlanWithCoverage, type Requirement, type SourceDocSummary, type Workspace,
+  api, type WriterJob, type CaseType, type DocKind, type DomainPack, type Limit, type PlanCase, type PlannerOverview, type PlanWithCoverage, type Requirement, type SourceDocSummary, type Workspace,
 } from '../api';
 import { Btn, Field, Modal } from '../panels';
 import { MenuButton, MenuItem, PageHeader } from '../nav';
@@ -494,6 +494,19 @@ function CasesView({ ws, plan, canEdit, refresh, onOpenTest, onTestsChanged, onE
   const [prio, setPrio] = useState<string>('all');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const canWrite = useFeatures()('writer');
+  const [writing, setWriting] = useState<{ available: boolean; jobs: WriterJob[] }>({ available: false, jobs: [] });
+  const running = writing.jobs.find((j) => j.status === 'running');
+  const loadWriting = () => (canWrite ? plannerApi.writing(ws).then(setWriting).catch(() => {}) : Promise.resolve());
+  useEffect(() => { void loadWriting(); }, [ws, canWrite]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => void plannerApi.writing(ws).then((w) => {
+      setWriting(w);
+      if (w.jobs.find((j) => j.id === running.id)?.status !== 'running') { void refresh(); onTestsChanged(); }
+    }).catch(() => {}), 1000);
+    return () => clearInterval(timer);
+  }, [running?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const cov = useMemo(() => new Map(plan.coverage.map((c) => [c.caseId, c])), [plan.coverage]);
   const rows = plan.cases.filter((c) => (type === 'all' || c.type === type) && (prio === 'all' || c.priority === prio) && `${c.key} ${c.title} ${c.tags.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()));
   const patch = (c: PlanCase, p: Partial<PlanCase>) => void plannerApi.updateCase(ws, plan.id, c.id, p).then(refresh).catch((e) => onError(e.message));
@@ -523,7 +536,9 @@ function CasesView({ ws, plan, canEdit, refresh, onOpenTest, onTestsChanged, onE
                 {c.origin === 'ai' && <span className="text-3xs text-violet-600" title="Written by the AI"><Icon name="sparkle" /></span>}
                 {c.automation === 'manual' && <span className="text-3xs px-1 rounded-md bg-slate-100 text-slate-600">manual</span>}
                 {c.status === 'approved' && <span className="text-3xs text-emerald-700" title="Approved">✓</span>}
-                {cv && <span className={`text-3xs px-1.5 rounded-md ${cv.outcome === 'passed' ? 'bg-emerald-100 text-emerald-800' : cv.outcome === 'failed' ? 'bg-red-100 text-red-800' : cv.outcome === 'flaky' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700'}`}>{cv.missing ? 'test deleted' : cv.outcome ?? 'test, not run'}</span>}
+                {running?.caseId === c.id && <span className="text-3xs px-1.5 rounded-md bg-violet-100 text-violet-800">AI is writing</span>}
+                {cv?.review && <span className="text-3xs px-1.5 rounded-md bg-amber-100 text-amber-800" data-testid="case-to-review">check the AI's test</span>}
+                {cv && !cv.review && <span className={`text-3xs px-1.5 rounded-md ${cv.outcome === 'passed' ? 'bg-emerald-100 text-emerald-800' : cv.outcome === 'failed' ? 'bg-red-100 text-red-800' : cv.outcome === 'flaky' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-50 text-indigo-700'}`}>{cv.missing ? 'test deleted' : cv.outcome ?? (cv.empty ? 'test, not recorded' : 'test, not run')}</span>}
               </button>
               {open === c.id && (
                 <div className="px-3 pb-3 pl-16 space-y-2 text-sm" data-testid="case-detail">
@@ -535,7 +550,14 @@ function CasesView({ ws, plan, canEdit, refresh, onOpenTest, onTestsChanged, onE
                   )}
                   {c.testData && <div className="text-xs"><b>Test data:</b> <span className="font-mono">{c.testData}</span></div>}
                   <div className="text-2xs text-slate-500">{c.requirementIds.length > 0 && <>Requirements: {c.requirementIds.map((id) => <span key={id} title={plan.requirements.find((r) => r.id === id)?.text} className="underline decoration-dotted mr-1">{id}</span>)} </>}{c.tags.length > 0 && <>Tags: {c.tags.join(', ')}</>}</div>
-                  <div className="flex gap-2">
+                  <CaseWriting job={writing.jobs.find((j) => j.planId === plan.id && j.caseId === c.id)} review={cv?.review} canEdit={canEdit}
+                    onStop={(id) => void plannerApi.stopWriting(ws, id).then(loadWriting).catch((e) => onError(e.message))}
+                    onApprove={() => void api.releaseQuarantine(c.testId!).then(async () => { await refresh(); onTestsChanged(); }).catch((e) => onError(e.message))} />
+                  <div className="flex flex-wrap gap-2">
+                    {canWrite && canEdit && c.status === 'approved' && c.automation === 'automate' && c.steps.length > 0 && (!c.testId || cv?.missing || cv?.empty) && (
+                      <Btn data-testid="write-case" disabled={!!running || !writing.available || !plan.inputs.appUrl}
+                        title={!writing.available ? 'Needs an AI model. An owner can choose one on the AI model page.' : !plan.inputs.appUrl ? 'The plan has no app address' : running ? 'The AI is already writing a test' : `Carries out these steps on ${plan.inputs.appUrl} and saves them as a test for you to check`}
+                        onClick={() => void plannerApi.writeCase(ws, plan.id, c.id).then(loadWriting).catch((e) => onError(e.message))}><Icon name="sparkle" /> Write it with AI</Btn>)}
                     {c.testId && !cv?.missing ? <Btn variant="primary" data-testid="open-case-test" onClick={() => onOpenTest(c.testId!)}>Open test in recorder</Btn>
                       : canEdit && <Btn variant="primary" data-testid="case-to-test" onClick={() => void plannerApi.caseToTest(ws, plan.id, c.id).then(async (r) => { await refresh(); onTestsChanged(); onOpenTest(r.test.id); }).catch((e) => onError(e.message))}>Create test and record it</Btn>}
                     {canEdit && c.status !== 'approved' && <Btn onClick={() => patch(c, { status: 'approved' })}>Approve</Btn>}
@@ -549,6 +571,40 @@ function CasesView({ ws, plan, canEdit, refresh, onOpenTest, onTestsChanged, onE
           );
         })}
       </div>
+    </div>
+  );
+}
+
+const WRITTEN: Record<Exclude<WriterJob['status'], 'running'>, [string, string]> = {
+  ready: ['Written. Check it before it counts.', 'bg-emerald-50 border-emerald-200 text-emerald-800'],
+  unstable: ['Written, but it does not pass every time.', 'bg-amber-50 border-amber-200 text-amber-800'],
+  partial: ['Not finished. A person has to complete it.', 'bg-amber-50 border-amber-200 text-amber-800'],
+  mismatch: ['The app does not match the plan. This may be a bug.', 'bg-red-50 border-red-200 text-red-800'],
+  failed: ['No test was written.', 'bg-red-50 border-red-200 text-red-800'],
+  stopped: ['Stopped. Nothing was saved.', 'bg-slate-50 border-slate-200 text-slate-700'],
+};
+
+/** What the test-writing agent is doing with a case, or how it ended, and the approval of its test. */
+function CaseWriting({ job, review, canEdit, onStop, onApprove }: { job?: WriterJob; review?: string; canEdit: boolean; onStop: (id: string) => void; onApprove: () => void }) {
+  if (job?.status === 'running') {
+    const p = job.progress;
+    return (
+      <div className="flex items-center gap-2 text-xs bg-violet-50 border border-violet-200 text-violet-800 rounded-md px-3 py-1.5" data-testid="writing-status" role="status">
+        <span className="flex-1 min-w-0 truncate">{p.phase === 'writing' ? `The AI is on step ${p.step} of ${p.of}` : `Replaying the test, ${p.step} of ${p.of}`}{p.last && p.phase === 'writing' ? ` · last: ${p.last}` : ''}</span>
+        {canEdit && <Btn data-testid="stop-writing" onClick={() => onStop(job.id)}>Stop</Btn>}
+      </div>
+    );
+  }
+  // Once its test is approved, how it was written is history.
+  const ended = job && (review || !job.testId) ? WRITTEN[job.status] : undefined;
+  if (!ended && !review) return null;
+  return (
+    <div className={`text-xs border rounded-md px-3 py-2 space-y-1 ${ended?.[1] ?? 'bg-amber-50 border-amber-200 text-amber-800'}`} data-testid="writing-result">
+      <div className="font-medium">{ended?.[0] ?? 'Written by AI and not checked yet.'}</div>
+      <p>{(ended && job?.summary) || review}</p>
+      {ended && !!job?.notes?.length && <ul className="list-disc pl-4 space-y-0.5">{job.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      {review && <p>Until you approve it, its failures do not fail a build. The test's comments list what it checks for each step.</p>}
+      {review && canEdit && <Btn data-testid="approve-written" onClick={onApprove}>I checked it, approve</Btn>}
     </div>
   );
 }

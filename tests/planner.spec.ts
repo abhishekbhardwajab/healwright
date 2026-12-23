@@ -296,7 +296,7 @@ test.describe('API', () => {
     expect(plan.json.generator).toMatchObject({ kind: 'ai', model: 'fake-model' });
     expect(ai.planRequests[0].documents.map((d) => d.title)).toEqual(['BRD', 'policy']);
     expect(ai.planRequests[0].domains.map((d) => d.name)).toEqual(['Inventory & warehouse']);
-    expect(plan.json.coverage).toEqual([{ caseId: plan.json.cases.find((x: any) => x.type === 'regression').id, testId: login.id, testName: 'Login' }]);
+    expect(plan.json.coverage).toEqual([{ caseId: plan.json.cases.find((x: any) => x.type === 'regression').id, testId: login.id, testName: 'Login', empty: true }]);
     const smoke = plan.json.cases.find((x: any) => x.type === 'smoke');
 
     // Case -> healwright test with a checklist comment; idempotent.

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { BrowserContext, CDPSession, Frame, Page, FileChooser } from 'playwright';
+import type { BrowserContext, CDPSession, Frame, Locator, Page, FileChooser } from 'playwright';
 import { getBrowser } from './browser.js';
 import {
   newId, type Action, type ElementTarget, type FrameHop, type ActionSignals,
@@ -321,6 +321,19 @@ export class RecorderSession extends EventEmitter {
     if (converted.secret && this.opts.secrets !== 'never') this.vault.set(converted.secret.name, converted.secret.value);
     this.push(converted.action);
   }
+
+  /**
+   * The recorded form of an element somebody other than the page's user picked
+   * (the test-writing agent): the same ranked, Playwright-verified selectors a
+   * click there would have recorded.
+   */
+  async describeElement(frame: Frame, loc: Locator, forCheck = false): Promise<ElementTarget | undefined> {
+    const raw = await loc.evaluate((el, check) => { const rp = (window as any).__rp; return check ? rp?.describeForCheck(el) : rp?.describe(el); }, forCheck).catch(() => undefined) as ElementTarget | undefined;
+    return this.enrich(frame, raw);
+  }
+
+  /** Waits until side effects seen so far (new tabs, dialogs, downloads) are attached to their steps. */
+  settled(): Promise<void> { return this.queue; }
 
   /** Merge rules that turn a stream of DOM events into intent-level steps. */
   private push(a: Action) {

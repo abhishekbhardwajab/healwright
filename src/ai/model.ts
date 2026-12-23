@@ -8,6 +8,8 @@ import {
 } from './types.js';
 import { promptJson } from './guard.js';
 import { A11yAdviceResponseSchema, type A11yAdviceRequest, type A11yAdviceResponse } from '../a11y/advice.js';
+import { WRITER_SYSTEM, writerPrompt } from '../writer/prompt.js';
+import { WriterMoveSchema, type WriterMove, type WriterRequest } from '../writer/types.js';
 import type { Part, Provider } from './providers/types.js';
 
 const HEAL_SYSTEM = `You repair broken element locators for a browser test replay engine.
@@ -197,6 +199,10 @@ export class PromptedModel implements AiModel {
 
   judge(req: JudgeRequest): Promise<JudgeResponse> {
     return this.structured({ system: JUDGE_SYSTEM, content: judgePrompt(req), schema: JudgeResponseSchema, schemaName: 'judge_response' });
+  }
+
+  nextMove(req: WriterRequest): Promise<WriterMove> {
+    return this.structured({ system: WRITER_SYSTEM, content: writerPrompt(req), schema: WriterMoveSchema, schemaName: 'next_move' });
   }
 
   chair(req: ChairRequest): Promise<ChairResponse> {
