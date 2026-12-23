@@ -16,6 +16,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Fails when any package in package-lock.json has a published vulnerability, whatever its severity.
+  # The list is live, so this can start failing without a change here; `npm audit` shows what to update.
+  vulnerabilities:
+    name: No packages with known vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm audit --package-lock-only --audit-level=low
+
   test:
     name: Type check, build and tests
     runs-on: ubuntu-latest
