@@ -24,6 +24,7 @@ import { A11yCollector, a11ySummary } from '../a11y/scan.js';
 import { createDataContext, interpolate, type DataContext } from '../data/generators.js';
 import { rowLabel } from '../data/csv.js';
 import { installNetworkRules } from '../network/rules.js';
+import type { ReplayProbe } from '../bugscore/probe.js';
 import type { StepEvidence } from '../triage/types.js';
 import { triageExecution } from '../triage/classify.js';
 import { deviceContextOptions, deviceLabel, effectiveDevice } from '../mobile/devices.js';
@@ -82,6 +83,8 @@ export interface ReplayDeps {
   snapshots?: SnapshotDeps;
   /** The workspace's exception rules and built-in handler choices (level "workspace"). */
   exceptions?: ExceptionPolicy;
+  /** Watches the run from inside its browser context (healwright bug-score). */
+  probe?: ReplayProbe;
 }
 
 const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'channel' | 'environment' | 'confirmProtected' | 'network' | 'engine' | 'webdriver' | 'exceptions' | 'builtinHandlers' | 'testRetries' | 'retryOn' | 'retryDelayMs'>> = {
@@ -232,6 +235,7 @@ export class ReplayEngine extends EventEmitter {
         if (this.reuse) await this.context.addInitScript(restoreSessionStorage, this.reuse.session.sessionStorage);
         this.context.setDefaultTimeout(this.o.stepTimeoutMs);
         await guardContext(this.context, this.network);
+        await this.deps.probe?.attach(this.context, this.network);
         // The recorder script is loaded only for its selector engine (used by AI healing);
         // without the recording binding it captures nothing.
         if (this.aiHealing !== 'off') await this.context.addInitScript({ content: INJECTED });
@@ -261,6 +265,10 @@ export class ReplayEngine extends EventEmitter {
         if (this.o.stepDelayMs > 0 && i !== indices[0]) await this.pause(this.o.stepDelayMs);
         const ok = await this.runAny(actions[i], step, dir, String(i + 1));
         if (!ok && !actions[i].optional) failed = true;
+        if (this.deps.probe && !this.stopped) {
+          const page = this.pages.get(actions[i].pageAlias) ?? this.pages.get('page');
+          if (page && !page.isClosed()) await this.deps.probe.afterStep(page, i);
+        }
         if (this.a11y && !this.stopped) await this.scanAfter(actions[i], step);
       }
       // "Must be called" rules: the run fails when the expected request never happened.

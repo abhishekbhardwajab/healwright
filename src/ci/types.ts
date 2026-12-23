@@ -2,6 +2,7 @@ import type { Triage, TriageCluster } from '../triage/types.js';
 import type { BrowserChannel, BrowserName, Execution, HealProposal, TestCase, TestQuarantine } from '../model/actions.js';
 import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
 import type { A11ySuiteSummary } from '../a11y/report.js';
+import type { ReplayProbe } from '../bugscore/probe.js';
 import type { Selection } from './impact.js';
 import type { A11yStandard } from '../a11y/standards.js';
 
@@ -118,4 +119,8 @@ export interface LoadedTest {
   file?: string;
   /** Data-driven runs: which of test.dataRows this entry runs (set by expandDataRows). */
   dataRow?: number;
+  /** Watches this run from inside its browser (healwright bug-score). The run signs in for itself. */
+  probe?: ReplayProbe;
+  /** Data seed for this entry instead of the run's. */
+  seed?: string;
 }

@@ -80,6 +80,8 @@ export interface RunOptions {
   ci?: CiMetadata;
   /** Progress callback, e.g. for console output. */
   onResult?: (r: TestRunResult, index: number, total: number) => void;
+  /** As onResult, with the position of the job in the suite. */
+  onJob?: (r: TestRunResult, job: number) => void;
   onStart?: (t: LoadedTest, attempt: number, browser: BrowserName) => void;
   env?: NodeJS.ProcessEnv;
   /** Windows driver URL for desktop tests (default: the test's own, then WINDOWS_DRIVER_URL / APPIUM_URL). */
@@ -191,7 +193,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       screenshots: o.screenshots ?? 'on-failure',
       variables: inEnv.variables,
       // Fresh data per test, row and attempt (a retry must not clash with what the failed attempt created), all derived from the run seed.
-      seed: `${o.seed}/${item.test.id}${rowKey}/${attempt}`,
+      seed: `${item.seed ?? o.seed}/${item.test.id}${rowKey}/${attempt}`,
       dataRow: item.dataRow,
       ...(o.network?.length ? { network: o.network } : {}),
       ...(o.builtinHandlers === false ? { builtinHandlers: false } : {}),
@@ -207,6 +209,7 @@ async function runOne(item: LoadedTest, browser: BrowserName, writeBack: boolean
       ...(o.webdriver ? { webdriverUrls: [o.webdriver.url] } : {}),
       env: o.env,
       sessions,
+      probe: item.probe,
       exceptions: o.exceptions ? { ...o.exceptions, rules: resolveRecoveryFlows(o.exceptions.rules, o.flows ?? (() => undefined)) } : undefined,
     });
     const timer = o.testTimeoutMs ? setTimeout(() => engine.stop(), o.testTimeoutMs) : undefined;
@@ -317,7 +320,8 @@ export async function runSuite(loaded: LoadedTest[], opts: RunOptions): Promise<
         o.onResult?.(results[i], ++done, jobs.length);
         continue;
       }
-      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, { ...o, flows: flowLookup }, vault, sessionsFor(jobs[i].b));
+      results[i] = await runOne(jobs[i].t, jobs[i].b, jobs[i].writeBack, { ...o, flows: flowLookup }, vault, jobs[i].t.probe ? new SessionCache() : sessionsFor(jobs[i].b));
+      o.onJob?.(results[i], i);
       o.onResult?.(results[i], ++done, jobs.length);
     }
   };

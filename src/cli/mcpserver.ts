@@ -103,7 +103,7 @@ export async function mcpServerCmd(argv: string[], io: Io, streams: { input: Rea
   return 0;
 }
 
-function environmentFor(values: { env?: string; 'env-file'?: string; 'confirm-protected'?: boolean }, io: Io): ResolvedEnvironment | undefined {
+export function environmentFor(values: { env?: string; 'env-file'?: string; 'confirm-protected'?: boolean }, io: Io): ResolvedEnvironment | undefined {
   const name = values.env ?? io.env.HEALWRIGHT_ENV;
   const file = path.resolve(io.cwd, values['env-file'] ?? io.env.HEALWRIGHT_ENV_FILE ?? DEFAULT_ENV_FILE);
   if (!existsSync(file)) {
@@ -118,7 +118,7 @@ function environmentFor(values: { env?: string; 'env-file'?: string; 'confirm-pr
   } catch (e) { if (e instanceof EnvironmentError) throw new ConfigError(e.message); throw e; }
 }
 
-function exceptionsFor(io: Io): ExceptionPolicy | undefined {
+export function exceptionsFor(io: Io): ExceptionPolicy | undefined {
   const file = path.join(io.cwd, 'healwright.exceptions.json');
   if (!existsSync(file)) return undefined;
   try { return checkPolicy(JSON.parse(readFileSync(file, 'utf8'))); } catch (e) {
