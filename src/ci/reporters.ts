@@ -213,6 +213,7 @@ export function markdownSummary(r: RunReport, reportUrl?: string): string {
     `### ${icon} healwright: ${T.passed} passed, ${T.failed} failed, ${T.flaky} flaky${T.quarantined ? `, ${T.quarantined} quarantined` : ''} (${T.total} tests, ${secs(r.finishedAt - r.startedAt)}s)`,
     '',
   ];
+  if (r.selection) lines.push(r.selection.all ? `Ran all ${r.selection.outOf} tests: ${md(r.selection.all)}` : `Ran ${r.selection.picked.length} of ${r.selection.outOf} tests, picked from ${r.selection.files} changed file(s)`, '');
   if (T.quarantined) lines.push(`_Quarantined tests still run and are listed below, but they do not fail the build._`, '');
   if (r.triage?.length) {
     lines.push('**Why tests failed**', '');

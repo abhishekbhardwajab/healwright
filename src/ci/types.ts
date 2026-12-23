@@ -2,6 +2,7 @@ import type { Triage, TriageCluster } from '../triage/types.js';
 import type { BrowserChannel, BrowserName, Execution, HealProposal, TestCase, TestQuarantine } from '../model/actions.js';
 import type { A11yImpact, A11yMode, A11yReport } from '../a11y/types.js';
 import type { A11ySuiteSummary } from '../a11y/report.js';
+import type { Selection } from './impact.js';
 import type { A11yStandard } from '../a11y/standards.js';
 
 /**
@@ -105,6 +106,8 @@ export interface RunReport {
   tests: TestRunResult[];
   /** Failing and flaky tests grouped by shared root cause, biggest first. */
   triage?: TriageCluster[];
+  /** How the tests were picked from the changed files (--changed). */
+  selection?: Selection;
 }
 
 export interface LoadedTest {

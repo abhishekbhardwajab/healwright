@@ -23,12 +23,14 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🔁 | [Retries and quarantine](#retries-and-quarantine) | Smart re-runs (only failures a re-run can fix), waits between attempts, step retries, and quarantine for known-flaky tests, in CI and the studio | [RETRIES.md](docs/RETRIES.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
+| 🔀 | [Pull request check](#pull-request-check) | Runs only the tests a pull request can affect, against its preview, with one comment and one pass or fail | [PR_CHECK.md](docs/PR_CHECK.md) |
 | 🌐 | [Environments](#environments-dev-staging-production) | Run the same tests on dev, staging or production: base URL, variables and encrypted secrets per environment | [ENVIRONMENTS.md](docs/ENVIRONMENTS.md) |
 | 🧩 | [Shared steps](#shared-steps-saved-sign-in-and-clean-up) | Record "Log in" once and reuse it everywhere, start later tests already signed in, clean-up steps that run after a failure | [SHARED_STEPS.md](docs/SHARED_STEPS.md) |
 | 🛰 | [Network rules](#network-rules-block-fake-or-slow-down-requests) | Block flaky third parties, fake API answers and errors, slow an API down, fail when a call never happens | [NETWORK.md](docs/NETWORK.md) |
 | ⚡ | [Exception handling](#exception-handling) | Per step, group, test and workspace rules for failed steps: retry after closing a popup or signing in again, continue, or fail fast; built-in handlers | [EXCEPTIONS.md](docs/EXCEPTIONS.md) |
 | 🪵 | [Server logs during runs](#server-logs-during-runs) | Errors from Splunk, Grafana Loki, Datadog, Elasticsearch or any JSON API next to the step they happened in; decide once (known Jira bug, ignore, pass through) and later runs follow | [LOGS.md](docs/LOGS.md) |
 | 🔌 | [Company MCP servers](#company-mcp-servers) | Plug in the MCP servers your company already runs: test steps call their tools (create data, check the back office), the planner's AI reads context through read-only tools; pinned tools, sealed secrets, SSRF-safe | [MCP.md](docs/MCP.md) |
+| 🧑‍💻 | [Coding agents](#coding-agents) | Claude Code, Cursor and Copilot find, run and draft your tests while they change the app; drafts wait for a person | [CODING_AGENTS.md](docs/CODING_AGENTS.md) |
 | 🐞 | [Bug reports](#bug-reports-from-failed-runs) | A ready-to-file report for every failed run: steps to reproduce, expected vs actual, screenshot, console errors, history; copy or file in Jira | [BUG_REPORTS.md](docs/BUG_REPORTS.md) |
 | ✍️ | [Team defect style](#team-defect-style) | Learns how your team writes and files bugs in Jira (title pattern, sections, priority, severity, labels, components, attachments) and drafts new ones the same way, reviewed before filing; learns from every correction | [DEFECT_STYLE.md](docs/DEFECT_STYLE.md) |
 | 📊 | [Test health dashboard](#test-health-dashboard) | Pass-rate trends, flaky-test ranking, slowest steps, self-heal timeline and time saved | [DASHBOARD.md](docs/DASHBOARD.md) |
@@ -174,6 +176,14 @@ Turn on **Accessibility** in Run settings (or `--a11y` in CI) and every page a t
 **🔌 MCP servers** connects the Model Context Protocol servers your company already runs (Streamable HTTP or legacy SSE; bearer, header or OAuth client-credential sign-in). Test steps can call their tools with JSON arguments, check the result and save values for later steps, and the test planner's AI can gather context through the tools an owner marked for AI, which must only read data. Each tool is pinned when approved: if the server changes it, it is blocked until an owner looks again. Secrets are encrypted per workspace and masked in results. CI uses the same servers from `healwright.mcp.json` (`healwright run --mcp`). See **[docs/MCP.md](docs/MCP.md)**.
 
 ![MCP tool calls in a run](docs/screenshots/mcp-run.png)
+
+### Pull request check
+
+`healwright run --changed pr --pr-comment` (or `changed-only` and `pr-comment` in the GitHub Action) picks the tests a pull request can affect from its changed files, runs them against the preview site, and keeps one comment up to date with what failed and why. When it is unclear what a file affects, every test runs. See **[docs/PR_CHECK.md](docs/PR_CHECK.md)**.
+
+### Coding agents
+
+`healwright mcp-server` gives Claude Code, Cursor, GitHub Copilot and other MCP clients your tests as tools: list, read, run, explain a failure, and draft. The agent can check its own change against your dev server before it says it is done. Drafts are quarantined until a person approves them, and runs stay on localhost and the sites your tests already use. Set-up for each client is in **[docs/CODING_AGENTS.md](docs/CODING_AGENTS.md)**.
 
 ### Bug reports from failed runs
 
@@ -624,6 +634,7 @@ src/server/rateLimit.ts       token-bucket rate limiting (pluggable key and stor
 src/server/team.ts            sign-in, people, workspaces, members, comments, activity endpoints
 src/team/                     team model, pluggable sign-in providers, role checks (Access)
 src/team/sso/                 single sign-on: OIDC connector, Google and Microsoft presets, sign-in policy
+src/mcpserver/                MCP server for coding agents: protocol, tools, test drafts
 src/cli/main.ts               `healwright` command: run (CI), export and upload
 src/insights/                 run history model, results.json ingestion, dashboard analytics
 src/server/insights.ts        dashboard and run-history endpoints

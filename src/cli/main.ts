@@ -1,4 +1,5 @@
 import { agentTestCmd } from './agents.js';
+import { mcpServerCmd } from './mcpserver.js';
 import { faultServerCmd } from './faults.js';
 import { cliJudge, judgeEvalCmd, JudgeConfigError } from './judge.js';
 import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
@@ -23,7 +24,11 @@ import { consoleLine, publishToGitHub, triageLines, writeReports } from '../ci/r
 import { uploadReport } from '../ci/upload.js';
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { durationsFrom, failedIds, mergeReports, parseShard, readReport, shardTests } from '../ci/select.js';
-import type { RunReport } from '../ci/types.js';
+import type { LoadedTest, RunReport } from '../ci/types.js';
+import { gitChanges, pullRequestChanges, type Changes } from '../ci/changes.js';
+import { GitHubError, findPullRequest, gitHubFromEnv, type GitHubClient, type PullRequestRef } from '../ci/github.js';
+import { parseImpactMap, selectByChange, type Selection } from '../ci/impact.js';
+import { commentBody, commentMarker, upsertComment } from '../ci/prComment.js';
 import { desktopCmd } from '../desktop/cli.js';
 import { DEFAULT_ENV_FILE, pickEnvironment, readEnvFile } from '../envs/file.js';
 import { EnvironmentError, type ResolvedEnvironment } from '../envs/types.js';
@@ -44,6 +49,7 @@ import { createHttpClient } from '../integrations/http.js';
 const DEFAULT_EXCEPTIONS_FILE = 'healwright.exceptions.json';
 const DEFAULT_LOGS_FILE = 'healwright.logs.json';
 const DEFAULT_MCP_FILE = 'healwright.mcp.json';
+const DEFAULT_IMPACT_FILE = 'healwright.impact.json';
 import { runScriptsCmd, suiteCmd } from './suites.js';
 import { agentCmd, monitorCmd } from './monitor.js';
 
@@ -83,6 +89,9 @@ Usage:
   healwright fault-server [--port 4010] [--fault lookup_order:isError]
                            A test MCP server and HTTP API that fail on purpose, for agent tools and Power
                            Automate flows (healwright fault-server --help)
+  healwright mcp-server [test folder]
+                           Let a coding agent (Claude Code, Cursor, Copilot) list, run and draft tests
+                           (healwright mcp-server --help)
   healwright run-scripts [folder] [--suite <name>] [--file <path>]
                            Run the test scripts open in your IDE on a studio, with a suite's settings,
                            and stream the output here (healwright run-scripts --help)
@@ -99,6 +108,11 @@ Selecting tests:
   --grep-invert <regex>    Skip tests whose name or id matches
   --list                   Print the selected tests and exit
   --last-failed <file>     Only tests that failed or were flaky in this results.json (fast re-run after a fix)
+  --changed <ref | pr>     Only tests the change can affect: compared with a branch or commit (origin/main), or
+                           "pr" for the GitHub pull request this workflow runs for. A changed file that
+                           matches no test runs them all. See docs/PR_CHECK.md
+  --impact-map <file>      Which files belong to which tests (default: ./healwright.impact.json if present)
+  --history <file>         results.json from an earlier run; with --changed, tests that failed there run too
   --shard <i/n>            Run part i of n (one per CI machine); merge the parts with healwright merge
   --durations <file>       results.json from an earlier run, to balance shards by test duration
 
@@ -119,6 +133,7 @@ Running:
                            lists what is installed.
   --base-url <url>         Run against another environment: replaces the origin tests were recorded on
                            (default: HEALWRIGHT_BASE_URL)
+  --wait-for-site <sec>    Wait up to this long for the base URL to answer, e.g. a preview still deploying
   --workers <n>            Tests in parallel (default 1)
   --retries <n>            Re-run a failed test up to n times (max ${MAX_RETRIES}); passing on a re-run is reported
                            as flaky (default 0, or HEALWRIGHT_RETRIES)
@@ -185,6 +200,8 @@ Visual snapshots:
 
 Output:
   --report-dir <dir>       junit.xml, index.html, results.json and screenshots (default: healwright-report)
+  --pr-comment             Write the result as one comment on the GitHub pull request, updated on every run
+                           (token from HEALWRIGHT_GITHUB_TOKEN, GITHUB_TOKEN or GH_TOKEN)
   --allow-no-tests         Exit 0 when no tests match (default: exit 2)
 
 Run history (flaky-test and AI-fix dashboard):
@@ -210,6 +227,8 @@ export interface Io {
   env: NodeJS.ProcessEnv;
   /** Raw output without an added newline (streamed logs). Default: out() per line. */
   write?: (s: string) => void;
+  /** Injected in tests: GitHub calls. */
+  fetch?: typeof fetch;
   /** Injected in tests; the CLI otherwise builds Claude from the environment. */
   ai?: AiModel | null;
 }
@@ -254,6 +273,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'agent') return await agentCmd(rest, io);
     if (cmd === 'fault-server') return await faultServerCmd(rest, io);
     if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io, cliJudge(io));
+    if (cmd === 'mcp-server') return await mcpServerCmd(rest, io);
     if (cmd === 'judge-eval') return await judgeEvalCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {
@@ -348,6 +368,11 @@ async function run(args: string[], io: Io): Promise<number> {
       'allow-no-tests': { type: 'boolean' },
       'last-failed': { type: 'string' },
       shard: { type: 'string' },
+      changed: { type: 'string' },
+      'impact-map': { type: 'string' },
+      history: { type: 'string', multiple: true },
+      'pr-comment': { type: 'boolean' },
+      'wait-for-site': { type: 'string' },
       durations: { type: 'string' },
       upload: { type: 'string' },
       workspace: { type: 'string' },
@@ -495,6 +520,17 @@ async function run(args: string[], io: Io): Promise<number> {
     if (!tests.length) { io.out('healwright: nothing to re-run'); return EXIT.OK; }
   }
 
+  if (values['pr-comment'] && values.shard) throw new ConfigError('--pr-comment does not work with --shard: each part would overwrite the others');
+  const waitForSite = int(values['wait-for-site'], 'wait-for-site', 0, 0);
+  if (waitForSite && !(baseUrl ?? environment?.baseUrl)) throw new ConfigError('--wait-for-site needs --base-url');
+  const gh = values['pr-comment'] || values.changed === 'pr' ? gitHubFromEnv(env, io.fetch) : undefined;
+  const pull = values['pr-comment'] || values.changed === 'pr' ? await findPullRequest(env, gh) : undefined;
+  let selection: Selection | undefined;
+  if (values.changed && tests.length) {
+    const picked = await pickChanged(values.changed, tests, all.filter((t) => t.test.kind === 'flow'), { map: values['impact-map'], history: values.history ?? [] }, io, gh, pull?.number);
+    if (picked) { tests = picked.tests; selection = picked.selection; }
+  } else if (!values.changed) for (const f of ['impact-map', 'history'] as const) if (values[f]) throw new ConfigError(`--${f} needs --changed`);
+
   if (values.durations) earlier.push(readReport(path.resolve(io.cwd, values.durations)));
   if (values.shard) {
     const shard = parseShard(values.shard);
@@ -510,7 +546,7 @@ async function run(args: string[], io: Io): Promise<number> {
     io.out(`${tests.length} test(s)${runs.length !== tests.length ? `, ${runs.length} run(s) with data rows` : ''}`);
     return EXIT.OK;
   }
-  if (!tests.length) {
+  if (!tests.length && !selection) {
     io.err(`healwright: no tests found in ${src.describe()}${all.length ? ' matching the filters' : ''}`);
     return values['allow-no-tests'] ? EXIT.OK : EXIT.CONFIG_ERROR;
   }
@@ -548,14 +584,18 @@ async function run(args: string[], io: Io): Promise<number> {
   const quarantinedCount = tests.filter((t) => t.test.quarantine).length;
   if (quarantinedCount && quarantine !== 'off') io.out(`healwright: ${quarantinedCount} quarantined test(s) ${quarantine === 'skip' ? 'will be skipped' : 'run, but cannot fail the build'} (--quarantine ${quarantine === 'skip' ? 'run' : 'off'} to change)`);
 
+  if (waitForSite && tests.length) await siteReady((baseUrl ?? environment?.baseUrl)!, waitForSite, io);
+  // Tests read secrets from the environment by name: the check's own GitHub token is not theirs.
+  const { HEALWRIGHT_GITHUB_TOKEN: _token, ...testEnv } = env;
   const report = await runSuite(tests, {
     artifactsDir, tenant, baseUrl, environment, browsers, ...(channel ? { channel } : {}), workers, retries, retryOn, retryDelayMs, stepRetries, quarantine, testTimeoutMs, stepTimeoutMs, screenshots, variables, seed, dataRows,
     aiHealing: ai ? aiHealing : 'off', ai, autoHeal: autoHealPolicyFromEnv(env), updateTests: !!values['update-tests'],
-    failOnFlaky: !!values['fail-on-flaky'], ci, env, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
+    failOnFlaky: !!values['fail-on-flaky'], ci, env: testEnv, snapshots, device, windowsDriverUrl: values['windows-driver'], webdriver, flows, network,
     exceptions, builtinHandlers: values['no-builtin-handlers'] ? false : undefined, logs, mcp,
     accessibility, advisor, a11yAdvice: advisor ? a11yExplain : 0,
     onResult: (r, i, n) => io.out(consoleLine(r, i, n, false)),
   }).finally(() => mcp?.close());
+  if (selection) report.selection = selection;
   const files = writeReports(report, reportDir, artifactsDir);
   publishToGitHub(report, files, env, io.out);
   const T = report.totals;
@@ -568,7 +608,9 @@ async function run(args: string[], io: Io): Promise<number> {
   if (files.bugs?.length) io.out(`Bug reports (ready to file): ${path.relative(io.cwd, path.dirname(files.bugs[0])) || path.dirname(files.bugs[0])}/ (${files.bugs.length})`);
   const uploadTo = values.upload ?? env.HEALWRIGHT_UPLOAD_URL;
   if (uploadTo) await sendReport(report, uploadTo, values.workspace ?? env.HEALWRIGHT_WORKSPACE ?? 'default', values.token ?? env.STUDIO_TOKEN, io);
-  return exitCodeFor(report);
+  const code = exitCodeFor(report);
+  if (values['pr-comment']) await commentOnPullRequest(report, code, pull, gh, io);
+  return code;
 }
 
 /** Where visual baselines live for this run: --snapshot-dir, the source's own store, or __snapshots__ next to the tests. */
@@ -590,6 +632,62 @@ function browsersCmd(io: Io): number {
   io.out('Branded browsers for Chromium runs (--channel):');
   for (const c of channelInfo()) io.out(`  ${c.installed ? '✓' : '✗'} ${c.channel.padEnd(14)} ${c.label}`);
   return EXIT.OK;
+}
+
+/** Tests affected by a change; undefined = no change to compare (a push, not a pull request), so run them all. */
+async function pickChanged(changed: string, tests: LoadedTest[], flows: LoadedTest[], files: { map?: string; history: string[] }, io: Io, gh: GitHubClient | undefined, pr: number | undefined) {
+  if (changed === 'pr' && pr === undefined) { io.out('healwright: --changed pr: this run is not for a pull request, so every test runs'); return undefined; }
+  if (changed === 'pr' && !gh) throw new ConfigError('--changed pr needs a GitHub token: set HEALWRIGHT_GITHUB_TOKEN or GITHUB_TOKEN (and GITHUB_REPOSITORY outside Actions)');
+  const file = path.resolve(io.cwd, files.map ?? DEFAULT_IMPACT_FILE);
+  if (files.map && !existsSync(file)) throw new ConfigError(`--impact-map: ${files.map} not found`);
+  let raw: unknown = {};
+  if (existsSync(file)) { try { raw = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw new ConfigError(`impact map: cannot read ${path.relative(io.cwd, file) || file}: ${(e as Error).message}`); } }
+  const map = parseImpactMap(raw);
+  let changes: Changes;
+  try { changes = changed === 'pr' ? await pullRequestChanges(gh!, pr!, io.cwd, io.env) : await gitChanges(changed, io.cwd); }
+  catch (e) { if (e instanceof ConfigError) throw e; throw new ConfigError(`--changed: could not read the changed files: ${(e as Error).message}`); }
+  // The first run of a workflow has no earlier results to read.
+  const history = files.history.map((f) => path.resolve(io.cwd, f)).filter((f) => existsSync(f)).map(readReport);
+  const picked = selectByChange(tests, flows, changes, map, history);
+  const s = picked.selection;
+  io.out(`healwright: ${s.files} file(s) changed against ${s.against}: ${s.all ? `all ${s.outOf} tests run (${s.all})` : s.picked.length ? `${s.picked.length} of ${s.outOf} tests can be affected` : `none of the ${s.outOf} tests can be affected`}`);
+  if (!s.all) for (const p of s.picked) io.out(`  ${p.name}: ${p.reasons.join('; ')}`);
+  if (!s.all && s.unmatched.length) io.out(`  no test found for: ${s.unmatched.slice(0, 20).join(', ')}`);
+  return picked;
+}
+
+/** Waits until the site answers with anything but "not found" or a server error. */
+async function siteReady(url: string, seconds: number, io: Io): Promise<void> {
+  const until = Date.now() + seconds * 1000;
+  let last = '';
+  let missing = false;
+  for (let first = true; ; first = false) {
+    try {
+      const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000) });
+      await res.body?.cancel();
+      if (res.status < 500 && res.status !== 404) return;
+      last = `HTTP ${res.status}`;
+      missing = res.status === 404;
+    } catch (e) { missing = false; last = (e as Error & { cause?: Error }).cause?.message ?? (e as Error).message; }
+    // Hosts answer 404 until a preview exists, but some sites really have no front page.
+    if (Date.now() >= until && missing) return;
+    if (Date.now() >= until) throw new ConfigError(`${new URL(url).origin} was not ready after ${seconds}s (${last})`);
+    if (first) io.out(`healwright: waiting for ${new URL(url).origin} (${last})`);
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+/** A comment that cannot be written is a warning: it never changes the result. */
+async function commentOnPullRequest(report: RunReport, exitCode: number, pull: PullRequestRef | undefined, gh: GitHubClient | undefined, io: Io): Promise<void> {
+  if (!gh) { io.err('healwright: warning: --pr-comment needs a GitHub token (HEALWRIGHT_GITHUB_TOKEN or GITHUB_TOKEN); no comment written'); return; }
+  if (!pull) { io.out('healwright: --pr-comment: this run is not for a pull request; no comment written'); return; }
+  try {
+    const marker = commentMarker(io.env);
+    const done = await upsertComment(gh, pull.number, marker, commentBody(report, { marker, headSha: pull.headSha, exitCode }));
+    io.out(`healwright: ${done} the comment on pull request #${pull.number}`);
+  } catch (e) {
+    io.err(`healwright: warning: could not comment on pull request #${pull.number}: ${(e as Error).message}${e instanceof GitHubError && e.status === 403 ? '. The job needs "pull-requests: write"; pull requests from forks only get a read token' : ''}`);
+  }
 }
 
 async function exportCmd(args: string[], io: Io): Promise<number> {
