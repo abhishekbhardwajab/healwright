@@ -20,7 +20,7 @@ export type FeatureId =
   | 'record' | 'replay' | 'start'
   | 'planner' | 'data' | 'flows' | 'api' | 'visual' | 'environments' | 'network' | 'doctor' | 'export' | 'extension' | 'mcp'
   | 'browsers' | 'phones' | 'native' | 'windows' | 'webdriver' | 'retries' | 'exceptions' | 'a11y' | 'ci' | 'scripts' | 'grid' | 'monitors'
-  | 'ai' | 'heal' | 'aiEdit' | 'agents' | 'jury'
+  | 'ai' | 'heal' | 'aiEdit' | 'writer' | 'agents' | 'jury'
   | 'triage' | 'dashboard' | 'bugs' | 'defects' | 'alerts' | 'logs' | 'readiness' | 'digests'
   | 'accounts' | 'sso';
 
@@ -75,6 +75,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'ai', area: 'ai', label: 'AI model', default: true, blurb: 'The AI provider and model this workspace uses.', whenOff: 'Nothing from this workspace is sent to an AI model.' },
   { id: 'heal', area: 'ai', label: 'Self-healing by AI', default: true, needs: ['ai'], blurb: 'When a step cannot find its element, AI finds it and suggests a fix.', whenOff: 'Healing with recorded fallback locators still works. AI no longer reviews screenshot changes.' },
   { id: 'aiEdit', area: 'ai', label: 'Edit tests in plain English', default: true, needs: ['ai'], blurb: 'Describe a change and review it before it is saved.' },
+  { id: 'writer', area: 'ai', label: 'AI writes planned tests', default: true, needs: ['ai', 'planner'], blurb: 'Carries out an approved plan case in a browser and saves it as a test for you to review.' },
   { id: 'agents', area: 'ai', label: 'AI agent testing', default: false, blurb: 'Test chat agents: answers, topics, tools and safety.' },
   { id: 'jury', area: 'ai', label: 'AI jury', default: false, needs: ['ai', 'agents'], blurb: 'Several models judge an agent\'s answers instead of one.', whenOff: 'One model judges.' },
 

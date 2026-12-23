@@ -104,7 +104,7 @@ export function injectionSignals(texts: Iterable<string | undefined>): string[] 
   return [...hits];
 }
 
-function* snapshotTexts(elements: SnapshotElement[]) {
+export function* snapshotTexts(elements: SnapshotElement[]) {
   for (const e of elements) {
     yield e.text; yield e.name; yield e.context;
     for (const v of Object.values(e.attributes)) yield v;

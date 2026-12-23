@@ -27,6 +27,7 @@ export function featureOfWorkspaceRequest(method: string, part: string, rest = '
   if (part === 'ai' && /^\/judging(\/|$)/.test(rest)) return 'jury';
   // Planner documents and context from MCP servers (the planner switch is checked by the route too).
   if (part === 'planner' && /^\/(docs\/mcp|mcp-gather)(\/|$)/.test(rest)) return 'mcp';
+  if (part === 'planner' && /^\/(writing|plans\/[^/]+\/cases\/[^/]+\/write)(\/|$)/.test(rest)) return 'writer';
   return Object.hasOwn(PARTS, part) ? PARTS[part] : undefined;
 }
 

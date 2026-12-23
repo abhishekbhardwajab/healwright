@@ -82,6 +82,8 @@ import { NETWORK_PRESETS, NetworkRuleError, checkNetworkRules } from '../network
 import { mountBugRoutes } from './bugs.js';
 import { mountDefectRoutes } from './defects.js';
 import { mountPlannerRoutes } from './planner.js';
+import { mountWriterRoutes } from './writer.js';
+import { SlowServer } from '../ci/prove.js';
 import { AlertService } from '../integrations/alerts.js';
 import { mountScriptRoutes } from './scripts.js';
 import { AGENT_PATH, mountMonitorRoutes } from './monitors.js';
@@ -713,6 +715,7 @@ export async function startServer(cfg: ServerConfig) {
     grid: { available: !!gridHub },
     scripts: { available: !!cfg.scripts },
     extension: { available: extensionOrigins.size > 0 },
+    writer: { available: cfg.planner !== false },
     ai: { available: true, setup: (ws) => (aiFor(ws) ? undefined : 'Needs an AI provider and key: choose one on the AI model page.') },
     windows: { available: true, setup: () => (windowsApps.length ? undefined : 'To run here, the server needs WINDOWS_APPS and a Windows driver.') },
     webdriver: { available: true, setup: () => (allowedWebDriverUrls().length ? undefined : 'The server needs WEBDRIVER_ALLOWED_URLS.') },
@@ -777,10 +780,27 @@ export async function startServer(cfg: ServerConfig) {
   if (mcpService) mountMcpRoutes(app, { store, access, wrap, who, mcp: mcpService, policy: mcpPolicy, aiFor, broadcastTo, needPlanner: (ws) => features.require(ws, 'planner') });
   if (logService) mountLogRoutes(app, { store, access, wrap, who, logs: logService, http: logHttp!, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   if (alerts && outbound) mountIntegrationRoutes(app, { store, access, wrap, who, alerts, http: outbound, keys: secretKeys, tenant: cfg.tenant ?? 'default' });
+  let writer: ReturnType<typeof mountWriterRoutes> | undefined;
   if (cfg.planner !== false) {
     const pc = cfg.planner ?? {};
     const plannerHttp = pc.confluence === false ? undefined : createHttpClient({ allowedHosts: pc.allowedHosts ?? ic?.allowedHosts, timeoutMs: 20_000 });
     mountPlannerRoutes(app, { store, access, wrap, who, aiFor, http: plannerHttp, broadcastTo });
+    writer = mountWriterRoutes(app, {
+      store, access, wrap, who, aiFor, broadcastTo, keys: secretKeys, tenant: cfg.tenant ?? 'default', artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), network,
+      // Not a run of a saved test: no healing, no retries, and nothing in the run history.
+      replay: async (t, env, slow, signal) => {
+        const vault = new SecretVault();
+        for (const [k, v] of Object.entries(env?.secrets ?? {})) vault.set(k, v);
+        const engine = createEngine(t, { stepRetries: 0, aiHealing: 'off', variables: env?.variables ?? {} }, { artifactsDir, vault, fileRoots: [uploadsDir], network, ...(slow ? { probe: new SlowServer() } : {}) });
+        const stop = () => engine.stop();
+        signal.addEventListener('abort', stop, { once: true });
+        const timer = setTimeout(stop, cfg.executionTimeoutMs ?? 5 * 60_000);
+        try {
+          const e = await engine.run();
+          return { passed: e.status === 'passed', error: e.steps.find((x) => x.status === 'failed')?.error ?? `the replay was ${e.status}` };
+        } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); }
+      },
+    });
   }
 
   // --- recording sessions -------------------------------------------------------
@@ -1545,6 +1565,7 @@ export async function startServer(cfg: ServerConfig) {
     reports,
     async close() {
       closing = true;
+      await writer?.close();
       await scripts?.close();
       await monitorService?.close();
       await mcpService?.close();

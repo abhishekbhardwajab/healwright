@@ -2,6 +2,7 @@ import { z } from 'zod/v4';
 import type { A11yAdviceRequest, A11yAdviceResponse } from '../a11y/advice.js';
 import { CASE_TYPES, type CaseType } from '../planner/types.js';
 import type { ChairRequest, ChairResponse, JudgeRequest, JudgeResponse } from '../agentqa/judge.js';
+import type { WriterMove, WriterRequest } from '../writer/types.js';
 
 /**
  * The AI port. The studio depends on this interface only, so the model
@@ -232,6 +233,8 @@ export interface AiModel {
   judge?(req: JudgeRequest): Promise<JudgeResponse>;
   /** Optional: settles a split jury (src/agentqa/jury.ts). Without it the chair is asked with judge() and treated as confident. */
   chair?(req: ChairRequest): Promise<ChairResponse>;
+  /** Optional: the next move of the test-writing agent (src/writer). Without it plan cases are recorded by hand. */
+  nextMove?(req: WriterRequest): Promise<WriterMove>;
 }
 
 export class AiUnavailableError extends Error {}

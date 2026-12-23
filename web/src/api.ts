@@ -348,6 +348,14 @@ export interface PlannerOverview { docs: SourceDocSummary[]; domains: DomainPack
 export type PlanWithCoverage = TestPlan & { coverage: CaseCoverage[] };
 export interface NewPlan { name?: string; focus?: string; release?: string; appUrl?: string; docIds: string[]; domainIds: string[]; types: CaseType[]; maxCases?: number; useAi: boolean }
 
+/** The AI writing one planned test (src/server/writer.ts). */
+export interface WriterJob {
+  id: string; planId: string; caseId: string; startedAt: number; endedAt?: number;
+  progress: { phase: 'writing' | 'replaying'; step: number; of: number; last?: string };
+  status: 'running' | 'ready' | 'unstable' | 'partial' | 'mismatch' | 'failed' | 'stopped';
+  summary?: string; notes?: string[]; testId?: string;
+}
+
 const pl = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/planner`;
 export const plannerApi = {
   overview: (ws: string) => call<PlannerOverview>('GET', pl(ws)),
@@ -367,6 +375,9 @@ export const plannerApi = {
   updateCase: (ws: string, planId: string, caseId: string, patch: Partial<PlanCase>) => call<PlanCase>('PATCH', `${pl(ws)}/plans/${planId}/cases/${caseId}`, patch),
   caseToTest: (ws: string, planId: string, caseId: string) => call<{ test: TestCase; case: PlanCase }>('POST', `${pl(ws)}/plans/${planId}/cases/${caseId}/test`),
   makeTests: (ws: string, planId: string, caseIds?: string[]) => call<{ created: number; tests: Array<{ caseId: string; testId: string; name: string }> }>('POST', `${pl(ws)}/plans/${planId}/tests`, caseIds ? { caseIds } : {}),
+  writing: (ws: string) => call<{ available: boolean; jobs: WriterJob[] }>('GET', `${pl(ws)}/writing`),
+  writeCase: (ws: string, planId: string, caseId: string) => call<WriterJob>('POST', `${pl(ws)}/plans/${planId}/cases/${caseId}/write`),
+  stopWriting: (ws: string, jobId: string) => call('DELETE', `${pl(ws)}/writing/${jobId}`),
   /** Downloads an export (fetch + blob, so the API token header is sent). */
   download: async (ws: string, planId: string, format: 'md' | 'csv' | 'spec' | 'json') => {
     const res = await fetch(`${pl(ws)}/plans/${planId}/export?format=${format}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });

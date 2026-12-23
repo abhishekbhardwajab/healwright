@@ -206,4 +206,4 @@ export type TestPlanSummary = Pick<TestPlan, 'id' | 'workspaceId' | 'name' | 'cr
 };
 
 /** Last result of the test linked to each case (plan coverage). */
-export interface CaseCoverage { caseId: string; testId: string; testName?: string; outcome?: 'passed' | 'failed' | 'flaky'; at?: number; missing?: boolean }
+export interface CaseCoverage { caseId: string; testId: string; testName?: string; outcome?: 'passed' | 'failed' | 'flaky'; at?: number; missing?: boolean; /** Written by the AI and not reviewed yet. */ review?: string; /** Made from the case, with no steps recorded yet. */ empty?: boolean }

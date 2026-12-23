@@ -65,6 +65,7 @@ Some features need others: turning on AI jury also turns on AI model and AI agen
 | AI model | `ai` | On | The AI provider and model this workspace uses. | Nothing from this workspace is sent to an AI model. |
 | Self-healing by AI | `heal` | On | When a step cannot find its element, AI finds it and suggests a fix. Needs AI model. | Healing with recorded fallback locators still works. AI no longer reviews screenshot changes. |
 | Edit tests in plain English | `aiEdit` | On | Describe a change and review it before it is saved. Needs AI model. |  |
+| AI writes planned tests | `writer` | On | Carries out an approved plan case in a browser and saves it as a test for you to review. Needs AI model and Test planner. |  |
 | AI agent testing | `agents` | Off | Test chat agents: answers, topics, tools and safety. |  |
 | AI jury | `jury` | Off | Several models judge an agent's answers instead of one. Needs AI model and AI agent testing. | One model judges. |
 

@@ -2,12 +2,12 @@ import { EventEmitter } from 'node:events';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { request as playwrightRequest, type APIRequestContext, type BrowserContext, type Locator, type Page } from 'playwright';
-import { expect } from '@playwright/test';
 import { browserLabel, getBrowser, channelLabel } from '../recorder/browser.js';
 import {
-  assertKnownCheck, newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions,
+  newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions,
   type SelectorCandidate, type StepResult, type TestCase,
 } from '../model/actions.js';
+import { checkElement, checkPage } from './check.js';
 import { buildLocator, frameRoot, selectorLabel } from '../selectors/locator.js';
 import { assertNavigable } from '../net/navigation.js';
 import { assertRequestAllowed, browserNetworkFromEnv, guardContext, type BrowserNetworkPolicy } from '../net/browserGuard.js';
@@ -1037,10 +1037,8 @@ export class ReplayEngine extends EventEmitter {
 
   private async assert(a: Extract<Action, { type: 'assert' }>, page: Page, step: StepResult, timeout: number) {
     const as = a.assertion;
-    assertKnownCheck(as);
-    const val = (s?: string) => (as.regex ? new RegExp(s ?? '') : this.value(s ?? ''));
-    if (as.kind === 'url') { const m = expect.configure({ timeout })(page); await (as.negate ? m.not : m).toHaveURL(val(as.expected)); return; }
-    if (as.kind === 'title') { const m = expect.configure({ timeout })(page); await (as.negate ? m.not : m).toHaveTitle(val(as.expected)); return; }
+    const value = (v: string) => this.value(v);
+    if (await checkPage(page, as, value, timeout)) return;
     if (!a.target) throw new Error('Assertion has no target element');
     // For "hidden"/negated checks the element may legitimately be gone: do not fail resolution.
     let loc: Locator;
@@ -1048,20 +1046,7 @@ export class ReplayEngine extends EventEmitter {
       loc = buildLocator(frameRoot(page, a.target.framePath), a.target.selectors[0]);
       step.usedSelector = a.target.selectors[0];
     } else loc = await this.resolve(page, a.target, step, timeout, a);
-    const base = expect.configure({ timeout })(loc);
-    const m = as.negate ? base.not : base;
-    switch (as.kind) {
-      case 'visible': await m.toBeVisible(); break;
-      case 'hidden': await m.toBeHidden(); break;
-      case 'enabled': await m.toBeEnabled(); break;
-      case 'disabled': await m.toBeDisabled(); break;
-      case 'checked': await m.toBeChecked(); break;
-      case 'containsText': await m.toContainText(val(as.expected)); break;
-      case 'hasText': await m.toHaveText(val(as.expected)); break;
-      case 'value': await m.toHaveValue(val(as.expected)); break;
-      case 'attribute': await m.toHaveAttribute(as.attribute ?? '', val(as.expected)); break;
-      case 'count': await m.toHaveCount(Number(as.expected ?? 0)); break;
-    }
+    await checkElement(loc, as, value, timeout);
   }
 }
 

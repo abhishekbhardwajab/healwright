@@ -101,5 +101,5 @@ export function isExpensive(method: string, p: string): boolean {
     // AI model page: a connection check calls the provider.
     || /^\/api\/workspaces\/[^/]+\/ai\/test$/.test(p)
     // QA planner: generating a plan calls the AI; documents are parsed (PDF) or fetched (Confluence).
-    || /^\/api\/workspaces\/[^/]+\/planner\/(plans|docs|docs\/confluence)$/.test(p);
+    || /^\/api\/workspaces\/[^/]+\/planner\/(plans|docs|docs\/confluence|plans\/[^/]+\/cases\/[^/]+\/write)$/.test(p);
 }

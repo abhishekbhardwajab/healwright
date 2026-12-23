@@ -9,6 +9,7 @@ import { newId } from '../model/actions.js';
 import { BUILTIN_DOMAINS, suggestDomains } from '../planner/domains.js';
 import { generatePlan } from '../planner/plan.js';
 import { cleanText, extractLimits, extractRequirements } from '../planner/text.js';
+import { awaitsReview, notRecorded } from './writer.js';
 import { DocumentError, pdfToText } from '../planner/pdf.js';
 import { fetchConfluencePage } from '../planner/confluence.js';
 import { caseChecklist, caseToTest, planToCsv, planToMarkdown, planToPlaywright } from '../planner/export.js';
@@ -124,7 +125,7 @@ export function mountPlannerRoutes(app: express.Express, d: PlannerRouteDeps) {
     const t = store.getTest(c.testId!);
     if (!t || t.projectId !== p.workspaceId) return { caseId: c.id, testId: c.testId!, missing: true };
     const last = store.listRuns({ workspaceId: p.workspaceId, testId: t.id, limit: 1 })[0];
-    return { caseId: c.id, testId: t.id, testName: t.name, outcome: last?.outcome as CaseCoverage['outcome'], at: last?.startedAt };
+    return { caseId: c.id, testId: t.id, testName: t.name, outcome: last?.outcome as CaseCoverage['outcome'], at: last?.startedAt, ...(awaitsReview(t) ? { review: awaitsReview(t) } : {}), ...(notRecorded(t) ? { empty: true } : {}) };
   });
   const addDoc = (req: express.Request, ws: string, fields: Omit<SourceDoc, 'id' | 'workspaceId' | 'createdAt' | 'createdBy' | 'updatedAt' | 'chars'>) => {
     if (store.listDocs(ws).length >= MAX_DOCS_PER_WORKSPACE) throw new HttpError(400, `A workspace holds up to ${MAX_DOCS_PER_WORKSPACE} documents; delete some first`);

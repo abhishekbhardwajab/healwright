@@ -10,6 +10,8 @@ import { test, expect } from '@playwright/test';
 import { bootServer, record, settle, toTest, replay, types } from './helpers.js';
 import { aiFromEnv } from '../src/ai/claude.js';
 import { applyHealProposal, proposeEdit } from '../src/ai/edit.js';
+import { writeTest } from '../src/writer/agent.js';
+import type { PlanCase } from '../src/planner/types.js';
 import type { Action } from '../src/model/actions.js';
 
 const ai = aiFromEnv();
@@ -57,4 +59,21 @@ test('live Claude turns a plain-English change into valid operations that replay
   expect(p.after.actions.at(-1)?.type).toBe('assert');
   const ex = await replay(ctx.dataDir, { ...t, ...p.after }, s);
   expect(ex.status, JSON.stringify(ex.steps.find((x) => x.status === 'failed'))).toBe('passed');
+});
+
+test('live model writes a planned test, and reports an app that does not match the plan', async () => {
+  const plan = (expected: string) => ({
+    id: 'c', key: 'TC-001', type: 'functional', title: 'Search the products', objective: 'Search finds the right products', priority: 'P1', riskIds: [], requirementIds: [], preconditions: [], tags: [],
+    testData: 'search for: hat', automation: 'automate', status: 'approved', origin: 'ai', steps: [{ action: 'Search for "hat"', expected }],
+  }) as unknown as PlanCase;
+  const write = (c: PlanCase) => writeTest(c, {
+    ai: ai!, appUrl: `${ctx.base}/search.html`, artifactsDir: `${ctx.dataDir}/artifacts`, uploadsDir: `${ctx.dataDir}/uploads`,
+    replay: async (actions) => { const ex = await replay(ctx.dataDir, toTest('live-writer', actions)); return { passed: ex.status === 'passed', error: ex.steps.find((x) => x.status === 'failed')?.error }; },
+  });
+  const right = await write(plan('2 results are shown: Green hat and Red hat'));
+  console.log(right.summary, right.notes, right.moves);
+  expect(right.status, JSON.stringify(right.notes)).toBe('ready');
+  const wrong = await write(plan('3 results are shown'));
+  console.log(wrong.summary, wrong.notes, wrong.moves);
+  expect(wrong.status).toBe('mismatch');
 });

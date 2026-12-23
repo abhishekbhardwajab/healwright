@@ -10,7 +10,7 @@ The **🧠 Test planner** page turns the documents a tester reads before a relea
    - test cases of each requested type (sanity, smoke, end to end, functional, regression, boundary, negative, security, compliance), with steps and expected results, preconditions, test data, priority (P0–P3) and whether to automate;
    - a traceability table (requirement → cases), with uncovered requirements in red;
    - open questions for the business or developers: vague wording ("fast", "appropriate", "TBD"), one-sided limits, gaps and contradictions.
-4. **Act on it.** Approve or reject cases, change priority, mark manual/automate. **Create test** makes a healwright test from a case (named after it, starting at the app URL, with the steps as a checklist comment to record against); **Create N tests** does it for every automatable case. The plan then shows each case's last run result. **Export** as Markdown (Confluence, wiki), CSV (TestRail, Xray, Zephyr, Excel), a Playwright skeleton (`test.fixme` per case, `test.step` per step) or JSON.
+4. **Act on it.** Approve or reject cases, change priority, mark manual/automate. **Create test** makes a healwright test from a case (named after it, starting at the app URL, with the steps as a checklist comment to record against); **Create N tests** does it for every automatable case. **Write it with AI** carries out an approved case in a browser and saves the test for you to check ([PLAN_AGENT.md](PLAN_AGENT.md)). The plan then shows each case's last run result. **Export** as Markdown (Confluence, wiki), CSV (TestRail, Xray, Zephyr, Excel), a Playwright skeleton (`test.fixme` per case, `test.step` per step) or JSON.
 
 ## How the plan is written
 

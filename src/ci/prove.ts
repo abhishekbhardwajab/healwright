@@ -33,7 +33,7 @@ export interface Proof { runs: number; tests: ProofResult[]; /** New or changed 
 const ENOUGH_FAILURES = 3;
 
 /** Delays what pages load from the server by 0.3 to 0.8 seconds. */
-class SlowServer implements ReplayProbe {
+export class SlowServer implements ReplayProbe {
   async attach(ctx: BrowserContext): Promise<void> {
     await ctx.route('**/*', async (route, req) => {
       if (['xhr', 'fetch', 'document'].includes(req.resourceType())) await new Promise((r) => setTimeout(r, 300 + Math.random() * 500));

@@ -11,6 +11,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | | Feature | In one line | Docs |
 |---|---|---|---|
 | 🧠 | [QA test planner](#qa-test-planner) | Requirements, dev notes and Confluence pages in; risk-based plan with sanity, smoke, E2E, regression and boundary cases out | [PLANNER.md](docs/PLANNER.md) |
+| ✍️ | [AI writes planned tests](docs/PLAN_AGENT.md) | Carries out an approved plan case in a real browser and saves it as a test for a person to check. Reports it when the app does not match the plan | [PLAN_AGENT.md](docs/PLAN_AGENT.md) |
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
 | 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
@@ -320,6 +321,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
 | [docs/WEBDRIVER.md](docs/WEBDRIVER.md) | Replaying recorded tests over WebDriver: CLI flags, allowed servers, step support |
 | [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
+| [docs/PLAN_AGENT.md](docs/PLAN_AGENT.md) | The AI writes a test from an approved case: how to use it, what it may not do, limits |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
 | [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md) | WCAG 2.2 AA checks during replays, CI flags, gate, dashboard, AI explanations |
 | [docs/ENVIRONMENTS.md](docs/ENVIRONMENTS.md) | Environment profiles: base URL, variables, secrets, protected environments, `--env` in CI |
