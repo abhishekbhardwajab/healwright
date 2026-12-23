@@ -253,7 +253,9 @@ test.describe('load-test fixes', () => {
     // While a hash is computed, timers still fire (it runs off the event loop).
     let ticks = 0;
     const timer = setInterval(() => ticks++, 1);
-    await Promise.all([1, 2, 3, 4].map(() => verifyPasswordAsync('correct horse battery', h)));
+    // Long enough for several ticks of a coarse clock: Windows timers fire only every 16 ms or so.
+    const until = Date.now() + 400;
+    while (Date.now() < until) await Promise.all([1, 2, 3, 4].map(() => verifyPasswordAsync('correct horse battery', h)));
     clearInterval(timer);
     expect(ticks).toBeGreaterThan(3);
   });
