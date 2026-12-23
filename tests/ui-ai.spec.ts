@@ -98,3 +98,30 @@ test('studio UI: accept an AI-healed locator, then change the test by prompt and
   }, { timeout: 30_000 }).toBe('passed healed=false steps=4');
   await expect(studio.getByTestId('ai-healed')).toHaveCount(0);
 });
+
+test('studio UI: a late reply from accepting a fix does not leave a finished run "running"', async ({ page: studio, request }) => {
+  const actions = [
+    { id: 'n', type: 'navigate', url: `${ctx.base}/dynamic.html?v=3` },
+    { id: 'c', type: 'click', target: { tagName: 'BUTTON', selectors: [{ strategy: 'role', value: 'button', options: { name: 'Sign in' }, score: 90 }] } },
+  ].map((a) => ({ timestamp: 0, pageAlias: 'page', metadata: {}, ...a }));
+  const created: TestCase = await (await request.post(`http://localhost:${ctx.server.port}/api/tests`, { data: { name: 'Late reply', actions } })).json();
+  fake.onHeal = (req) => ({ elementIndex: req.elements.find((e) => e.tag === 'button' && e.visible)!.index, confidence: 0.91, reasoning: 'Same button.' });
+  // The reply is written while the run is going, and arrives after the run's last live update.
+  await studio.route('**/heals/*/accept', async (route) => {
+    const res = await route.fetch();
+    const body = await res.json();
+    await route.fulfill({ response: res, json: { ...body, execution: { ...body.execution, status: 'running', finishedAt: undefined } } });
+  });
+  await studio.goto(`http://localhost:${ctx.server.port}/`);
+  await studio.getByTestId('test-select').selectOption(created.id);
+  await studio.getByText('Run settings').click();
+  await studio.getByLabel('Step timeout (ms)').fill('1500');
+  await studio.getByTestId('run').click();
+  await expect(studio.getByTestId('heal-proposal')).toBeVisible({ timeout: 30_000 });
+  await expect(studio.getByTestId('run')).toBeEnabled({ timeout: 30_000 });
+  await studio.getByTestId('heal-accept').click();
+  await expect(studio.getByTestId('heal-status')).toHaveText('accepted');
+  await expect(studio.getByTestId('test-select')).toHaveValue(created.id);
+  await studio.waitForResponse(/\/api\/tests(\?|$)/, { timeout: 3000 }).catch(() => undefined); // the studio has handled the reply by then
+  await expect(studio.getByTestId('run')).toBeEnabled();
+});
