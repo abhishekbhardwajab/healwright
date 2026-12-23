@@ -10,6 +10,7 @@ import { WebDriverClient } from './webdriver.js';
 import { resolveAppiumUrl, sessionCapabilities } from './appium.js';
 import { nativeSelectorLabel, toW3C } from './source.js';
 import { swipeEnd } from './touch.js';
+import { checkIdentity, healFlags, identifiesElement, type IdentityVerdict } from '../replay/identity.js';
 import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
 import { handleAppFailure } from '../exceptions/app.js';
 import type { ExceptionPolicy } from '../exceptions/types.js';
@@ -157,7 +158,7 @@ export class NativeReplayEngine extends EventEmitter {
     let tried: string[] = [];
     while (true) {
       tried = [];
-      let ambiguous: { el: string; sel: SelectorCandidate } | undefined;
+      const ambiguous: Array<{ els: string[]; sel: SelectorCandidate; idx: number }> = [];
       const inGrace = Date.now() < graceUntil;
       for (let idx = 0; idx < (inGrace ? 1 : t.selectors.length); idx++) {
         const sel = t.selectors[idx];
@@ -171,22 +172,26 @@ export class NativeReplayEngine extends EventEmitter {
         }
         tried.push(`${nativeSelectorLabel(sel)} -> ${found.length}`);
         if (found.length === 1) {
+          const id = idx > 0 ? await this.identity(t, sel, found[0]) : { ok: true };
+          if (!id.ok) { tried[tried.length - 1] += ` (not used: ${id.reason})`; continue; }
           step.usedSelector = sel;
           step.healed = idx > 0;
           if (step.healed && a) {
             step.logs?.push(`primary locator failed; healed with ${nativeSelectorLabel(sel)}`);
-            this.propose({ actionId: a.id, stepIndex: step.index, field: 'target', source: 'fallback', selectors: [sel, ...t.selectors.filter((c) => c !== sel)], previousPrimary: t.selectors[0], reasoning: `Recorded fallback locator ${nativeSelectorLabel(sel)} still matches exactly one element; the primary did not.` });
+            this.propose({ actionId: a.id, stepIndex: step.index, field: 'target', source: 'fallback', selectors: [sel, ...t.selectors.filter((c) => c !== sel)], previousPrimary: t.selectors[0], reasoning: `Recorded fallback locator ${nativeSelectorLabel(sel)} still matches exactly one element; the primary did not.`, ...healFlags(a.type, id.flag) });
           }
           return found[0];
         }
-        if (found.length > 1 && !ambiguous) ambiguous = { el: found[0], sel };
+        if (found.length > 1) ambiguous.push({ els: found, sel, idx });
       }
       if (Date.now() > deadline) {
-        if (ambiguous) {
-          step.usedSelector = ambiguous.sel;
+        for (const c of ambiguous) {
+          const first = c.idx === 0 && identifiesElement(c.sel) ? c.els[0] : await this.firstIdentified(t, c.sel, c.els);
+          if (!first) { tried.push(`${nativeSelectorLabel(c.sel)} (not used: none of its matches is the recorded element)`); continue; }
+          step.usedSelector = c.sel;
           step.healed = true;
-          step.logs?.push(`no unique match; using first of ${nativeSelectorLabel(ambiguous.sel)}`);
-          return ambiguous.el;
+          step.logs?.push(`no unique match; using first of ${nativeSelectorLabel(c.sel)}`);
+          return first;
         }
         throw new Error(`Element not found: ${t.accessibleName ?? t.tagName}. Tried:\n  ${tried.join('\n  ')}`);
       }
@@ -194,6 +199,20 @@ export class NativeReplayEngine extends EventEmitter {
       await sleep(delay);
       delay = Math.min(delay * 2, 500);
     }
+  }
+
+  /** Compares the element behind a fallback locator with the recorded one. */
+  private async identity(t: ElementTarget, sel: SelectorCandidate, el: string): Promise<IdentityVerdict> {
+    const attrs = (this.test.platform ?? 'android') === 'android' ? ['content-desc', 'text'] : ['name', 'label', 'value'];
+    const names: string[] = [];
+    for (const a of attrs) { const v = await this.wd!.attribute(el, a).catch(() => null); if (v) names.push(v); }
+    return checkIdentity(t, sel, { tag: t.tagName, role: t.role, type: t.inputType, names });
+  }
+
+  private async firstIdentified(t: ElementTarget, sel: SelectorCandidate, els: string[]): Promise<string | undefined> {
+    const weak = { ...sel, matchCount: els.length };
+    for (const el of els.slice(0, 25)) if ((await this.identity(t, weak, el)).ok) return el;
+    return undefined;
   }
 
   private propose(p: Omit<HealProposal, 'id' | 'status'>) {

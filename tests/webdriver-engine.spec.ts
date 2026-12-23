@@ -266,6 +266,21 @@ test.describe('recorded tests replay over WebDriver', () => {
     expect(ex.healProposals![0]).toMatchObject({ actionId: click.id, source: 'fallback', previousPrimary: { value: '#renamed-login-button' } });
   });
 
+  test('a position-only fallback is refused when another element is there, and flagged when the name matches', async () => {
+    const t = structuredClone(recorded.get('Login')!.test);
+    const click = t.actions.find((a) => a.type === 'click' && a.target?.accessibleName === 'Login')!;
+    const position = click.target!.selectors.filter((s) => s.strategy === 'xpath');
+    expect(position).toHaveLength(1);
+    click.target!.selectors = [{ strategy: 'css', value: '#renamed-login-button', score: 90 }, ...position];
+    const same = await runWd(t, recorded.get('Login')!.vault);
+    expectPassed(same);
+    expect(same.healProposals![0].riskFlags?.join()).toContain('position');
+    click.target!.accessibleName = click.target!.text = 'Place order';
+    const other = await runWd(t, recorded.get('Login')!.vault, { stepTimeoutMs: 1500 });
+    expect(other.status).toBe('failed');
+    expect(other.steps[t.actions.indexOf(click)].error).toContain('instead of "Place order"');
+  });
+
   test('a failing check fails the run with the actual value and a screenshot; unsupported steps say why', async () => {
     const t = structuredClone(recorded.get('Form')!.test);
     t.actions.push({ id: 'api', type: 'api', request: { method: 'GET', url: `${ctx.base}/login.html` }, asserts: [], timestamp: 0, pageAlias: 'page', metadata: { url: '' } } as Action);

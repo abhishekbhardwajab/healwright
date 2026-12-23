@@ -124,6 +124,18 @@ test('native replay heals a renamed accessibility id with the recorded fallback'
   } finally { await fake.close(); }
 });
 
+test('native replay does not tap another element that took the position of a removed one', async () => {
+  const fake = await startFakeAppium();
+  try {
+    const t = loginTest();
+    const gone = target(sel('accessibilityId', 'help', 95), sel('xpath', "//*[@class='android.widget.Button']", 10));
+    t.actions = [step({ type: 'tap', target: { ...gone, accessibleName: 'help', text: 'Help' } })];
+    const ex = await createEngine(t, { stepTimeoutMs: 800, stepRetries: 0 }, { artifactsDir, env: { APPIUM_URL: fake.url } }).run();
+    expect(ex.status).toBe('failed');
+    expect(ex.steps[0].error).toContain('"login" instead of "help"');
+  } finally { await fake.close(); }
+});
+
 test('native replay reports a clear failure and unsupported steps', async () => {
   const fake = await startFakeAppium();
   try {

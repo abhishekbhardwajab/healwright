@@ -177,6 +177,21 @@ test.describe('desktop replay', () => {
     } finally { await driver.stop(); }
   });
 
+  test('a removed button is not replaced by the control now in its position', async () => {
+    const driver = await new FakeWindowsDriver().start();
+    try {
+      const btn = byId(driver.app, 'signInButton');
+      btn.attrs.AutomationId = 'cancelButton';
+      btn.attrs.Name = 'Cancel';
+      const t = signInTest();
+      expect(t.actions[4].target!.selectors.map((s) => s.strategy)).toContain('xpath');
+      const ex = await run(t, driver);
+      expect(ex.steps[4].status).toBe('failed');
+      expect(ex.steps[4].error).toContain('"Cancel" instead of "Sign in"');
+      expect((ex.healProposals ?? []).filter((h) => h.actionId === t.actions[4].id)).toEqual([]);
+    } finally { await driver.stop(); }
+  });
+
   test('AI healing finds a renamed button through the UIA tree and verifies a new locator', async () => {
     const driver = await new FakeWindowsDriver().start();
     try {

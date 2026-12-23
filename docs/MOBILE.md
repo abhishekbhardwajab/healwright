@@ -71,7 +71,7 @@ Ranked best first, each checked for uniqueness against the same screen:
 4. Class + text
 5. Position in the hierarchy, last resort
 
-Replay tries them in order, like web tests: when the primary stops matching and a fallback still matches exactly one element, the step passes and a fix is proposed for review. AI healing is web-only for now.
+Replay tries them in order, like web tests: when the primary stops matching and a fallback still matches exactly one element, the step passes and a fix is proposed for review. A fallback that is only a position must find an element with the recorded name. AI healing is web-only for now.
 
 ### What native tests can do
 

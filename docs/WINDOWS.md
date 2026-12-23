@@ -82,7 +82,7 @@ Each element gets ranked UI Automation locators, best first, scored for uniquene
 
 Replay heals in the same two stages as web tests:
 
-1. **Recorded fallbacks.** If the primary locator finds nothing, the next one that matches exactly one element is used, and a fix is proposed for review. A fallback must still land on a control the step can use: a *fill* on a text box, not on the label next to it. Wrong-kind matches are skipped.
+1. **Recorded fallbacks.** If the primary locator finds nothing, the next one that matches exactly one element is used, and a fix is proposed for review. A fallback that is only a position (XPath) or a class must find a control with the recorded name. A fallback must still land on a control the step can use: a *fill* on a text box, not on the label next to it. Wrong-kind matches are skipped.
 2. **AI healing** (with `ANTHROPIC_API_KEY`). The UIA tree is read from the driver (page source), turned into the same element snapshot the web healer uses, and Claude picks the element. The same deterministic guard applies (action/element compatibility, prompt-injection flags, confidence bars, auto-apply limits), and every new locator is verified against the live app before it is used or proposed.
 
 Accepted fixes rewrite the step's locators, exactly like web heals.

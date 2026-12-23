@@ -14,6 +14,7 @@ import { WebDriverClient, WebDriverError } from './webdriver.js';
 import { parseUiaXml, rankDesktopSelectors, roleOf, snapshotUia, toW3c } from './uia.js';
 import { webdriverKeys } from './keys.js';
 import { appLabel, checkAppAllowed, desktopCapabilities, driverUrl } from './app.js';
+import { checkIdentity, healFlags, identifiesElement, type IdentityVerdict } from '../replay/identity.js';
 import { ExceptionHandler, type Counters } from '../exceptions/handler.js';
 import { handleAppFailure } from '../exceptions/app.js';
 import type { ExceptionPolicy } from '../exceptions/types.js';
@@ -214,7 +215,7 @@ export class DesktopReplayEngine extends EventEmitter {
     let tried: string[] = [];
     while (true) {
       tried = [];
-      let ambiguous: { id: string; sel: SelectorCandidate } | null = null;
+      const ambiguous: Array<{ ids: string[]; sel: SelectorCandidate; idx: number }> = [];
       const inGrace = Date.now() < graceUntil;
       const cands = inGrace ? t.selectors.slice(0, 1) : t.selectors;
       for (let idx = 0; idx < cands.length; idx++) {
@@ -232,27 +233,31 @@ export class DesktopReplayEngine extends EventEmitter {
           if (bad) { tried[tried.length - 1] += ` (skipped: ${bad})`; continue; }
         }
         if (ids.length === 1) {
+          const same = idx > 0 ? await this.identity(t, sel, ids[0]) : { ok: true };
+          if (!same.ok) { tried[tried.length - 1] += ` (not used: ${same.reason})`; continue; }
           step.usedSelector = sel;
           step.healed = idx > 0;
           if (idx > 0) {
             step.logs?.push(`primary selector failed; healed with ${selectorLabel(sel)}`);
-            if (a) this.propose({ actionId: a.id, stepIndex: step.index, field, source: 'fallback', selectors: [sel, ...t.selectors.filter((c) => c !== sel)], previousPrimary: t.selectors[0], reasoning: `Recorded fallback locator ${selectorLabel(sel)} still matches exactly one element; the primary did not.` });
+            if (a) this.propose({ actionId: a.id, stepIndex: step.index, field, source: 'fallback', selectors: [sel, ...t.selectors.filter((c) => c !== sel)], previousPrimary: t.selectors[0], reasoning: `Recorded fallback locator ${selectorLabel(sel)} still matches exactly one element; the primary did not.`, ...healFlags(a.type, same.flag) });
           }
           return ids[0];
         }
-        if (ids.length > 1 && !ambiguous) ambiguous = { id: ids[0], sel };
+        if (ids.length > 1) ambiguous.push({ ids, sel, idx });
       }
       if (Date.now() > deadline) {
-        const failure = ambiguous ? `No recorded locator matches exactly one element (first ambiguous: ${selectorLabel(ambiguous.sel)}).` : `No recorded locator matches. Tried: ${tried.join('; ')}`;
+        const failure = ambiguous.length ? `No recorded locator matches exactly one element (first ambiguous: ${selectorLabel(ambiguous[0].sel)}).` : `No recorded locator matches. Tried: ${tried.join('; ')}`;
         if (a && this.aiHealing !== 'off') {
           const healed = await this.aiHeal(t, step, a, field, failure);
           if (healed) return healed;
         }
-        if (ambiguous) {
-          step.usedSelector = ambiguous.sel;
+        for (const c of ambiguous) {
+          const first = c.idx === 0 && identifiesElement(c.sel) ? c.ids[0] : await this.firstIdentified(t, c.sel, c.ids);
+          if (!first) { tried.push(`${selectorLabel(c.sel)} (not used: none of its matches is the recorded element)`); continue; }
+          step.usedSelector = c.sel;
           step.healed = true;
-          step.logs?.push(`no unique match; using first of ${selectorLabel(ambiguous.sel)}`);
-          return ambiguous.id;
+          step.logs?.push(`no unique match; using first of ${selectorLabel(c.sel)}`);
+          return first;
         }
         throw new ResolveError(`Element not found: ${t.role ?? t.tagName}${t.accessibleName ? ` "${t.accessibleName}"` : ''}. Tried:\n  ${tried.join('\n  ')}`);
       }
@@ -260,6 +265,19 @@ export class DesktopReplayEngine extends EventEmitter {
       await sleep(delay);
       delay = Math.min(delay * 2, 500);
     }
+  }
+
+  /** Compares the control behind a fallback locator with the recorded one. */
+  private async identity(t: ElementTarget, sel: SelectorCandidate, id: string): Promise<IdentityVerdict> {
+    const tag = await this.wd.getTagName(id).catch(() => '');
+    const name = await this.wd.getAttribute(id, 'Name').catch(() => undefined);
+    return checkIdentity(t, sel, { tag: tag || t.tagName, role: tag ? roleOf(tag) : t.role, names: name ? [name] : [] });
+  }
+
+  private async firstIdentified(t: ElementTarget, sel: SelectorCandidate, ids: string[]): Promise<string | undefined> {
+    const weak = { ...sel, matchCount: ids.length };
+    for (const id of ids.slice(0, 25)) if ((await this.identity(t, weak, id)).ok) return id;
+    return undefined;
   }
 
   /** Reason the element cannot be the target of this step type, from its control type. */
@@ -317,7 +335,7 @@ export class DesktopReplayEngine extends EventEmitter {
         actionId: a.id, stepIndex: step.index, field, source: 'ai',
         selectors: [...selectors, ...t.selectors.map((s) => ({ ...s, notes: [...(s.notes ?? []), 'failed during replay'] }))].slice(0, 10),
         previousPrimary: t.selectors[0], reasoning: response.reasoning, confidence: response.confidence, model: ai.name,
-        ...(flags.length ? { riskFlags: flags } : {}),
+        ...healFlags(a.type, ...flags),
       });
       return chosenId;
     } catch (e) {
