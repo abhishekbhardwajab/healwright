@@ -1,3 +1,5 @@
+import { openRemembered, rememberSecrets, secretsTyped } from '../envs/remembered.js';
+import { mountSiteCheckRoutes } from './sitechecks.js';
 import { FeatureService, featureDefaultsFromEnv, type FeatureDefaults, type ServerFeatures } from '../features/service.js';
 import { featuresInUse } from '../features/usage.js';
 import { mountFeatureRoutes } from './features.js';
@@ -121,6 +123,8 @@ const ROOT = path.resolve(here, '../..');
 export interface ServerConfig {
   /** What a workspace that has not chosen starts with: 'recommended' (the studio) or 'all' (default when embedded). See docs/FEATURES.md. */
   featureDefaults?: FeatureDefaults;
+  /** Ask new people whether they want the simple view (the CLI turns it on; embedded studios open on all tools). */
+  welcome?: boolean;
   /** Windows desktop runs: apps the server may launch (default WINDOWS_APPS; empty = off) and the driver URL (default WINDOWS_DRIVER_URL). */
   windows?: { allowedApps?: string[]; driverUrl?: string };
   port: number;
@@ -494,6 +498,16 @@ export async function startServer(cfg: ServerConfig) {
     store, keys: secretKeys, tenant: cfg.tenant ?? 'default', catalog: mcpCfg.catalog,
     http: createHttpClient({ allowedHosts: mcpPolicy.allowedHosts, timeoutMs: MCP_LIMITS.maxTimeoutSec * 1000 }),
   }) : undefined;
+  /** Passwords this test may use because somebody asked to have them remembered. */
+  const rememberedFor = (t: TestCase) => (features.on(t.projectId, 'remember') ? openRemembered(secretKeys, cfg.tenant ?? 'default', store.getRemembered(t.id), t) : {});
+  /** What a run or recording of this test knows: values typed since the studio started, then remembered ones. */
+  const vaultFor = (t: TestCase): SecretVault => {
+    const v = new SecretVault();
+    for (const [name, r] of Object.entries(rememberedFor(t))) v.setBound(name, r.value, r.origins);
+    const typed = vaults.get(t.id);
+    if (typed) v.mergeFrom(typed);
+    return v;
+  };
   const edits = new Map<string, EditProposal>();
   const network = cfg.browserNetwork ?? browserNetworkFromEnv();
   // Synthetic monitors: the studio is one location, agents (`healwright agent`) are the others.
@@ -504,6 +518,7 @@ export async function startServer(cfg: ServerConfig) {
     startLeadMs: monitorCfg.startLeadMs, tickMs: monitorCfg.tickMs, alerts, publicUrl: ic?.publicUrl, workDir: path.join(cfg.dataDir, 'monitor-runs'),
     environment: (ws, id) => { const e = store.getEnvironment(id); return e && e.workspaceId === ws ? resolveEnvironment(secretKeys, tenantId, e) : undefined; },
     resolveTest: (t) => resolveFlows(t, (id) => { const f = store.getTest(id); return f && f.projectId === t.projectId ? f : undefined; }),
+    remembered: (t) => rememberedFor(t),
     broadcast: (ws, msg) => broadcastTo(ws, msg),
   }) : undefined;
   // AI agent testing: conversations with chat agents, checked turn by turn.
@@ -775,6 +790,7 @@ export async function startServer(cfg: ServerConfig) {
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
   });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
+  const siteChecks = mountSiteCheckRoutes(app, { store, access, network, artifactsDir, wrap, who, broadcastTo });
   mountDefectRoutes(app, { store, access, features, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (mcpService) mountMcpRoutes(app, { store, access, wrap, who, mcp: mcpService, policy: mcpPolicy, aiFor, broadcastTo, needPlanner: (ws) => features.require(ws, 'planner') });
@@ -830,7 +846,7 @@ export async function startServer(cfg: ServerConfig) {
       : new RecorderSession({ artifactsDir, uploadsDir: path.join(uploadsDir, 'tmp'), viewport: viewport === undefined ? undefined : clampViewport(viewport), live: !!live, device: target.device, network });
     sessions.set(s.id, s);
     sessionMeta.set(s.id, { workspaceId: wsId, userId: p.user.id, target: native ? { platform: target.platform, app: target.app } : { ...(target.platform ? { platform: target.platform } : {}), device: target.device } });
-    if (existing) { s.testId = existing.id; s.actions = JSON.parse(JSON.stringify(existing.actions)); const v = vaults.get(existing.id); if (v) s.vault.mergeFrom(v); }
+    if (existing) { s.testId = existing.id; s.actions = JSON.parse(JSON.stringify(existing.actions)); s.vault.mergeFrom(vaultFor(existing)); }
     const send = (msg: object) => broadcastTo(wsId, msg);
     s.on('frame', (f) => send({ t: 'frame', sessionId: s.id, ...f }));
     s.on('actions', (actions) => send({ t: 'actions', sessionId: s.id, actions }));
@@ -867,6 +883,13 @@ export async function startServer(cfg: ServerConfig) {
     s.addAction(a, Number.isInteger(index) ? index : undefined);
     return a;
   }));
+  /** Things on the current page that would tell a person "it worked", best first. */
+  app.get('/api/sessions/:id/check-ideas', wrap(async (req) => {
+    const s = session(req, req.params.id);
+    if (!(s instanceof RecorderSession)) return { ideas: [] };
+    await s.settled();
+    return { ideas: await s.checkIdeas() };
+  }));
   app.post('/api/sessions/:id/select', wrap((req) => session(req, req.params.id).chooseOption(req.body.target, req.body.values, req.body.pageAlias)));
   app.post('/api/sessions/:id/filechooser', wrap(async (req) => {
     const s = session(req, req.params.id);
@@ -885,7 +908,7 @@ export async function startServer(cfg: ServerConfig) {
   app.post('/api/sessions/:id/save', wrap((req) => {
     const p = who(req);
     const s = session(req, req.params.id);
-    const { name: rawName, testId } = (req.body ?? {}) as { name?: unknown; testId?: unknown };
+    const { name: rawName, testId, rememberPasswords } = (req.body ?? {}) as { name?: unknown; testId?: unknown; rememberPasswords?: unknown };
     const existing = typeof testId === 'string' && testId ? test(req, testId, 'editor') : undefined;
     // The recording's remembered passwords go into the saved test's vault: never into another workspace's test.
     if (existing && existing.projectId !== sessionMeta.get(s.id)!.workspaceId) throw new HttpError(400, 'That test is in another workspace; record it from its own workspace');
@@ -906,6 +929,14 @@ export async function startServer(cfg: ServerConfig) {
     const v = vaults.get(t.id) ?? new SecretVault();
     v.mergeFrom(s.vault);
     vaults.set(t.id, v);
+    // Only when asked, or when this test already has a remembered password and a new one was typed.
+    if (features.on(t.projectId, 'remember') && (rememberPasswords === true || (rememberPasswords === undefined && store.getRemembered(t.id)))) {
+      const r = rememberSecrets(secretKeys, tenantId, t, s.vault, p.user.id);
+      if (r) {
+        store.saveRemembered(r);
+        access.log(p, { workspaceId: t.projectId, action: 'test.password_remembered', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
+      }
+    } else if (rememberPasswords === false) store.deleteRemembered(t.id);
     return t;
   }));
   app.post('/api/sessions/:id/stop', wrap(async (req) => { await session(req, req.params.id).stop(); }));
@@ -1039,6 +1070,20 @@ export async function startServer(cfg: ServerConfig) {
     access.log(p, { workspaceId: t.projectId, action: 'test.deleted', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
     return { deleted };
   }));
+  /** Which passwords the test types, and whether they are remembered. Never the values. */
+  app.get('/api/tests/:id/passwords', wrap((req) => {
+    const t = test(req, req.params.id, 'viewer');
+    const r = store.getRemembered(t.id);
+    return { needed: secretsTyped(withFlows(t)), remembered: r ? { names: r.names, origins: r.origins, savedAt: r.savedAt } : null };
+  }));
+  app.delete('/api/tests/:id/passwords', wrap((req) => {
+    const p = who(req);
+    const t = test(req, req.params.id, 'editor');
+    const deleted = store.deleteRemembered(t.id);
+    vaults.delete(t.id);
+    if (deleted) access.log(p, { workspaceId: t.projectId, action: 'test.password_forgotten', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name } });
+    return { deleted };
+  }));
   app.post('/api/tests/:id/clone', wrap(async (req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
@@ -1070,6 +1115,8 @@ export async function startServer(cfg: ServerConfig) {
     if (mode === 'move') {
       for (const c of store.listComments(t.id)) store.saveComment({ ...c, workspaceId });
       store.moveRuns(t.id, t.projectId, workspaceId);
+      // The people of the other workspace did not type it: they record it again if they need it.
+      store.deleteRemembered(t.id);
       const moved = store.saveTest({ ...t, projectId: workspaceId, updatedBy: p.user.id });
       const details = { name: t.name, from: from.name, to: to.name };
       access.log(p, { workspaceId: from.id, action: 'test.moved_out', targetType: 'test', targetId: t.id, testId: t.id, details });
@@ -1184,8 +1231,7 @@ export async function startServer(cfg: ServerConfig) {
       if (!channelInstalled(options.channel)) throw new Error(`${channelInstallHint(options.channel)} (on the studio's machine)`);
     }
     const live = liveSessionId ? session(req, liveSessionId) : undefined;
-    const vault = new SecretVault();
-    const tv = vaults.get(t.id); if (tv) vault.mergeFrom(tv);
+    const vault = vaultFor(t);
     if (live) vault.mergeFrom(live.vault);
     if (options.device !== undefined && options.device !== '') parseDeviceOverride(options.device); // unknown device: 400 before anything starts
     // A live replay runs in the recording browser, on whatever site it is on: no environment swap. Desktop apps have no site.
@@ -1427,7 +1473,7 @@ export async function startServer(cfg: ServerConfig) {
   }));
 
   // --- AI: prompt-driven editing ---------------------------------------------------------
-  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!aiResolver.fallback, model: aiResolver.fallback?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false }, mcp: { enabled: !!mcpService } })));
+  app.get('/api/status', wrap(() => ({ liveBrowser: liveBrowserAvailable(), browsers: browserInfo(), channels: channelInfo(), playwright: playwrightVersion(), ai: { enabled: !!aiResolver.fallback, model: aiResolver.fallback?.name ?? null }, grid: gridHub ? { enabled: true, endpoint: '/wd/hub' } : { enabled: false }, scripts: scripts ? { enabled: true, executor: scripts.executorId } : { enabled: false }, monitors: monitorService ? { enabled: true, local: monitorService.localEnabled } : { enabled: false }, mcp: { enabled: !!mcpService }, welcome: cfg.welcome === true })));
   // ?workspace=<id>: the model that workspace uses (its own choice or the studio default).
   app.get('/api/ai/status', wrap((req) => {
     const ws = typeof req.query.workspace === 'string' ? req.query.workspace : undefined;
@@ -1512,6 +1558,8 @@ export async function startServer(cfg: ServerConfig) {
     const first = parts[0];
     const e = runs.get(first)?.execution ?? store.getExecution(first);
     if (e) { const w = store.getTest(e.testId)?.projectId ?? e.workspaceId; return w ? [w] : []; }
+    const check = store.getSiteCheck(first);
+    if (check) return [check.workspaceId];
     if (parts.length !== 1 || !/^rec-[\w-]+\.(jpe?g|png)$/i.test(first)) return [];
     for (const [id, meta] of sessionMeta) if (first.startsWith(`${id}-`)) return [meta.workspaceId];
     const hit = shotOwners.get(first);
@@ -1567,6 +1615,7 @@ export async function startServer(cfg: ServerConfig) {
       closing = true;
       await writer?.close();
       await scripts?.close();
+      await siteChecks.close();
       await monitorService?.close();
       await mcpService?.close();
       await agentService?.close();
@@ -1652,7 +1701,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   let scripts: ScriptsConfig | false;
   try { scripts = scriptsFromEnv({ loopback: isLoopback, authMode }); } catch (e) { console.error((e as Error).message); process.exit(1); }
-  startServer({ featureDefaults, port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
+  startServer({ featureDefaults, welcome: process.env.WELCOME !== 'off', port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);

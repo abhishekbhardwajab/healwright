@@ -17,9 +17,9 @@ export const AREAS: Array<{ id: FeatureArea; label: string }> = [
 ];
 
 export type FeatureId =
-  | 'record' | 'replay' | 'start'
+  | 'record' | 'replay' | 'start' | 'simple' | 'remember'
   | 'planner' | 'data' | 'flows' | 'api' | 'visual' | 'environments' | 'network' | 'doctor' | 'export' | 'extension' | 'mcp'
-  | 'browsers' | 'phones' | 'native' | 'windows' | 'webdriver' | 'retries' | 'exceptions' | 'a11y' | 'ci' | 'scripts' | 'grid' | 'monitors'
+  | 'browsers' | 'phones' | 'native' | 'windows' | 'webdriver' | 'retries' | 'exceptions' | 'a11y' | 'ci' | 'scripts' | 'grid' | 'monitors' | 'sitecheck'
   | 'ai' | 'heal' | 'aiEdit' | 'writer' | 'agents' | 'jury'
   | 'triage' | 'dashboard' | 'bugs' | 'defects' | 'alerts' | 'logs' | 'readiness' | 'digests'
   | 'accounts' | 'sso';
@@ -46,6 +46,8 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'record', area: 'basics', label: 'Record and edit tests', default: true, always: true, blurb: 'Record in a browser, then edit the steps.' },
   { id: 'replay', area: 'basics', label: 'Replay tests and see past runs', default: true, always: true, blurb: 'Run a test and read each step\'s result.' },
   { id: 'start', area: 'basics', label: 'Get started checklist', default: true, blurb: 'Tracks how far the workspace is through setup.' },
+  { id: 'simple', area: 'basics', label: 'Simple view', default: true, blurb: 'A plain screen for people who are not testers. Each person chooses which view they see.', whenOff: 'Everybody sees all tools.' },
+  { id: 'remember', area: 'basics', label: 'Remembered passwords', default: true, blurb: 'Keeps a password typed while recording, encrypted, when the person asks for it.', whenOff: 'Nothing new is kept, and passwords already kept are not used.' },
 
   { id: 'planner', area: 'build', label: 'Test planner', default: true, blurb: 'Turns requirements and dev notes into a risk-based test plan.' },
   { id: 'data', area: 'build', label: 'Test data', default: true, blurb: 'Fresh fake values on every run, and one run per CSV row.' },
@@ -71,6 +73,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'scripts', area: 'run', label: 'Script suites', default: false, blurb: 'Run the tests you already have, in any language, on demand or on a schedule.', whenOff: 'Schedules pause.' },
   { id: 'grid', area: 'run', label: 'Grid', default: false, blurb: 'Point Selenium, Appium or Playwright tests at this studio.', whenOff: 'New sessions are refused, unless script suites are on (they use it).' },
   { id: 'monitors', area: 'run', label: 'Synthetic monitors', default: false, blurb: 'Repeat one action from several places and time it.', whenOff: 'Schedules pause.' },
+  { id: 'sitecheck', area: 'run', label: 'Website check-up', default: true, blurb: 'Give an address and get a list of what is broken, without recording anything.' },
 
   { id: 'ai', area: 'ai', label: 'AI model', default: true, blurb: 'The AI provider and model this workspace uses.', whenOff: 'Nothing from this workspace is sent to an AI model.' },
   { id: 'heal', area: 'ai', label: 'Self-healing by AI', default: true, needs: ['ai'], blurb: 'When a step cannot find its element, AI finds it and suggests a fix.', whenOff: 'Healing with recorded fallback locators still works. AI no longer reviews screenshot changes.' },

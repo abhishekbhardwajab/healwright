@@ -751,3 +751,31 @@ CREATE TABLE workspace_features (
   updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
   PRIMARY KEY (tenant_id, project_id)
 );
+
+-- Passwords a person asked to have remembered for one recorded test (src/envs/remembered.ts).
+CREATE TABLE remembered_secrets (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  test_id        text NOT NULL,
+  names          text[] NOT NULL,                   -- variable names, never values
+  origins        text[] NOT NULL,                   -- sites the values may be typed on
+  sealed         jsonb NOT NULL,                    -- sealed blob, bound to test and workspace; never returned by the API
+  saved_at       timestamptz NOT NULL,
+  saved_by       uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, test_id)
+);
+
+-- Website check-ups (src/sitecheck). The last 20 per workspace are kept.
+CREATE TABLE site_checks (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  url            text NOT NULL,
+  status         text NOT NULL CHECK (status IN ('running','done','stopped','failed')),
+  result         jsonb NOT NULL,                    -- pages, findings, linksChecked, blocked, cutShort
+  started_at     timestamptz NOT NULL,
+  finished_at    timestamptz,
+  started_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX site_checks_project ON site_checks (tenant_id, project_id, started_at DESC);

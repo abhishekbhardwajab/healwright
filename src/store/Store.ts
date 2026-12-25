@@ -8,6 +8,8 @@ import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invi
 import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
 import type { AlertState, Delivery, Integration } from '../integrations/types.js';
 import type { Environment } from '../envs/types.js';
+import type { RememberedSecrets } from '../envs/remembered.js';
+import { SITE_CHECK_LIMITS, type SiteCheck } from '../sitecheck/types.js';
 import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js';
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
@@ -27,7 +29,24 @@ import type { WorkspaceFeatures } from '../features/catalog.js';
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore, McpStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore, McpStore, RememberedStore, SiteCheckStore {}
+
+/** Passwords a person chose to have remembered for one recorded test (sealed). */
+export interface RememberedStore {
+  getRemembered(testId: string): RememberedSecrets | undefined;
+  saveRemembered(r: RememberedSecrets): void;
+  deleteRemembered(testId: string): boolean;
+}
+
+/** Website check-ups per workspace; the oldest are dropped past SITE_CHECK_LIMITS.kept. */
+export interface SiteCheckStore {
+  /** Newest first. */
+  listSiteChecks(workspaceId?: string): SiteCheck[];
+  getSiteCheck(id: string): SiteCheck | undefined;
+  /** Saves, and returns the ids of older ones dropped to make room. */
+  saveSiteCheck(c: SiteCheck): string[];
+  deleteSiteCheck(id: string): boolean;
+}
 
 /** Which features each workspace switched on or off (one record per workspace). */
 export interface FeatureStore {
@@ -352,9 +371,12 @@ interface Db {
   shareLinks: Record<string, ShareLink>;
   /** key: workspaceId */
   workspaceFeatures: Record<string, WorkspaceFeatures>;
+  /** key: testId */
+  remembered: Record<string, RememberedSecrets>;
+  siteChecks: Record<string, SiteCheck>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {}, remembered: {}, siteChecks: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -445,6 +467,7 @@ export class JsonFileStore implements Store {
   deleteTest(id: string) {
     const had = !!this.db.tests[id];
     delete this.db.tests[id];
+    delete this.db.remembered[id];
     for (const [k, c] of Object.entries(this.db.comments)) if (c.testId === id) delete this.db.comments[k];
     this.flush();
     return had;
@@ -495,6 +518,8 @@ export class JsonFileStore implements Store {
     for (const l of this.listLogSources(id)) delete this.db.logSources[l.id];
     for (const k of Object.keys(this.db.knownErrors)) if (k.startsWith(id + '|')) delete this.db.knownErrors[k];
     for (const e of this.listEnvironments(id)) delete this.db.environments[e.id];
+    for (const [k, r] of Object.entries(this.db.remembered)) if (r.workspaceId === id) delete this.db.remembered[k];
+    for (const [k, c] of Object.entries(this.db.siteChecks)) if (c.workspaceId === id) delete this.db.siteChecks[k];
     for (const d of this.listDocs(id)) delete this.db.planDocs[d.id];
     for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
@@ -644,6 +669,21 @@ export class JsonFileStore implements Store {
   }
 
   // --- environments ------------------------------------------------------------------
+  getRemembered(testId: string) { return this.db.remembered[testId]; }
+  saveRemembered(r: RememberedSecrets) { this.db.remembered[r.testId] = r; this.flush(); }
+  deleteRemembered(testId: string) { const had = !!this.db.remembered[testId]; delete this.db.remembered[testId]; if (had) this.flush(); return had; }
+
+  listSiteChecks(workspaceId?: string) { return Object.values(this.db.siteChecks).filter((c) => !workspaceId || c.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt); }
+  getSiteCheck(id: string) { return this.db.siteChecks[id]; }
+  saveSiteCheck(c: SiteCheck) {
+    this.db.siteChecks[c.id] = c;
+    const old = this.listSiteChecks(c.workspaceId).slice(SITE_CHECK_LIMITS.kept).map((x) => x.id);
+    for (const id of old) delete this.db.siteChecks[id];
+    this.flush();
+    return old;
+  }
+  deleteSiteCheck(id: string) { const had = !!this.db.siteChecks[id]; delete this.db.siteChecks[id]; if (had) this.flush(); return had; }
+
   listEnvironments(workspaceId: string) {
     return Object.values(this.db.environments).filter((e) => e.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
   }

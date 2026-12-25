@@ -877,12 +877,20 @@ export class ReplayEngine extends EventEmitter {
       case 'hover': await (await L(a.target)).hover({ timeout }); break;
       case 'fill': {
         let v = a.value;
+        const field = await I(a.target);
         if (a.secretVariable) {
-          const s = this.deps.vault?.get(a.secretVariable) ?? process.env[a.secretVariable];
+          let s = this.deps.vault?.get(a.secretVariable) ?? process.env[a.secretVariable];
+          // A remembered password is only typed into a page (or frame) of the site it was recorded on.
+          if (s === undefined && this.deps.vault?.isBound(a.secretVariable)) {
+            const frame = await (await field.elementHandle({ timeout }))?.ownerFrame();
+            const url = frame?.url() ?? '';
+            s = this.deps.vault.valueFor(a.secretVariable, url);
+            if (s === undefined) throw new Error(`Secret ${a.secretVariable} is not available here: it was remembered for another site than ${url.split(/[?#]/)[0] || 'this page'}.`);
+          }
           if (s === undefined) throw new Error(`Secret ${a.secretVariable} is not available. Set the environment variable ${a.secretVariable}.`);
           v = s;
         }
-        await (await I(a.target)).fill(this.value(v), { timeout });
+        await field.fill(this.value(v), { timeout });
         break;
       }
       case 'clear': await (await L(a.target)).clear({ timeout }); break;

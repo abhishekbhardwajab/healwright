@@ -98,6 +98,8 @@ export function isExpensive(method: string, p: string): boolean {
   if (method !== 'POST') return false;
   if (p === '/api/auth/sso/token') return true;
   return p === '/api/sessions' || p === '/api/auth/login' || p === '/api/auth/setup' || p === '/api/auth/accept-invite' || /^\/api\/tests\/[^/]+\/run$/.test(p) || /^\/api\/tests\/[^/]+\/ai\/edit$/.test(p) || /^\/api\/executions\/[^/]+\/a11y\/[^/]+\/explain$/.test(p) || /^\/api\/workspaces\/[^/]+\/runs$/.test(p) || /^\/api\/workspaces\/[^/]+\/integrations\/[^/]+\/test$/.test(p)
+    // Website check-ups open a browser.
+    || /^\/api\/workspaces\/[^/]+\/site-checks$/.test(p)
     // AI model page: a connection check calls the provider.
     || /^\/api\/workspaces\/[^/]+\/ai\/test$/.test(p)
     // QA planner: generating a plan calls the AI; documents are parsed (PDF) or fetched (Confluence).
