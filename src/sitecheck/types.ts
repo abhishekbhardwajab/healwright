@@ -80,6 +80,28 @@ export function siteVerdict(c: SiteCheck): { tone: 'good' | 'ok' | 'bad' | 'unkn
   return { tone: 'good', text: n('tip') ? `No problems found, and ${s(n('tip'), 'thing')} could be better` : 'No problems found on the pages we looked at' };
 }
 
+/** What is new and what is gone since an earlier check-up of the same address. */
+export interface SiteChanges { fresh: Array<{ title: string; place: SitePlace }>; gone: Array<{ title: string; place: SitePlace }> }
+
+/**
+ * Compares two finished check-ups. Only pages both of them looked at count:
+ * a page that was not opened this time has not been fixed. Undefined when the
+ * two cannot be compared.
+ */
+export function siteChanges(before: SiteCheck, now: SiteCheck): SiteChanges | undefined {
+  const usable = (c: SiteCheck) => c.status === 'done' && !c.blocked && !c.cutShort;
+  if (!usable(before) || !usable(now) || before.url !== now.url) return undefined;
+  const pages = (c: SiteCheck) => new Set([c.url, ...c.pages.map((p) => p.url)]);
+  const a = pages(before), b = pages(now);
+  // Seconds differ every time, and past the listed places we cannot tell which ones changed.
+  const complete = (c: SiteCheck, kind: string) => { const f = c.findings.find((x) => x.kind === kind); return !f || f.count <= f.places.length; };
+  const key = (f: SiteFinding, p: SitePlace) => `${f.kind}|${f.kind === 'slow' ? p.page : p.what ?? p.page}`;
+  const all = (c: SiteCheck) => new Map(c.findings.flatMap((f) => f.places.map((p) => [key(f, p), { kind: f.kind, title: f.title, place: p }] as const)));
+  const x = all(before), y = all(now);
+  const only = (from: typeof x, other: typeof x) => [...from].filter(([k, v]) => !other.has(k) && a.has(v.place.page) && b.has(v.place.page) && complete(before, v.kind) && complete(now, v.kind)).map(([, v]) => ({ title: v.title, place: v.place }));
+  return { fresh: only(y, x), gone: only(x, y) };
+}
+
 /** The whole result as a message for whoever looks after the website. */
 export function siteMessage(c: SiteCheck, locale?: string): string {
   const lines = [`Hi, here is what a check-up of ${c.url} found on ${new Date(c.startedAt).toLocaleString(locale)}.`, ''];

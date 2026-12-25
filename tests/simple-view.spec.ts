@@ -74,8 +74,10 @@ test('checks a website from nothing but its address', async () => {
   await page.getByTestId('site-start').click();
   await expect(page.getByTestId('site-page')).toHaveAttribute('data-status', 'done', { timeout: 40_000 });
   await expect(page.getByTestId('verdict')).not.toContainText('Looking');
+  await page.getByTestId('site-again').click();
+  await expect(page.getByTestId('site-changes')).toContainText('Nothing changed', { timeout: 40_000 });
   await page.getByRole('link', { name: 'Back to start' }).click();
-  await expect(page.getByTestId('simple-sites').getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByTestId('simple-sites').getByRole('listitem')).toHaveCount(2);
 });
 
 test('shows a sign-in once: ideas for the check, password remembered, first run passes', async () => {

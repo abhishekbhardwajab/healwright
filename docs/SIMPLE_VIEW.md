@@ -22,6 +22,8 @@ The choice is kept in the browser. Links into the studio (from alerts, or `/#/ru
 
 Type an address and press **Check it**. healwright opens up to eight pages of the site, one after the other, and lists what it finds under *Broken for visitors*, *Worth fixing* and *Could be better*. Each line says why it matters, what to do and where it is. **Send this to whoever looks after the website** has it all as a message to copy.
 
+Checked the same address before? The page also lists what is new and what is no longer there, for the pages looked at both times.
+
 It looks for: a site that does not open or has an invalid certificate, no https, links that lead nowhere, pictures that do not show, errors in the page's scripts, parts that did not load, slow pages, pages that do not fit a phone, leftover template text (`Lorem ipsum`, `{{ name }}`), an old copyright year, and seven basics of accessibility.
 
 It only looks. It never clicks a button, types or sends a form, and it skips links that might do something (sign out, delete, unsubscribe, add to basket). The pages themselves run as usual, so a visit counts in the site's statistics.

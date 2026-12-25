@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { startServer } from '../src/server/index.js';
 import { mayFollow, oldYear, placeholderText, siteAddress } from '../src/sitecheck/run.js';
-import { siteMessage, siteVerdict, type SiteCheck } from '../src/sitecheck/types.js';
+import { siteChanges, siteMessage, siteVerdict, type SiteCheck } from '../src/sitecheck/types.js';
 import { TMP, type Server } from './helpers.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -124,6 +124,19 @@ test('one at a time per workspace; stopping, deleting and wrong input', async ()
   await call('PUT', '/api/workspaces/default/features', { features: { sitecheck: false } });
   expect((await call('GET', PATH)).status).toBe(403);
   await call('PUT', '/api/workspaces/default/features', { features: { sitecheck: true } });
+});
+
+test('says what is new and what is gone since last time', () => {
+  const f = (kind: string, ...places: Array<{ page: string; what?: string }>) => ({ kind, level: 'fix' as const, title: kind, why: '', next: '', places, count: places.length });
+  const check = (pages: string[], findings: SiteCheck['findings'], more: Partial<SiteCheck> = {}): SiteCheck => ({ id: 'x', workspaceId: 'w', url: 'https://a.b/', status: 'done', startedAt: 0, by: 'me', linksChecked: 0, pages: pages.map((url) => ({ url, title: '', loadMs: 1 })), findings, ...more });
+  const [home, shop] = ['https://a.b/', 'https://a.b/shop'];
+  const before = check([home, shop], [f('broken-link', { page: home, what: 'old' }, { page: home, what: 'stays' }), f('phone-width', { page: shop }), f('slow', { page: home, what: '5 seconds' })]);
+  const now = check([home], [f('broken-link', { page: home, what: 'stays' }, { page: home, what: 'new' }), f('slow', { page: home, what: '6 seconds' })]);
+  // The shop was not opened this time, so its problem is not called gone.
+  expect(siteChanges(before, now)).toEqual({ fresh: [{ title: 'broken-link', place: { page: home, what: 'new' } }], gone: [{ title: 'broken-link', place: { page: home, what: 'old' } }] });
+  expect(siteChanges(before, { ...now, blocked: true })).toBeUndefined();
+  const many = check([home], [{ ...f('broken-link', { page: home, what: 'other' }), count: 30 }]);
+  expect(siteChanges(before, many)!.gone.map((g) => g.title)).toEqual(['slow']);
 });
 
 test('small rules', () => {

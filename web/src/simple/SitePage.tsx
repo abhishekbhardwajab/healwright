@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { siteMessage, siteVerdict, type FindingLevel, type SiteFinding } from '@sitecheck/types';
+import { siteChanges, siteMessage, siteVerdict, type SiteChanges, type FindingLevel, type SiteFinding } from '@sitecheck/types';
 import { plainUrl } from '@model/plain';
 import { siteCheckApi, type SiteCheck } from '../api';
 import { Btn } from '../panels';
@@ -23,6 +23,8 @@ export function SitePage({ s, id }: { s: Shared; id: string }) {
   if (!c) return <div className="space-y-4"><BackLink />{error ? <Problem>{/not found/i.test(error) ? 'This check-up was deleted.' : error}</Problem> : <p className="text-sm text-slate-500">Loading…</p>}</div>;
   const running = c.status === 'running';
   const v = siteVerdict(c);
+  const earlier = s.checks.filter((x) => x.url === c.url && x.startedAt < c.startedAt && x.status === 'done').sort((x, y) => y.startedAt - x.startedAt)[0];
+  const changes = earlier && !running ? siteChanges(earlier, c) : undefined;
   const again = async () => { try { setError(null); openSimple(`site/${(await siteCheckApi.start(s.ws, c.url)).id}`); } catch (e) { setError((e as Error).message); } };
   const remove = async () => { try { await siteCheckApi.remove(s.ws, c.id); await s.reload(); openSimple(); } catch (e) { setError((e as Error).message); } };
   const stop = () => void siteCheckApi.stop(s.ws, c.id).then(setOwn).catch((e) => setError((e as Error).message));
@@ -49,6 +51,8 @@ export function SitePage({ s, id }: { s: Shared; id: string }) {
           </div>
         )}
       </section>
+
+      {changes && <Changes c={changes} since={earlier!.startedAt} />}
 
       {GROUPS.map((g) => {
         const list = c.findings.filter((f) => f.level === g.level);
@@ -78,6 +82,21 @@ export function SitePage({ s, id }: { s: Shared; id: string }) {
         </section>
       )}
     </div>
+  );
+}
+
+function Changes({ c, since }: { c: SiteChanges; since: number }) {
+  const list = (title: string, items: SiteChanges['fresh'], tone: Tone) => items.length > 0 && (
+    <div className="space-y-1.5">
+      <h3 className="flex items-center gap-2 text-sm font-medium text-slate-900"><ToneIcon tone={tone} /> {title} ({items.length})</h3>
+      <ul className="space-y-1 pl-9 text-sm text-slate-600">{items.slice(0, 5).map((x, i) => <li key={i} className="[overflow-wrap:anywhere]">{x.title}: {x.place.what ?? plainUrl(x.place.page)}</li>)}{items.length > 5 && <li>and {items.length - 5} more</li>}</ul>
+    </div>
+  );
+  return (
+    <section className="card space-y-3 p-5" data-testid="site-changes">
+      <h2 className="text-sm font-semibold text-slate-900">Since the last check-up, {when(since)}</h2>
+      {!c.fresh.length && !c.gone.length ? <p className="text-sm text-slate-600">Nothing changed on the pages we looked at both times.</p> : <>{list('New', c.fresh, 'ok')}{list('No longer there', c.gone, 'good')}</>}
+    </section>
   );
 }
 
