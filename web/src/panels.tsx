@@ -321,6 +321,12 @@ function ApiFields({ value: a, onChange }: { value: ApiAction; onChange: (patch:
 const ELEMENT_KINDS: AssertionKind[] = ['visible', 'hidden', 'containsText', 'hasText', 'value', 'enabled', 'disabled', 'checked', 'attribute', 'count'];
 const PAGE_KINDS: AssertionKind[] = ['url', 'title'];
 
+/** What each check means, with the name it has in code. */
+const KIND_LABEL: Record<AssertionKind, string> = {
+  visible: 'Is there (visible)', hidden: 'Is not there (hidden)', enabled: 'Can be used (enabled)', disabled: 'Cannot be used (disabled)', checked: 'Is ticked (checked)',
+  hasText: 'Text is exactly (hasText)', containsText: 'Text contains (containsText)', value: 'Box contains (value)', attribute: 'Attribute is (attribute)', count: 'How many (count)', url: 'Address is (url)', title: 'Page title is (title)',
+};
+
 export function AssertionFields({ value, onChange, hasTarget }: { value: { kind: AssertionKind; expected?: string; attribute?: string; negate?: boolean; regex?: boolean }; onChange: (v: any) => void; hasTarget: boolean }) {
   const kinds = hasTarget ? ELEMENT_KINDS : PAGE_KINDS;
   const needsExpected = !['visible', 'hidden', 'enabled', 'disabled', 'checked'].includes(value.kind);
@@ -331,7 +337,7 @@ export function AssertionFields({ value, onChange, hasTarget }: { value: { kind:
           const kind = e.target.value as AssertionKind;
           const { expected, ...rest } = value;
           onChange(['visible', 'hidden', 'enabled', 'disabled', 'checked'].includes(kind) ? { ...rest, kind } : { ...value, kind });
-        }}>{kinds.map((k) => <option key={k}>{k}</option>)}</select></Field>
+        }}>{kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Field>
         {value.kind === 'attribute' && <Field label="Attribute"><input className="inp" value={value.attribute ?? ''} onChange={(e) => onChange({ ...value, attribute: e.target.value })} /></Field>}
         {needsExpected && <Field label="Expected"><input data-testid="assert-expected" className="inp" value={value.expected ?? ''} onChange={(e) => onChange({ ...value, expected: e.target.value })} /></Field>}
       </div>

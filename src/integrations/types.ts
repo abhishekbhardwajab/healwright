@@ -38,9 +38,11 @@ export type AlertKind =
   /** A synthetic monitor broke a threshold, could not run, or is healthy again. */
   | 'monitor.run'
   /** A scheduled stakeholder digest (executive, product, compliance, QA). */
-  | 'report.digest';
+  | 'report.digest'
+  /** A weekly website check-up found something new, or the site is back. */
+  | 'site.check';
 
-export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run', 'report.digest'];
+export const ALERT_KINDS: AlertKind[] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run', 'report.digest', 'site.check'];
 export const isAlertKind = (k: unknown): k is AlertKind => ALERT_KINDS.includes(k as AlertKind);
 
 export const ALERT_LABELS: Record<AlertKind, string> = {
@@ -54,6 +56,7 @@ export const ALERT_LABELS: Record<AlertKind, string> = {
   'suite.run': 'Script suite results',
   'monitor.run': 'Synthetic monitor results',
   'report.digest': 'Stakeholder digests (sent by digest schedules)',
+  'site.check': 'Website check-ups (sent by weekly check-ups)',
 };
 
 export interface AlertTest {
@@ -122,7 +125,9 @@ export interface Alert {
   monitor?: AlertMonitorRun;
   /** report.digest only: the digest's sections as plain-text lines. */
   digest?: { audience: string; lines: string[] };
-  links: { dashboard?: string; run?: string; /** suite.run: the run in the studio. */ suiteRun?: string; /** monitor.run: the run in the studio. */ monitorRun?: string; /** report.digest: the full report (share link or studio page). */ report?: string };
+  /** site.check only: what changed, as plain-text lines. */
+  site?: { url: string; lines: string[] };
+  links: { dashboard?: string; run?: string; /** suite.run: the run in the studio. */ suiteRun?: string; /** monitor.run: the run in the studio. */ monitorRun?: string; /** report.digest: the full report (share link or studio page). site.check: the result. */ report?: string };
   /** Sent from "Send test message"; providers that create things (Jira) must not. */
   test?: boolean;
 }

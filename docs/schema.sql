@@ -751,3 +751,50 @@ CREATE TABLE workspace_features (
   updated_by     uuid REFERENCES users(id) ON DELETE SET NULL,
   PRIMARY KEY (tenant_id, project_id)
 );
+
+-- Passwords a person asked to have remembered for one recorded test (src/envs/remembered.ts).
+CREATE TABLE remembered_secrets (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  test_id        text NOT NULL,
+  names          text[] NOT NULL,                   -- variable names, never values
+  origins        text[] NOT NULL,                   -- sites the values may be typed on
+  sealed         jsonb NOT NULL,                    -- sealed blob, bound to test and workspace; never returned by the API
+  saved_at       timestamptz NOT NULL,
+  saved_by       uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, test_id)
+);
+
+-- Website check-ups (src/sitecheck). The last 20 per workspace are kept.
+CREATE TABLE site_checks (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  url            text NOT NULL,
+  status         text NOT NULL CHECK (status IN ('running','done','stopped','failed')),
+  result         jsonb NOT NULL,                    -- pages, findings, linksChecked, blocked, cutShort
+  started_at     timestamptz NOT NULL,
+  finished_at    timestamptz,
+  started_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX site_checks_project ON site_checks (tenant_id, project_id, started_at DESC);
+
+-- Websites checked every week (src/server/sitechecks.ts).
+CREATE TABLE site_watches (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  url            text NOT NULL,
+  notify         text[] NOT NULL DEFAULT '{}',      -- integration ids
+  next_at        timestamptz NOT NULL,
+  recheck_at     timestamptz,                       -- did not open: looked at again before telling anybody
+  down           boolean NOT NULL DEFAULT false,
+  last_check_id  text,
+  problem        text,
+  created_at     timestamptz NOT NULL,
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, project_id, url)
+);
+CREATE INDEX site_watches_due ON site_watches (next_at);

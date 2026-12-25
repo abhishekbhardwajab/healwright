@@ -182,6 +182,20 @@ export class AlertService {
     return out;
   }
 
+  /** Tells one integration what a weekly website check-up found. Resolves with the delivery. */
+  async sendSiteNews(integrationId: string, workspaceId: string, site: { url: string; title: string; lines: string[] }, resultUrl?: string): Promise<Delivery | undefined> {
+    let out: Delivery | undefined;
+    await this.enqueue(integrationId, async () => {
+      const i = this.o.store.getIntegration(integrationId);
+      const p = i && this.providers.get(i.kind);
+      if (!i || i.workspaceId !== workspaceId || !i.enabled || this.o.allowed?.(i.workspaceId) === false || !p || !p.supportedEvents.includes('site.check')) return;
+      const alert = this.alert(i, 'site.check', { source: 'studio' }, { tests: [], heals: [], title: site.title, site: { url: site.url, lines: site.lines } });
+      alert.links.report = resultUrl;
+      out = await this.deliver(i, alert);
+    });
+    return out;
+  }
+
   /** Resolves when every queued delivery has finished (tests, shutdown). */
   async idle() { while (this.pending.size) await Promise.allSettled([...this.pending]); }
 

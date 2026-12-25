@@ -230,6 +230,7 @@ function testRunner(t: Extract<MonitorJob['target'], { kind: 'test' }>, timeoutM
     const startedAt = Date.now();
     const vault = new SecretVault();
     for (const [k, v] of Object.entries(t.secrets ?? {})) vault.set(k, v);
+    for (const [k, v] of Object.entries(t.bound ?? {})) vault.setBound(k, v.value, v.origins);
     const engine = createEngine(test, {
       headless: true, screenshots: 'off', stepRetries: 0, stepTimeoutMs: Math.min(timeoutMs, 30_000), variables: t.variables ?? {},
     }, { artifactsDir: dir, vault, network, fileRoots: [] });

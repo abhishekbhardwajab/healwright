@@ -1,4 +1,4 @@
-import type { Action, Execution, ExecutionOptions, TestCase } from '@model/actions';
+import type { Action, ElementTarget, Execution, ExecutionOptions, TestCase } from '@model/actions';
 import type { FeatureId, WorkspaceFeaturesView } from '@features/catalog';
 import type { A11yViolation } from '@a11y/types';
 import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
@@ -109,11 +109,25 @@ export const gridApi = {
   },
 };
 
+export interface CheckIdea { kind: 'text' | 'visible'; text: string; target: ElementTarget; pageAlias: string }
+
+export type { SiteCheck, SiteFinding, SiteWatch } from '@sitecheck/types';
+import type { SiteCheck, SiteWatch } from '@sitecheck/types';
+export const siteCheckApi = {
+  list: (ws: string) => call<{ checks: SiteCheck[]; watches: SiteWatch[] }>('GET', `/api/workspaces/${encodeURIComponent(ws)}/site-checks`),
+  get: (ws: string, id: string) => call<SiteCheck>('GET', `/api/workspaces/${encodeURIComponent(ws)}/site-checks/${id}`),
+  start: (ws: string, url: string) => call<SiteCheck>('POST', `/api/workspaces/${encodeURIComponent(ws)}/site-checks`, { url }),
+  stop: (ws: string, id: string) => call<SiteCheck>('POST', `/api/workspaces/${encodeURIComponent(ws)}/site-checks/${id}/stop`),
+  remove: (ws: string, id: string) => call('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/site-checks/${id}`),
+  watch: (ws: string, url: string, notify: string[]) => call<SiteWatch>('POST', `/api/workspaces/${encodeURIComponent(ws)}/site-watches`, { url, notify }),
+  unwatch: (ws: string, id: string) => call('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/site-watches/${id}`),
+};
+
 export const api = {
   startSession: (url: string, testId?: string, live?: boolean, workspaceId?: string, target?: Pick<TestCase, 'platform' | 'app' | 'device'>) =>
     call<{ id: string; viewport: { width: number; height: number }; live: boolean; platform: string }>('POST', '/api/sessions', { url, testId, live, workspaceId, ...(target ? { platform: target.platform ?? null, app: target.app ?? null, device: target.device ?? null } : {}) }),
   devices: () => call<import('./mobile').DevicesResponse>('GET', '/api/devices'),
-  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string }; monitors?: { enabled: boolean; local?: boolean }; agentTests?: { enabled: boolean } }>('GET', '/api/status'),
+  status: () => call<{ liveBrowser: boolean; browsers?: BrowserInfo[]; channels?: ChannelInfo[]; playwright?: string; ai: { enabled: boolean; model: string | null }; grid?: { enabled: boolean; endpoint?: string }; scripts?: { enabled: boolean; executor?: string }; monitors?: { enabled: boolean; local?: boolean }; agentTests?: { enabled: boolean }; welcome?: boolean }>('GET', '/api/status'),
   navigate: (id: string, url: string) => call('POST', `/api/sessions/${id}/navigate`, { url }),
   history: (id: string, kind: 'goBack' | 'goForward' | 'reload') => call('POST', `/api/sessions/${id}/history`, { kind }),
   mode: (id: string, mode: string) => call('POST', `/api/sessions/${id}/mode`, { mode }),
@@ -122,7 +136,12 @@ export const api = {
   addSessionAction: (id: string, action: Partial<Action>, index?: number) => call<Action>('POST', `/api/sessions/${id}/actions`, { action, index }),
   select: (id: string, target: unknown, values: string[], pageAlias: string) => call('POST', `/api/sessions/${id}/select`, { target, values, pageAlias }),
   fileChooser: (id: string, chooserId: string, files: { name: string; dataBase64: string }[]) => call('POST', `/api/sessions/${id}/filechooser`, { id: chooserId, files }),
-  saveSession: (id: string, name?: string, testId?: string) => call<TestCase>('POST', `/api/sessions/${id}/save`, { name, testId }),
+  saveSession: (id: string, name?: string, testId?: string, rememberPasswords?: boolean) => call<TestCase>('POST', `/api/sessions/${id}/save`, { name, testId, ...(rememberPasswords !== undefined ? { rememberPasswords } : {}) }),
+  checkIdeas: (id: string) => call<{ ideas: CheckIdea[] }>('GET', `/api/sessions/${id}/check-ideas`),
+  /** For a page that is closing: the request outlives it. */
+  stopSessionOnExit: (id: string) => { void fetch(`/api/sessions/${id}/stop`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: '{}' }).catch(() => {}); },
+  passwords: (testId: string) => call<{ needed: string[]; remembered: { names: string[]; origins: string[]; savedAt: number } | null }>('GET', `/api/tests/${testId}/passwords`),
+  forgetPasswords: (testId: string) => call('DELETE', `/api/tests/${testId}/passwords`),
   stopSession: (id: string) => call('POST', `/api/sessions/${id}/stop`),
   tests: (workspaceId?: string) => call<TestCase[]>('GET', `/api/tests${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
   test: (id: string) => call<TestCase>('GET', `/api/tests/${id}`),
@@ -191,7 +210,7 @@ export const insightsApi = {
 };
 
 // --- alerts & integrations -------------------------------------------------------------
-export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary' | 'visual.changed' | 'suite.run' | 'monitor.run';
+export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary' | 'visual.changed' | 'suite.run' | 'monitor.run' | 'report.digest' | 'site.check';
 export interface FieldSpec { key: string; label: string; secret?: boolean; required?: boolean; type?: 'text' | 'url' | 'select'; options?: string[]; default?: string; placeholder?: string; help?: string }
 export interface ProviderInfo { kind: string; label: string; description: string; fields: FieldSpec[]; supportedEvents: AlertKind[]; defaultEvents: AlertKind[] }
 export interface Integration {

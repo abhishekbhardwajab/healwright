@@ -46,6 +46,42 @@ export interface RecorderOptions {
   device?: DeviceSetting;
 }
 
+export interface CheckIdea {
+  /** text: the page shows this text. visible: this thing is there. */
+  kind: 'text' | 'visible';
+  text: string;
+  target: ElementTarget;
+  pageAlias: string;
+}
+
+/** Runs in the page. A string, so the TypeScript runner adds no helpers to it. */
+const CHECK_IDEAS = `(() => {
+  const rp = window.__rp; if (!rp) return [];
+  const SUCCESS = /thank|thanks|success|welcome|confirm|received|we('|\u2019)ll be in touch|order (number|placed)|has been (sent|saved|created|added)|signed in|logged in|you('|\u2019)re in/i;
+  const LEAVE = /^(log|sign) ?(out|off)$/i;
+  const PRIVATE = /\\S+@\\S+|\\d{4,}|\\d{1,2}[:/.]\\d{2}/;
+  const shown = (e) => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && Number(s.opacity) > 0.1; };
+  const words = (e) => (e.innerText || '').replace(/\\s+/g, ' ').trim();
+  const found = [];
+  const add = (e, score, kind) => {
+    const text = words(e);
+    if (!text || text.length > 120 || !shown(e)) return;
+    // Text that changes every time (order numbers, dates, addresses) makes a check that fails tomorrow.
+    if (kind === 'text' && PRIVATE.test(text)) score -= 40;
+    found.push({ e, score, kind, text });
+  };
+  document.querySelectorAll('[role=alert],[role=status],[aria-live=polite],[aria-live=assertive]').forEach((e) => add(e, 80, 'text'));
+  document.querySelectorAll('h1,h2,h3,p,div,span,strong,li').forEach((e) => { if (e.children.length <= 1 && SUCCESS.test(words(e))) add(e, /^H/.test(e.tagName) ? 95 : 85, 'text'); });
+  document.querySelectorAll('h1').forEach((e) => add(e, 70, 'text'));
+  document.querySelectorAll('h2').forEach((e) => add(e, 45, 'text'));
+  document.querySelectorAll('a,button').forEach((e) => { if (LEAVE.test(words(e))) add(e, 75, 'visible'); });
+  const seen = new Set();
+  return found.sort((a, b) => b.score - a.score).filter((f) => f.score > 0 && !seen.has(f.text) && seen.add(f.text)).slice(0, 8)
+    .map((f) => ({ kind: f.kind, text: f.text, target: rp.describeForCheck(f.e) })).filter((f) => f.target);
+})()`;
+
+const originOf = (u: string) => { try { const o = new URL(u).origin; return o === 'null' ? undefined : o; } catch { return undefined; } };
+
 /** Address-bar style transitions (Chromium's PAGE_TRANSITION_* core types). */
 const BROWSER_UI_TRANSITIONS = new Set(['typed', 'auto_bookmark', 'generated', 'keyword', 'keyword_generated']);
 
@@ -318,7 +354,7 @@ export class RecorderSession extends EventEmitter {
     const destination = ev.kind === 'dragTo' ? await this.enrich(frame, ev.destination) : undefined;
     const converted = rawEventToAction(ev, { pageAlias: alias, target, destination, uploadPath: (f) => this.uploads.get(f) });
     if (!converted) { this.log('warn', `Unknown raw event ${ev.kind}`); return; }
-    if (converted.secret && this.opts.secrets !== 'never') this.vault.set(converted.secret.name, converted.secret.value);
+    if (converted.secret && this.opts.secrets !== 'never') this.vault.set(converted.secret.name, converted.secret.value, originOf(frame.url()));
     this.push(converted.action);
   }
 
@@ -330,6 +366,22 @@ export class RecorderSession extends EventEmitter {
   async describeElement(frame: Frame, loc: Locator, forCheck = false): Promise<ElementTarget | undefined> {
     const raw = await loc.evaluate((el, check) => { const rp = (window as any).__rp; return check ? rp?.describeForCheck(el) : rp?.describe(el); }, forCheck).catch(() => undefined) as ElementTarget | undefined;
     return this.enrich(frame, raw);
+  }
+
+  /**
+   * What on the page would tell a person that the thing they just did worked:
+   * messages, words like "thank you", the main heading, a sign-out link.
+   */
+  async checkIdeas(max = 5): Promise<CheckIdea[]> {
+    const page = this.page;
+    if (!page) return [];
+    const raw = await page.evaluate(CHECK_IDEAS).catch(() => []) as Array<{ kind: CheckIdea['kind']; text: string; target: Omit<ElementTarget, 'framePath'> }>;
+    const out: CheckIdea[] = [];
+    for (const r of raw.slice(0, max)) {
+      const target = await this.enrich(page.mainFrame(), r.target);
+      if (target) out.push({ kind: r.kind, text: r.text, target, pageAlias: this.activeAlias });
+    }
+    return out;
   }
 
   /** Waits until side effects seen so far (new tabs, dialogs, downloads) are attached to their steps. */

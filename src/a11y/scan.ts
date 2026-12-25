@@ -10,7 +10,7 @@ import {
 const require = createRequire(import.meta.url);
 let axeSource: string | undefined;
 let axeVersion = '';
-function axe(): string {
+export function axe(): string {
   if (!axeSource) {
     axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
     axeVersion = (require('axe-core/package.json') as { version: string }).version;

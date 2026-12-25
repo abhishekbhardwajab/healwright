@@ -139,7 +139,7 @@ export function WorkspaceSwitcher({ workspaces, current, onChange, onCreate }: {
   );
 }
 
-export function UserMenu({ me, onOpen, onSignOut }: { me: Me; onOpen: (what: 'team' | 'people' | 'tokens') => void; onSignOut: () => void }) {
+export function UserMenu({ me, onOpen, onSimple, onSignOut }: { me: Me; /** Left out in the simple view, which has no team settings. */ onOpen?: (what: 'team' | 'people' | 'tokens') => void; onSimple?: () => void; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   if (!me.user) return null;
   const item = (label: string, fn: () => void, testid?: string) => <button data-testid={testid} className="block w-full rounded-md text-left px-2.5 py-1.5 text-xs hover:bg-slate-100" onClick={() => { setOpen(false); fn(); }}>{label}</button>;
@@ -148,9 +148,10 @@ export function UserMenu({ me, onOpen, onSignOut }: { me: Me; onOpen: (what: 'te
       <button data-testid="user-menu" className="btn btn-sm max-w-48 text-slate-700 hover:bg-slate-200/50" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-3xs font-medium text-white">{me.user.name.trim().charAt(0).toUpperCase()}</span><span className="truncate">{me.user.name}</span><Icon name="chevron" className="text-slate-500" /></button>
       {open && (
         <div className="absolute right-0 mt-1 w-52 bg-white rounded-lg shadow-float z-40 p-1">
-          {me.mode !== 'none' && item('Workspace members', () => onOpen('team'), 'menu-team')}
-          {me.mode !== 'none' && me.user.admin && item('People (admin)', () => onOpen('people'), 'menu-people')}
-          {me.mode !== 'none' && item('API tokens for CI', () => onOpen('tokens'), 'menu-tokens')}
+          {onSimple && item('Use the simple view', onSimple, 'menu-simple')}
+          {onOpen && me.mode !== 'none' && item('Workspace members', () => onOpen('team'), 'menu-team')}
+          {onOpen && me.mode !== 'none' && me.user.admin && item('People (admin)', () => onOpen('people'), 'menu-people')}
+          {onOpen && me.mode !== 'none' && item('API tokens for CI', () => onOpen('tokens'), 'menu-tokens')}
           {me.mode === 'none' && <p className="px-3 py-1.5 text-2xs text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local (accounts) or AUTH_MODE=sso (Google, Microsoft, OIDC) to work as a team.</p>}
           {(me.mode === 'local' || me.mode === 'sso') && item('Sign out', onSignOut, 'menu-signout')}
         </div>
@@ -383,7 +384,7 @@ export function CommentsPanel({ testId, actions, comments, me, role, focusStep, 
 // ---------------------------------------------------------------------------------
 const VERBS: Record<string, string> = {
   'test.created': 'created test', 'test.updated': 'edited test', 'test.renamed': 'renamed test', 'test.deleted': 'deleted test',
-  'test.cloned': 'cloned a test as', 'test.shared': 'shared a copy of', 'test.moved_in': 'moved in test', 'test.moved_out': 'moved out test', 'test.quarantined': 'quarantined test', 'test.released': 'took out of quarantine',
+  'test.cloned': 'cloned a test as', 'test.shared': 'shared a copy of', 'test.password_remembered': 'had healwright remember the password of', 'test.password_forgotten': 'removed the remembered password of', 'test.moved_in': 'moved in test', 'test.moved_out': 'moved out test', 'test.quarantined': 'quarantined test', 'test.released': 'took out of quarantine',
   'run.started': 'started a run of', 'run.finished': 'finished a run of', 'recording.started': 'started recording',
   'heal.accepted': 'accepted an AI fix in', 'heal.rejected': 'rejected an AI fix in', 'heal.auto_applied': 'auto-applied AI fixes in',
   'ai.edit_accepted': 'applied an AI edit to', 'comment.added': 'commented on', 'comment.resolved': 'resolved a comment',

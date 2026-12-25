@@ -10,7 +10,7 @@ import { seedDemoHistory } from '../scripts/demo-dashboard.js';
 import { ROOT, TMP, type Server } from './helpers.js';
 
 const AXE = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features'];
+const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features', 'simple', 'simple/new'];
 let server: Server;
 let base: string;
 
@@ -93,7 +93,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     let checked = 0;
     for (const p of PAGES) {
       await page.evaluate((x) => { location.hash = `/${x}`; }, p);
-      await expect(page.getByTestId(p === 'dashboard' ? 'dashboard-btn' : `nav-${p}`)).toHaveAttribute('aria-current', 'page');
+      if (p.startsWith('simple')) await page.getByTestId(p === 'simple' ? 'show-us' : 'record-url').waitFor(); // the simple view has no menu
+      else await expect(page.getByTestId(p === 'dashboard' ? 'dashboard-btn' : `nav-${p}`)).toHaveAttribute('aria-current', 'page');
       await page.waitForLoadState('networkidle');
       const found = await page.evaluate(`axe.run(document, { runOnly: ['color-contrast'] }).then((r) => ({ passes: r.passes.flatMap((v) => v.nodes).length, bad: r.violations.flatMap((v) => v.nodes.map((n) => n.any[0].data.contrastRatio + ' ' + n.any[0].data.fgColor + ' on ' + n.any[0].data.bgColor + ' ' + n.html.slice(0, 160))) }))`) as { passes: number; bad: string[] };
       checked += found.passes;

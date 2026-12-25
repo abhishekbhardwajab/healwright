@@ -24,6 +24,8 @@ Some features need others: turning on AI jury also turns on AI model and AI agen
 | Record and edit tests | `record` | Always on | Record in a browser, then edit the steps. |  |
 | Replay tests and see past runs | `replay` | Always on | Run a test and read each step's result. |  |
 | Get started checklist | `start` | On | Tracks how far the workspace is through setup. |  |
+| Simple view | `simple` | On | A plain screen for people who are not testers. Each person chooses which view they see. See [SIMPLE_VIEW.md](SIMPLE_VIEW.md). | Everybody sees all tools. |
+| Remembered passwords | `remember` | On | Keeps a password typed while recording, encrypted, when the person asks for it. | Nothing new is kept, and passwords already kept are not used. |
 
 ### Building tests
 
@@ -57,6 +59,7 @@ Some features need others: turning on AI jury also turns on AI model and AI agen
 | Script suites | `scripts` | Off | Run the tests you already have, in any language, on demand or on a schedule. | Schedules pause. |
 | Grid | `grid` | Off | Point Selenium, Appium or Playwright tests at this studio. | New sessions are refused, unless script suites are on (they use it). |
 | Synthetic monitors | `monitors` | Off | Repeat one action from several places and time it. | Schedules pause. |
+| Website check-up | `sitecheck` | On | Give an address and get a list of what is broken, without recording anything. |  |
 
 ### AI
 

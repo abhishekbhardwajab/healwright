@@ -13,7 +13,7 @@ import { FEATURES } from '../src/features/catalog.js';
 import { seedDemoHistory } from '../scripts/demo-dashboard.js';
 import { ROOT, TMP, type Server } from './helpers.js';
 
-const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features'];
+const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features', 'simple', 'simple/new'];
 const SIZES = [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 1024, height: 768 }, { width: 800, height: 700 }];
 
 let server: Server;
@@ -55,7 +55,7 @@ function problems(page: Page): Promise<string[]> {
       return r;
     };
     if (document.documentElement.scrollWidth > innerWidth + 1) out.push('the window scrolls sideways');
-    for (const e of document.querySelectorAll('.page, [data-testid="studio-page"]')) if (seen(e) && e.scrollWidth > e.clientWidth + 1) out.push(name(e) + ' scrolls sideways: ' + e.scrollWidth + ' > ' + e.clientWidth);
+    for (const e of document.querySelectorAll('.page, [data-testid="studio-page"], [data-simple-scroll]')) if (seen(e) && e.scrollWidth > e.clientWidth + 1) out.push(name(e) + ' scrolls sideways: ' + e.scrollWidth + ' > ' + e.clientWidth);
     const items = [...document.querySelectorAll('button, a, input, select, textarea, h1, h2, h3, p, label')].filter(seen).map((e) => ({ e, r: visible(e) }));
     for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
       const a = items[i], b = items[j];
@@ -76,7 +76,8 @@ for (const size of SIZES) {
     await page.getByTestId('step').first().waitFor();
     for (const p of PAGES) {
       await page.evaluate((x) => { location.hash = `/${x}`; }, p);
-      await expect(page.getByTestId(p === 'dashboard' ? 'dashboard-btn' : `nav-${p}`)).toHaveAttribute('aria-current', 'page');
+      if (p.startsWith('simple')) await page.getByTestId(p === 'simple' ? 'show-us' : 'record-url').waitFor(); // the simple view has no menu
+      else await expect(page.getByTestId(p === 'dashboard' ? 'dashboard-btn' : `nav-${p}`)).toHaveAttribute('aria-current', 'page');
       await expect.poll(() => problems(page), { message: `${p} at ${size.width}x${size.height}`, timeout: 5000 }).toEqual([]);
     }
   });

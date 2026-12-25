@@ -211,7 +211,9 @@ export interface MonitorJob {
   serverNow: number;
   /** Studio clock time to begin (all locations share it). */
   startAt: number;
-  target: Exclude<MonitorTarget, { kind: 'test' }> | { kind: 'test'; test: TestCase; actionStep?: number; variables?: Record<string, string>; secrets?: Record<string, string> };
+  target: Exclude<MonitorTarget, { kind: 'test' }> | { kind: 'test'; test: TestCase; actionStep?: number; variables?: Record<string, string>; secrets?: Record<string, string>;
+    /** Remembered passwords, each for its own sites. Only ever set for jobs the studio runs itself. */
+    bound?: Record<string, { value: string; origins: string[] }> };
   load: MonitorLoad;
   /** Page targets with an environment: its base URL replaces the recorded origin, variables apply. */
   variables?: Record<string, string>;

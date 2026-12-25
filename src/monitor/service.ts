@@ -37,6 +37,8 @@ export interface MonitorServiceOptions {
   environment?: (workspaceId: string, environmentId: string) => ResolvedEnvironment | undefined;
   /** The test with shared steps filled in (only from its own workspace). */
   resolveTest?: (t: TestCase) => TestCase;
+  /** Passwords remembered for a test. Used only when the studio runs the monitor itself: they are not sent to agents. */
+  remembered?: (t: TestCase) => Record<string, { value: string; origins: string[] }>;
   alerts?: AlertService;
   publicUrl?: string;
   workDir: string;
@@ -229,7 +231,9 @@ export class MonitorService {
     if (stored.platform && stored.platform !== 'web') throw err('Monitors run web tests (this one is a desktop or app test)');
     const full = this.o.resolveTest ? this.o.resolveTest(stored) : stored;
     const { test, variables } = applyEnvironment(full, env);
-    return { target: { kind: 'test', test, ...(t.actionStep !== undefined ? { actionStep: t.actionStep } : {}), variables, secrets: env?.secrets ?? {} }, secrets, label: targetLabel(t, stored.name), names: stepNames(test) };
+    const bound = m.locations.every((l) => l === LOCAL_LOCATION) ? this.o.remembered?.(stored) ?? {} : {};
+    secrets.push(...Object.values(bound).map((b) => b.value).filter((v) => v.length >= 4));
+    return { target: { kind: 'test', test, ...(Object.keys(bound).length ? { bound } : {}), ...(t.actionStep !== undefined ? { actionStep: t.actionStep } : {}), variables, secrets: env?.secrets ?? {} }, secrets, label: targetLabel(t, stored.name), names: stepNames(test) };
   }
 
   cancel(runId: string): boolean {
