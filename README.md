@@ -91,7 +91,7 @@ All tools has one page per job, in the sidebar on the left. New here? Open **Get
 
 \* Off until a workspace owner turns it on under Features.
 
-**Alerts** and, in a shared studio, **Members** open from the same Settings group. The menu under your name also has the day, night or automatic theme. Pages have their own links (`/#/tests`, `/#/runs`, ...); `npm run demo:pages` rebuilds the pictures below.
+**Alerts** and, in a shared studio, **Members** open from the same Settings group. The button next to your name switches between the day, night and automatic theme. Pages have their own links (`/#/tests`, `/#/runs`, ...); `npm run demo:pages` rebuilds the pictures below.
 
 | Get started | Tests |
 |---|---|
@@ -596,13 +596,12 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 ### Docker
 
 ```bash
-docker compose build
-STUDIO_TOKEN=choose-a-long-secret docker compose run --rm --service-ports -e HOST=0.0.0.0 studio
+docker compose up --build
 ```
 
-Then open `http://localhost:3000/?token=choose-a-long-secret`. `HOST=0.0.0.0` is needed because the studio otherwise listens only inside the container, and it then insists on a token or sign-in. `docker compose up` on its own starts a studio you cannot reach.
+When it has started, open the address it prints, `http://localhost:3000/?token=...`. The token is needed to get in, and a new one is made on every start. To keep the same one, set your own: put `STUDIO_TOKEN=choose-a-long-secret` in a file called `.env` next to `docker-compose.yml`. Tests and results are kept in a Docker volume between starts.
 
-The image is based on `mcr.microsoft.com/playwright:v1.63.0-noble`. It has not been built in the environment where this PoC was developed. See the limitations in docs/ARCHITECTURE.md.
+The studio is published on your own computer only. To share it, turn on sign-in first ([docs/TEAM.md](docs/TEAM.md)), add the server's name to `ALLOWED_HOSTS`, then change the `ports` line in `docker-compose.yml`. The image is based on `mcr.microsoft.com/playwright:v1.63.0-noble`.
 
 ## Security
 
