@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { earlierCheck, siteChanges, siteMessage, siteVerdict, type SiteChanges, type FindingLevel, type SiteFinding } from '@sitecheck/types';
 import { plainUrl } from '@model/plain';
-import { integrationsApi, siteCheckApi, type Integration, type SiteCheck } from '../api';
+import { siteCheckApi, type SiteCheck } from '../api';
 import { Icon } from '../icons';
 import { Btn } from '../panels';
 import type { Shared } from './SimpleApp';
 import { artifact, BackLink, MessageBox, Problem, ToneIcon, Verdict, when, type Tone } from './parts';
+import { TellWho, useTell } from './Tell';
 import { openSimple } from './view';
 
 const GROUPS: Array<{ level: FindingLevel; label: string; tone: Tone }> = [
@@ -103,14 +104,7 @@ function Weekly({ s, url }: { s: Shared; url: string }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [places, setPlaces] = useState<Integration[]>([]);
-  const [tell, setTell] = useState<string[]>([]);
-  useEffect(() => {
-    if (!s.on('alerts') || !s.canEdit) return;
-    // Only the ones that can carry this message: an issue tracker cannot.
-    Promise.all([integrationsApi.list(s.ws), integrationsApi.providers()])
-      .then(([l, p]) => setPlaces(l.filter((x) => x.enabled && p.providers.find((k) => k.kind === x.kind)?.supportedEvents.includes('site.check')))).catch(() => {});
-  }, [s.ws]);
+  const tell = useTell(s, 'site.check');
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(null); try { await fn(); await s.reload(); setOpen(false); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } };
   if (!watch && !s.canEdit) return null;
   const next = watch && new Date(watch.nextAt);
@@ -125,13 +119,11 @@ function Weekly({ s, url }: { s: Shared; url: string }) {
           {watch?.recheckAt && <p className="text-amber-800">The website did not open. We try again in a few minutes to be sure.</p>}
         </div>
         {watch ? s.canEdit && <Btn disabled={busy} data-testid="weekly-stop" onClick={() => void act(() => siteCheckApi.unwatch(s.ws, watch.id))}>Stop this</Btn>
-          : !open && <Btn disabled={busy} data-testid="weekly-start" onClick={() => (places.length ? setOpen(true) : void act(() => siteCheckApi.watch(s.ws, url, [])))}>Check it every week</Btn>}
+          : !open && <Btn disabled={busy} data-testid="weekly-start" onClick={() => (tell.places.length || tell.canEmail ? setOpen(true) : void act(() => siteCheckApi.watch(s.ws, url, [])))}>Check it every week</Btn>}
       </div>
       {open && !watch && (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void act(() => siteCheckApi.watch(s.ws, url, tell)); }}>
-          <fieldset className="space-y-1.5"><legend className="mb-1 text-sm text-slate-800">Send a message when something new is wrong:</legend>
-            {places.map((p) => <label key={p.id} className="flex items-center gap-2 text-sm text-slate-800"><input type="checkbox" checked={tell.includes(p.id)} onChange={(e) => setTell(e.target.checked ? [...tell, p.id] : tell.filter((x) => x !== p.id))} /> {p.name}</label>)}
-          </fieldset>
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void act(() => siteCheckApi.watch(s.ws, url, tell.picked)); }}>
+          <TellWho s={s} tell={tell} legend="Send a message when something new is wrong:" />
           <div className="flex gap-2"><Btn variant="primary" type="submit" data-testid="weekly-confirm" disabled={busy}>Check it every week</Btn><Btn type="button" onClick={() => setOpen(false)}>Cancel</Btn></div>
         </form>
       )}

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { Execution, TestCase } from '@model/actions';
 import { messageForFixer, plainAction, plainFailure, plainSeconds } from '@model/plain';
-import { api, featuresApi, integrationsApi, monitorsApi, type Integration, type Monitor } from '../api';
+import { api, featuresApi, monitorsApi, type Monitor } from '../api';
 import { Icon } from '../icons';
 import { Btn, Modal } from '../panels';
 import type { Shared } from './SimpleApp';
 import { artifact, BackLink, MessageBox, Problem, ToneIcon, Verdict, when } from './parts';
+import { TellWho, useTell } from './Tell';
 import { openSimple } from './view';
 
 const isLive = (e?: Execution) => e?.status === 'running' || e?.status === 'queued';
@@ -152,11 +153,9 @@ function Daily({ s, test, daily, needsPassword }: { s: Shared; test: TestCase; d
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [possible, setPossible] = useState<boolean | null>(null);
-  const [places, setPlaces] = useState<Integration[]>([]);
-  const [tell, setTell] = useState<string[]>([]);
+  const tell = useTell(s, 'monitor.run');
   useEffect(() => {
     api.status().then((st) => setPossible(!!st.monitors?.enabled && st.monitors.local !== false)).catch(() => setPossible(false));
-    if (s.on('alerts') && s.canEdit) integrationsApi.list(s.ws).then((l) => setPlaces(l.filter((x) => x.enabled))).catch(() => {});
   }, [s.ws]);
   if (!possible) return null;
   const on = s.on('monitors');
@@ -167,7 +166,7 @@ function Daily({ s, test, daily, needsPassword }: { s: Shared; test: TestCase; d
     const [h, m] = time.split(':').map(Number);
     await monitorsApi.create(s.ws, {
       name: `Every day: ${test.name}`.slice(0, 100), target: { kind: 'test', testId: test.id }, load: { iterations: 1, concurrency: 1, intervalMs: 0, timeoutMs: 120_000 }, locations: ['local'],
-      schedules: [{ cron: `${m} ${h} * * *`, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }], notify: tell.map((integrationId) => ({ integrationId, when: 'change' as const })), enabled: true,
+      schedules: [{ cron: `${m} ${h} * * *`, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }], notify: tell.picked.map((integrationId) => ({ integrationId, when: 'change' as const })), enabled: true,
     });
   });
   if (daily && on) {
@@ -197,11 +196,7 @@ function Daily({ s, test, daily, needsPassword }: { s: Shared; test: TestCase; d
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void start(); }}>
           {needsPassword && <Problem>This check types a password we do not remember, so it would fail by itself. Record it again and tick “Remember the password” first.</Problem>}
           <label className="flex items-center gap-2 text-sm text-slate-800">Every day at <input type="time" required className="inp !h-9 !w-32 !text-sm" data-testid="daily-time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
-          {places.length > 0 ? (
-            <fieldset className="space-y-1.5"><legend className="mb-1 text-sm text-slate-800">Tell us when it stops working:</legend>
-              {places.map((p) => <label key={p.id} className="flex items-center gap-2 text-sm text-slate-800"><input type="checkbox" checked={tell.includes(p.id)} onChange={(e) => setTell(e.target.checked ? [...tell, p.id] : tell.filter((x) => x !== p.id))} /> {p.name}</label>)}
-            </fieldset>
-          ) : <p className="text-xs text-slate-600">You see the result on the start page. To also get a message, set up email, Slack or Teams once: Show all tools, then Alerts.</p>}
+          <TellWho s={s} tell={tell} legend="Tell us when it stops working:" />
           <p className="text-xs text-slate-600">healwright has to be running at that time.{on ? '' : ' This also switches on “Synthetic monitors” for this workspace.'}</p>
           {error && <Problem>{error}</Problem>}
           <div className="flex gap-2"><Btn variant="primary" type="submit" data-testid="daily-start" disabled={busy || needsPassword || !time}>Check it every day</Btn><Btn type="button" onClick={() => setOpen(false)}>Cancel</Btn></div>

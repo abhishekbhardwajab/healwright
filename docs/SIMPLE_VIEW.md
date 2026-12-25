@@ -36,6 +36,10 @@ Checked the same address before? The page also lists what is new and what is no 
 
 Known problems, small tips and things that got better are shown in the result but not sent. The first check-up is the starting point, so what it found is not sent either. healwright has to be running; if it was off at the time, the check-up runs once when it is back. This is not uptime monitoring: a site that is down on Tuesday and back on Wednesday goes unnoticed between two weekly visits. Up to five websites per workspace; if the feature is switched off, they pause.
 
+### Messages by email
+
+Where a check can send a message (every week here, every day for a check you showed us), a workspace owner can press **Also send me an email** and type their address and a password. healwright knows the mail servers of Gmail, iCloud and Yahoo and links to the page where each makes the *app password* it wants. For a company's own address it asks for the outgoing mail server. A test email is sent first; if that fails, the reason is shown and nothing is kept. Outlook.com and Hotmail do not accept a password from other programs, so they can receive but not send. The result is an ordinary email destination under Alerts, with the password encrypted like any other.
+
 It looks for: a site that does not open or has an invalid certificate, no https, links that lead nowhere, pictures that do not show, errors in the page's scripts, parts that did not load, slow pages, pages that do not fit a phone, leftover template text (`Lorem ipsum`, `{{ name }}`), an old copyright year, and seven basics of accessibility.
 
 It only looks. It never clicks a button, types or sends a form, and it skips links that might do something (sign out, delete, unsubscribe, add to basket). The pages themselves run as usual, so a visit counts in the site's statistics.
