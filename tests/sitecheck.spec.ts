@@ -18,6 +18,10 @@ const page = (title: string, body: string) => `<!doctype html><html lang="en"><h
 
 /** Requests per path, to prove what the check-up did not touch. */
 const hits: Record<string, string[]> = {};
+/** What the weekly website looks like now, and the messages sent about it. */
+let weekly: 'same' | 'worse' | 'down' = 'same';
+const told: Array<{ kind: string; title: string; site: { lines: string[] }; links: { report?: string } }> = [];
+let clock = 0;
 let sites: http.Server;
 let site: string;
 let server: Server;
@@ -37,6 +41,11 @@ test.beforeAll(async () => {
     if (u.pathname === '/good/hours') return html(page('Hours', '<h1>Hours</h1><p>Every day</p><a href="/good/">Home</a>'));
     if (u.pathname === '/many/') return html(page('Many', `<h1>Many</h1>${Array.from({ length: 15 }, (_, i) => `<a href="/many/${i}">Page ${i}</a> `).join('')}`));
     if (/^\/many\/\d+$/.test(u.pathname)) return u.pathname === '/many/14' ? html('gone', 410) : html(page(`Page ${u.pathname}`, '<h1>Page</h1>'));
+    if (u.pathname === '/weekly/') {
+      if (weekly === 'down') return html(page('Error', '<h1>Oops</h1>'), 500);
+      return html(page('Weekly', `<h1>Weekly</h1><img src="/weekly/old.png?v=${Math.random()}" alt="Old" width="40" height="40">${weekly === 'worse' ? '<a href="/weekly/gone">New offer</a>' : ''}`));
+    }
+    if (u.pathname === '/hook') { let b = ''; req.on('data', (x) => (b += x)); req.on('end', () => { told.push(JSON.parse(b)); html('ok'); }); return; }
     if (u.pathname === '/wall/') return html(page('Just a moment...', '<h1>Checking your browser</h1>'), 403);
     if (u.pathname === '/broken/') return html(page('Error', '<h1>Oops</h1>'), 500);
     if (u.pathname === '/logo.png') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(PNG); }
@@ -47,7 +56,8 @@ test.beforeAll(async () => {
   site = `http://127.0.0.1:${(sites.address() as AddressInfo).port}`;
   const dataDir = path.join(TMP, 'data-sitecheck');
   rmSync(dataDir, { recursive: true, force: true });
-  server = await startServer({ port: 0, dataDir, ai: null, rateLimit: false });
+  server = await startServer({ port: 0, dataDir, ai: null, rateLimit: false, siteChecks: { tickMs: 0, now: () => Date.now() + clock },
+    integrations: { allowedHosts: [new URL(site).host], retryDelaysMs: [10], publicUrl: 'https://studio.example.com/' } });
   base = `http://localhost:${server.port}`;
 });
 test.afterAll(async () => { await server?.close(); sites?.closeAllConnections(); sites?.close(); });
@@ -79,6 +89,7 @@ test('finds what is wrong with a site, and leaves risky links alone', async () =
   expect(siteMessage(c)).toContain('Pictures that do not show');
   expect(hits['/logout'] ?? hits['/bad/item'] ?? hits['/bad/remove-me']).toBeUndefined();
   expect(new Set(Object.values(hits).flat())).toEqual(new Set(['GET']));
+  for (const file of [c.pages[0].shot, c.pages[0].phone]) expect((await fetch(`${base}/artifacts/${file}`)).status, file).toBe(200);
   const shot = await fetch(`${base}/artifacts/${c.pages[0].shot}`);
   expect(shot.headers.get('content-type')).toContain('image/jpeg');
 });
@@ -137,6 +148,77 @@ test('says what is new and what is gone since last time', () => {
   expect(siteChanges(before, { ...now, blocked: true })).toBeUndefined();
   const many = check([home], [{ ...f('broken-link', { page: home, what: 'other' }), count: 30 }]);
   expect(siteChanges(before, many)!.gone.map((g) => g.title)).toEqual(['slow']);
+});
+
+const WATCHES = '/api/workspaces/default/site-watches';
+test('every week: silent while nothing is new, one message for something new, a second look before "down"', async () => {
+  test.setTimeout(120_000);
+  const DAY = 86_400_000;
+  const url = `${site}/weekly/`;
+  const hook = (await call('POST', '/api/workspaces/default/integrations', { kind: 'webhook', name: 'Owner', events: ['test.failed'], secrets: { url: `${site}/hook` } })).json;
+  const first = await checkUp(url);
+  const w = (await call('POST', WATCHES, { url, notify: [hook.id] })).json;
+  const get = () => server.store.getSiteWatch(w.id)!;
+  /** Lets the time come, and waits for the check-up that starts by itself. */
+  const pass = async (ms: number) => {
+    clock += ms;
+    const before = get().lastCheckId;
+    server.siteChecks.tick();
+    expect(get().lastCheckId).not.toBe(before);
+    const id = get().lastCheckId!;
+    await expect.poll(() => server.store.getSiteCheck(id)!.status, { timeout: 40_000 }).toBe('done');
+    await server.alerts!.idle();
+    return server.store.getSiteCheck(id)!;
+  };
+
+  server.siteChecks.tick();
+  expect(get().lastCheckId).toBeUndefined(); // not due yet
+  const planned = get().nextAt;
+  // The known broken picture (with an address that differs every time) is no news. Two weeks late runs once.
+  const second = await pass(15 * DAY);
+  expect(second).toMatchObject({ watchId: w.id, by: first.by });
+  expect(second.findings.map((f) => f.kind)).toContain('broken-picture');
+  expect(get().nextAt).toBe(planned + 14 * DAY);
+  expect(told).toEqual([]);
+
+  weekly = 'worse';
+  const third = await pass(7 * DAY);
+  expect(told).toHaveLength(1);
+  expect(told[0]).toMatchObject({ kind: 'site.check', title: expect.stringMatching(/^1 new problem on 127/), links: { report: `https://studio.example.com/?workspace=default#/simple/site/${third.id}` } });
+  expect(told[0].site.lines).toEqual([expect.stringContaining('“New offer”')]);
+  await pass(7 * DAY);
+  expect(told).toHaveLength(1); // said once
+
+  weekly = 'down';
+  await pass(7 * DAY);
+  expect(told).toHaveLength(1);
+  expect(get().recheckAt).toBeTruthy();
+  await pass(11 * 60_000);
+  expect(told.at(-1)!.title).toMatch(/does not work for visitors$/);
+  expect(get()).toMatchObject({ down: true });
+  weekly = 'worse';
+  await pass(7 * DAY);
+  expect(told).toHaveLength(3);
+  expect(told.at(-1)).toMatchObject({ title: expect.stringMatching(/works again$/), site: { lines: ['Visitors can open it again.'] } });
+
+  // The last good one stays, however many others are made; switched off means paused.
+  const last = get().lastCheckId!;
+  for (let i = 0; i < 25; i++) server.store.saveSiteCheck({ ...first, id: `other-${i}`, url: 'https://other.example/', startedAt: Date.now() + clock + 1 + i });
+  expect(server.store.getSiteCheck(last)).toBeTruthy();
+  expect(server.store.listSiteChecks('default').length).toBeLessThanOrEqual(22);
+  await call('PUT', '/api/workspaces/default/features', { features: { sitecheck: false } });
+  clock += 7 * DAY;
+  server.siteChecks.tick();
+  expect(get().lastCheckId).toBe(last);
+  expect((await call('GET', WATCHES)).status).toBe(403);
+  await call('PUT', '/api/workspaces/default/features', { features: { sitecheck: true } });
+
+  expect((await call('POST', WATCHES, { url, notify: [] })).json).toMatchObject({ id: w.id, notify: [] }); // same address: changed, not doubled
+  for (const body of [{ url: 'shop' }, { url, notify: ['nope'] }, { url, notify: 'x' }]) expect((await call('POST', WATCHES, body)).status).toBe(400);
+  for (let i = 1; i < 5; i++) expect((await call('POST', WATCHES, { url: `${site}/w${i}` })).status).toBe(200);
+  expect((await call('POST', WATCHES, { url: `${site}/w5` })).status).toBe(400);
+  for (const x of (await call('GET', PATH)).json.watches) expect((await call('DELETE', `${WATCHES}/${x.id}`)).status).toBe(200);
+  expect(server.store.listSiteWatches()).toEqual([]);
 });
 
 test('small rules', () => {

@@ -11,7 +11,7 @@ const linksOf = (a: Alert) => [
   a.links.run && ['View CI run', a.links.run],
 ].filter(Boolean) as Array<[string, string]>;
 
-const ALL_EVENTS: IntegrationProvider['supportedEvents'] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run', 'report.digest'];
+const ALL_EVENTS: IntegrationProvider['supportedEvents'] = ['test.failed', 'test.flaky', 'test.recovered', 'heal.review', 'heal.applied', 'ci.summary', 'visual.changed', 'suite.run', 'monitor.run', 'report.digest', 'site.check'];
 
 /** Google Chat incoming webhook (Space → Apps & integrations → Webhooks). Plain text: user content cannot format or mention. */
 export const googleChatProvider: IntegrationProvider = {

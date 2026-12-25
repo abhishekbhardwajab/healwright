@@ -9,7 +9,7 @@ import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/typ
 import type { AlertState, Delivery, Integration } from '../integrations/types.js';
 import type { Environment } from '../envs/types.js';
 import type { RememberedSecrets } from '../envs/remembered.js';
-import { SITE_CHECK_LIMITS, type SiteCheck } from '../sitecheck/types.js';
+import { comparable, SITE_CHECK_LIMITS, type SiteCheck, type SiteWatch } from '../sitecheck/types.js';
 import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
 import { LOG_LIMITS, type KnownLogError, type LogSource } from '../logs/types.js';
 import type { ScriptRun, ScriptSuite } from '../scripts/types.js';
@@ -46,6 +46,11 @@ export interface SiteCheckStore {
   /** Saves, and returns the ids of older ones dropped to make room. */
   saveSiteCheck(c: SiteCheck): string[];
   deleteSiteCheck(id: string): boolean;
+  /** Websites checked every week. */
+  listSiteWatches(workspaceId?: string): SiteWatch[];
+  getSiteWatch(id: string): SiteWatch | undefined;
+  saveSiteWatch(w: SiteWatch): void;
+  deleteSiteWatch(id: string): boolean;
 }
 
 /** Which features each workspace switched on or off (one record per workspace). */
@@ -374,9 +379,10 @@ interface Db {
   /** key: testId */
   remembered: Record<string, RememberedSecrets>;
   siteChecks: Record<string, SiteCheck>;
+  siteWatches: Record<string, SiteWatch>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {}, remembered: {}, siteChecks: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {}, remembered: {}, siteChecks: {}, siteWatches: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -520,6 +526,7 @@ export class JsonFileStore implements Store {
     for (const e of this.listEnvironments(id)) delete this.db.environments[e.id];
     for (const [k, r] of Object.entries(this.db.remembered)) if (r.workspaceId === id) delete this.db.remembered[k];
     for (const [k, c] of Object.entries(this.db.siteChecks)) if (c.workspaceId === id) delete this.db.siteChecks[k];
+    for (const [k, w] of Object.entries(this.db.siteWatches)) if (w.workspaceId === id) delete this.db.siteWatches[k];
     for (const d of this.listDocs(id)) delete this.db.planDocs[d.id];
     for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
     for (const p of this.listPlans(id)) delete this.db.plans[p.id];
@@ -677,12 +684,19 @@ export class JsonFileStore implements Store {
   getSiteCheck(id: string) { return this.db.siteChecks[id]; }
   saveSiteCheck(c: SiteCheck) {
     this.db.siteChecks[c.id] = c;
-    const old = this.listSiteChecks(c.workspaceId).slice(SITE_CHECK_LIMITS.kept).map((x) => x.id);
+    const all = this.listSiteChecks(c.workspaceId);
+    // A weekly check-up compares with the one before (so two are kept), however many others were made in between.
+    const compared = new Set(this.listSiteWatches(c.workspaceId).flatMap((w) => all.filter((x) => x.url === w.url && comparable(x)).slice(0, 2).map((x) => x.id)));
+    const old = all.slice(SITE_CHECK_LIMITS.kept).map((x) => x.id).filter((id) => !compared.has(id));
     for (const id of old) delete this.db.siteChecks[id];
     this.flush();
     return old;
   }
   deleteSiteCheck(id: string) { const had = !!this.db.siteChecks[id]; delete this.db.siteChecks[id]; if (had) this.flush(); return had; }
+  listSiteWatches(workspaceId?: string) { return Object.values(this.db.siteWatches).filter((w) => !workspaceId || w.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getSiteWatch(id: string) { return this.db.siteWatches[id]; }
+  saveSiteWatch(w: SiteWatch) { this.db.siteWatches[w.id] = w; this.flush(); }
+  deleteSiteWatch(id: string) { const had = !!this.db.siteWatches[id]; delete this.db.siteWatches[id]; if (had) this.flush(); return had; }
 
   listEnvironments(workspaceId: string) {
     return Object.values(this.db.environments).filter((e) => e.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);

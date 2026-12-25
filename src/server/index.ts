@@ -217,6 +217,8 @@ export interface ServerConfig {
   scripts?: ScriptsConfig | false;
   /** Synthetic monitors (one action N times, from several locations at once). Default from MONITOR_* env; false turns them off. See docs/MONITORING.md. */
   monitors?: MonitorsConfig | false;
+  /** Weekly website check-ups: how often to look for due ones (0 = only when tick() is called), and the clock. */
+  siteChecks?: { tickMs?: number; now?: () => number };
   /** Company MCP servers (tool steps in tests, context for the AI). Default from MCP_* env; false turns them off. See docs/MCP.md. */
   mcp?: McpConfig | false;
   /** AI agent testing (Copilot Studio over Direct Line, OpenAI-compatible and custom chat APIs). false turns it off. See docs/AGENT_TESTING.md. */
@@ -790,7 +792,7 @@ export async function startServer(cfg: ServerConfig) {
     minutesPerHeal: cfg.minutesPerHeal ?? (Number.isFinite(envMinutes) && envMinutes >= 0 ? envMinutes : DEFAULT_MINUTES_PER_HEAL),
   });
   if (monitorService) mountMonitorRoutes(app, { store, access, wrap, who, monitors: monitorService, alerts, pollMs: monitorCfg ? monitorCfg.pollMs : undefined });
-  const siteChecks = mountSiteCheckRoutes(app, { store, access, network, artifactsDir, wrap, who, broadcastTo });
+  const siteChecks = mountSiteCheckRoutes(app, { store, access, network, artifactsDir, wrap, who, broadcastTo, alerts, publicUrl: ic?.publicUrl, allowed: (ws) => features.on(ws, 'sitecheck'), ...cfg.siteChecks });
   mountDefectRoutes(app, { store, access, features, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl, aiFor, artifactsDir,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; } });
   if (mcpService) mountMcpRoutes(app, { store, access, wrap, who, mcp: mcpService, policy: mcpPolicy, aiFor, broadcastTo, needPlanner: (ws) => features.require(ws, 'planner') });
@@ -1611,6 +1613,7 @@ export async function startServer(cfg: ServerConfig) {
     alerts,
     grid: gridHub,
     reports,
+    siteChecks,
     async close() {
       closing = true;
       await writer?.close();

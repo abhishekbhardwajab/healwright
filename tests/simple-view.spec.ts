@@ -76,8 +76,17 @@ test('checks a website from nothing but its address', async () => {
   await expect(page.getByTestId('verdict')).not.toContainText('Looking');
   await page.getByTestId('site-again').click();
   await expect(page.getByTestId('site-changes')).toContainText('Nothing changed', { timeout: 40_000 });
+  await page.getByTestId('pages-phone').click();
+  await expect(page.getByAltText(/on a phone-sized screen/)).toBeVisible();
+  await page.getByTestId('weekly-start').click();
+  await expect(page.getByTestId('weekly-on')).toContainText(/Checked every \w+day, around/);
   await page.getByRole('link', { name: 'Back to start' }).click();
   await expect(page.getByTestId('simple-sites').getByRole('listitem')).toHaveCount(2);
+  await expect(page.getByTestId('simple-sites')).toContainText('checked every week');
+  await page.getByTestId('simple-sites').getByRole('link').first().click();
+  await page.getByTestId('weekly-stop').click();
+  await expect(page.getByTestId('weekly-off')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to start' }).click();
 });
 
 test('shows a sign-in once: ideas for the check, password remembered, first run passes', async () => {

@@ -12,7 +12,7 @@ const PARTS: Record<string, FeatureId> = {
   planner: 'planner', environments: 'environments', flows: 'flows', recordings: 'extension', exceptions: 'exceptions',
   suites: 'scripts', 'script-runs': 'scripts', monitors: 'monitors', 'monitor-runs': 'monitors', 'monitor-locations': 'monitors',
   ai: 'ai', 'agent-tests': 'agents', 'agent-targets': 'agents', 'agent-suites': 'agents', 'agent-runs': 'agents', 'agent-transcripts': 'agents',
-  insights: 'dashboard', 'site-checks': 'sitecheck', bugs: 'bugs', 'defect-style': 'defects', integrations: 'alerts',
+  insights: 'dashboard', 'site-checks': 'sitecheck', 'site-watches': 'sitecheck', bugs: 'bugs', 'defect-style': 'defects', integrations: 'alerts',
   'mcp-servers': 'mcp', 'mcp-tools': 'mcp',
   'log-sources': 'logs', 'log-errors': 'logs', 'log-errors-export': 'logs',
   readiness: 'readiness', releases: 'readiness', audit: 'readiness', reports: 'digests', digests: 'digests', 'share-links': 'digests',

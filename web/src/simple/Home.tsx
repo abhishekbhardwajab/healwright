@@ -95,7 +95,7 @@ export function Home({ s }: { s: Shared }) {
                   <ToneIcon tone={c.status === 'running' ? 'busy' : v.tone} />
                   <a href={`#/simple/site/${encodeURIComponent(c.id)}`} className="min-w-0 flex-1 hover:underline">
                     <span className="block truncate text-sm font-medium text-slate-900">{plainUrl(c.url)}</span>
-                    <span className="block text-xs text-slate-600">{v.text}, {when(c.startedAt)}</span>
+                    <span className="block text-xs text-slate-600">{v.text}, {when(c.startedAt)}{s.checks.find((x) => x.url === c.url) === c && s.watches.some((w) => w.url === c.url) ? ', checked every week' : ''}</span>
                   </a>
                   <Icon name="next" className="text-slate-500" />
                 </li>

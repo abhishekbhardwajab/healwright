@@ -779,3 +779,22 @@ CREATE TABLE site_checks (
   PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX site_checks_project ON site_checks (tenant_id, project_id, started_at DESC);
+
+-- Websites checked every week (src/server/sitechecks.ts).
+CREATE TABLE site_watches (
+  tenant_id      uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id     uuid NOT NULL,
+  id             text NOT NULL,
+  url            text NOT NULL,
+  notify         text[] NOT NULL DEFAULT '{}',      -- integration ids
+  next_at        timestamptz NOT NULL,
+  recheck_at     timestamptz,                       -- did not open: looked at again before telling anybody
+  down           boolean NOT NULL DEFAULT false,
+  last_check_id  text,
+  problem        text,
+  created_at     timestamptz NOT NULL,
+  created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, project_id, url)
+);
+CREATE INDEX site_watches_due ON site_watches (next_at);

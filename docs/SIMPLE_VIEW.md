@@ -24,6 +24,18 @@ Type an address and press **Check it**. healwright opens up to eight pages of th
 
 Checked the same address before? The page also lists what is new and what is no longer there, for the pages looked at both times.
 
+**Phone** above the pictures shows the same pages on a phone-sized screen.
+
+### Every week by itself
+
+**Check it every week** on a result repeats the check-up on the same weekday and time. If the workspace has places to send alerts to (email, Slack, Teams, Google Chat, Discord or a webhook, set up under Alerts), choose who gets a message. It is sent only when:
+
+- something new is broken or worth fixing on a page that was looked at before,
+- the website does not open or shows an error. It is tried again ten minutes later first, so a short hiccup is not reported,
+- the website works again.
+
+Known problems, small tips and things that got better are shown in the result but not sent. The first check-up is the starting point, so what it found is not sent either. healwright has to be running; if it was off at the time, the check-up runs once when it is back. This is not uptime monitoring: a site that is down on Tuesday and back on Wednesday goes unnoticed between two weekly visits. Up to five websites per workspace; if the feature is switched off, they pause.
+
 It looks for: a site that does not open or has an invalid certificate, no https, links that lead nowhere, pictures that do not show, errors in the page's scripts, parts that did not load, slow pages, pages that do not fit a phone, leftover template text (`Lorem ipsum`, `{{ name }}`), an old copyright year, and seven basics of accessibility.
 
 It only looks. It never clicks a button, types or sends a form, and it skips links that might do something (sign out, delete, unsubscribe, add to basket). The pages themselves run as usual, so a visit counts in the site's statistics.
@@ -76,6 +88,8 @@ Install Node.js once, then double-click `start-windows.cmd` (Windows) or `start-
 | `POST /api/workspaces/:id/site-checks` `{ "url": "example.com" }` | editor | Start a check-up |
 | `GET /api/workspaces/:id/site-checks` and `/:checkId` | viewer | Results |
 | `POST …/:checkId/stop`, `DELETE …/:checkId` | editor | Stop or delete one |
+| `POST /api/workspaces/:id/site-watches` `{ "url": "https://example.com/", "notify": [integrationId] }` | editor | Repeat every week; the same address again changes who is told. Use the address from a result |
+| `DELETE /api/workspaces/:id/site-watches/:watchId` | editor | Stop repeating |
 | `GET /api/sessions/:id/check-ideas` | the recording's owner | Suggested checks for the page being recorded |
 | `POST /api/sessions/:id/save` `{ "rememberPasswords": true }` | editor | Save and remember; `false` forgets |
 | `GET /api/tests/:id/passwords` | viewer | Names and sites, never values |

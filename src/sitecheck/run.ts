@@ -6,7 +6,7 @@ import { guardContext, type BrowserNetworkPolicy } from '../net/browserGuard.js'
 import { assertNavigable } from '../net/navigation.js';
 import { isPrivateAddress } from '../net/address.js';
 import { axe } from '../a11y/scan.js';
-import { SITE_CHECK_LIMITS as L, sortFindings, type FindingLevel, type SiteCheck, type SiteFinding } from './types.js';
+import { SITE_CHECK_LIMITS as L, sortFindings, type FindingLevel, type SiteCheck, type SiteFinding, type SitePage } from './types.js';
 
 export class SiteAddressError extends Error {}
 
@@ -121,7 +121,7 @@ export async function runSiteCheck(c: SiteCheck, o: SiteCheckOptions): Promise<S
         problem = (e as Error).message;
         // Typed without https and the site has none: look at it anyway, and say so below.
         if (first && o.guessedHttps && /ERR_(CONNECTION_REFUSED|SSL|CONNECTION_CLOSED|CONNECTION_RESET)/.test(problem) && !over()) {
-          try { res = await open(next.url.replace(/^https:/, 'http:')); problem = undefined; } catch { /* keep the first problem */ }
+          try { res = await open(next.url.replace(/^https:/, 'http:')); problem = undefined; c.url = next.url.replace(/^https:/, 'http:'); } catch { /* keep the first problem */ }
         }
       }
       if (o.signal.aborted) break;
@@ -197,6 +197,7 @@ export async function runSiteCheck(c: SiteCheck, o: SiteCheckOptions): Promise<S
           window.scrollTo(0, 0);
           done(moved && d.scrollWidth > window.innerWidth + 8);
         })))).catch(() => false);
+        Object.assign(c.pages[c.pages.length - 1], await shoot(page, c, o, 'phone'));
         if (wide) add({ kind: 'phone-width', level: 'fix', title: 'Pages that do not fit on a phone', why: 'Visitors on a phone have to push the page sideways to read it.', next: 'Ask whoever builds the site to make these pages fit small screens.' }, url);
       }
       o.onChange(c);
@@ -258,10 +259,11 @@ function siteDown(problem: string, url: string, add: Add) {
   return add({ kind, level, title: 'The website does not answer', why: 'Nobody can open it right now.', next: 'Try it yourself in a browser. If it does not load for you either, tell whoever hosts it.' }, url);
 }
 
-async function shoot(page: Page, c: SiteCheck, o: SiteCheckOptions): Promise<{ shot?: string }> {
-  const name = `page-${c.pages.length + 1}.jpg`;
+/** A picture of the page; `phone` is taken once the page is in the list. */
+async function shoot(page: Page, c: SiteCheck, o: SiteCheckOptions, as: 'shot' | 'phone' = 'shot'): Promise<Pick<SitePage, 'shot' | 'phone'>> {
+  const name = as === 'shot' ? `page-${c.pages.length + 1}.jpg` : `page-${c.pages.length}-phone.jpg`;
   mkdirSync(path.join(o.artifactsDir, c.id), { recursive: true });
-  try { await page.screenshot({ path: path.join(o.artifactsDir, c.id, name), type: 'jpeg', quality: 60, timeout: 8000 }); return { shot: `${c.id}/${name}` }; } catch { return {}; }
+  try { await page.screenshot({ path: path.join(o.artifactsDir, c.id, name), type: 'jpeg', quality: 60, timeout: 8000 }); return { [as]: `${c.id}/${name}` }; } catch { return {}; }
 }
 
 async function easyToUse(page: Page, url: string, add: Add) {

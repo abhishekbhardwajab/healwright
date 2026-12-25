@@ -111,14 +111,16 @@ export const gridApi = {
 
 export interface CheckIdea { kind: 'text' | 'visible'; text: string; target: ElementTarget; pageAlias: string }
 
-export type { SiteCheck, SiteFinding } from '@sitecheck/types';
-import type { SiteCheck } from '@sitecheck/types';
+export type { SiteCheck, SiteFinding, SiteWatch } from '@sitecheck/types';
+import type { SiteCheck, SiteWatch } from '@sitecheck/types';
 export const siteCheckApi = {
-  list: (ws: string) => call<{ checks: SiteCheck[] }>('GET', `/api/workspaces/${encodeURIComponent(ws)}/site-checks`),
+  list: (ws: string) => call<{ checks: SiteCheck[]; watches: SiteWatch[] }>('GET', `/api/workspaces/${encodeURIComponent(ws)}/site-checks`),
   get: (ws: string, id: string) => call<SiteCheck>('GET', `/api/workspaces/${encodeURIComponent(ws)}/site-checks/${id}`),
   start: (ws: string, url: string) => call<SiteCheck>('POST', `/api/workspaces/${encodeURIComponent(ws)}/site-checks`, { url }),
   stop: (ws: string, id: string) => call<SiteCheck>('POST', `/api/workspaces/${encodeURIComponent(ws)}/site-checks/${id}/stop`),
   remove: (ws: string, id: string) => call('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/site-checks/${id}`),
+  watch: (ws: string, url: string, notify: string[]) => call<SiteWatch>('POST', `/api/workspaces/${encodeURIComponent(ws)}/site-watches`, { url, notify }),
+  unwatch: (ws: string, id: string) => call('DELETE', `/api/workspaces/${encodeURIComponent(ws)}/site-watches/${id}`),
 };
 
 export const api = {
@@ -208,7 +210,7 @@ export const insightsApi = {
 };
 
 // --- alerts & integrations -------------------------------------------------------------
-export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary' | 'visual.changed' | 'suite.run' | 'monitor.run';
+export type AlertKind = 'test.failed' | 'test.flaky' | 'test.recovered' | 'heal.review' | 'heal.applied' | 'ci.summary' | 'visual.changed' | 'suite.run' | 'monitor.run' | 'report.digest' | 'site.check';
 export interface FieldSpec { key: string; label: string; secret?: boolean; required?: boolean; type?: 'text' | 'url' | 'select'; options?: string[]; default?: string; placeholder?: string; help?: string }
 export interface ProviderInfo { kind: string; label: string; description: string; fields: FieldSpec[]; supportedEvents: AlertKind[]; defaultEvents: AlertKind[] }
 export interface Integration {

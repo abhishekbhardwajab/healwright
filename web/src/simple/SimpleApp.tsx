@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { TestCase } from '@model/actions';
-import { api, connectWs, monitorsApi, siteCheckApi, teamApi, type Me, type Monitor, type SiteCheck } from '../api';
+import { api, connectWs, monitorsApi, siteCheckApi, teamApi, type Me, type Monitor, type SiteCheck, type SiteWatch } from '../api';
 import { useWorkspaceFeatures } from '../features';
 import { Icon, Logo } from '../icons';
 import { ThemeMenu } from '../nav';
@@ -23,6 +23,7 @@ export interface Shared {
   setFeatures: ReturnType<typeof useWorkspaceFeatures>['setView'];
   tests: TestCase[] | null;
   checks: SiteCheck[];
+  watches: SiteWatch[];
   monitors: Monitor[];
   reload: () => Promise<void>;
   send: (m: unknown) => void;
@@ -52,6 +53,7 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
 
   const [tests, setTests] = useState<TestCase[] | null>(null);
   const [checks, setChecks] = useState<SiteCheck[]>([]);
+  const [watches, setWatches] = useState<SiteWatch[]>([]);
   const [monitors, setMonitors] = useState<Monitor[]>([]);
   const [error, setError] = useState<string | null>(null);
   // Read when it runs, not when it was made: switching a feature on and using it happen in one click.
@@ -61,25 +63,25 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
     const { ws, loaded, on } = now.current;
     if (!ws || !loaded) return;
     try {
-      const [t, c, m] = await Promise.all([api.tests(ws), on('sitecheck') ? siteCheckApi.list(ws) : { checks: [] }, on('monitors') ? monitorsApi.list(ws).catch(() => []) : []]);
+      const [t, c, m] = await Promise.all([api.tests(ws), on('sitecheck') ? siteCheckApi.list(ws) : { checks: [], watches: [] }, on('monitors') ? monitorsApi.list(ws).catch(() => []) : []]);
       if (now.current.ws !== ws) return; // switched workspace meanwhile
-      setTests(t); setChecks(c.checks); setMonitors(m); setError(null);
+      setTests(t); setChecks(c.checks); setWatches(c.watches); setMonitors(m); setError(null);
     } catch (e) { setError((e as Error).message); }
   }, []);
-  useEffect(() => { setTests(null); setChecks([]); setMonitors([]); }, [ws]);
+  useEffect(() => { setTests(null); setChecks([]); setWatches([]); setMonitors([]); }, [ws]);
   useEffect(() => { void reload(); }, [ws, loaded, features]);
 
   const listeners = useRef(new Set<Listener>());
   const socket = useMemo(() => connectWs((m) => {
     if (m.t === 'siteCheck' && m.check.workspaceId === now.current.ws) setChecks((all) => [m.check as SiteCheck, ...all.filter((c) => c.id !== m.check.id)].sort((a, b) => b.startedAt - a.startedAt));
-    if (m.t === 'monitorRun' || m.t === 'testRemoved') void reload();
+    if (m.t === 'monitorRun' || m.t === 'testRemoved' || m.t === 'siteWatches') void reload();
     if (m.t === 'featuresChanged') setVersion((n) => n + 1);
     for (const fn of listeners.current) fn(m);
   }), []);
   useEffect(() => () => socket.close(), [socket]);
   const listen = useCallback((fn: Listener) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; }, []);
 
-  const shared: Shared | null = ws ? { ws, canEdit, me, on, features, setFeatures, tests, checks, monitors, reload, send: socket.send, listen } : null;
+  const shared: Shared | null = ws ? { ws, canEdit, me, on, features, setFeatures, tests, checks, watches, monitors, reload, send: socket.send, listen } : null;
   const wide = route?.at === 'new' || route?.at === 'again';
   return (
     <div className="flex h-full flex-col text-slate-800" data-testid="simple-view">
