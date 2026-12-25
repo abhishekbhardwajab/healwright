@@ -10,6 +10,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 
 | | Feature | In one line | Docs |
 |---|---|---|---|
+| 🙂 | [Simple view](docs/SIMPLE_VIEW.md) | healwright for people who are not testers: check a whole website from its address, show a task once and have it checked every day, results in plain words | [SIMPLE_VIEW.md](docs/SIMPLE_VIEW.md) |
 | 🧠 | [QA test planner](#qa-test-planner) | Requirements, dev notes and Confluence pages in; risk-based plan with sanity, smoke, E2E, regression and boundary cases out | [PLANNER.md](docs/PLANNER.md) |
 | ✍️ | [AI writes planned tests](docs/PLAN_AGENT.md) | Carries out an approved plan case in a real browser and saves it as a test for a person to check. Reports it when the app does not match the plan | [PLAN_AGENT.md](docs/PLAN_AGENT.md) |
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
@@ -107,7 +108,7 @@ The same recordings also replay over **W3C WebDriver**: `healwright run tests/ -
 
 ### AI self-healing and prompt editing
 
-A recorded fallback locator is used only when it still points at the recorded element, so a button that was removed fails the step (or goes to the AI) instead of clicking the one next to it. When every recorded locator for a step fails, Claude looks at the page and picks the element the step meant. The studio rebuilds locators for it, checks they match exactly that element, and carries on. Each fix shows the old and new locator, the confidence and the reasoning, with **Accept** / **Reject**. In the **✨ AI** tab, describe a change ("drop the Remember me step, check the heading says Welcome") and review the code diff before anything is saved. Optional: needs an Anthropic API key (Step 6 below).
+A recorded fallback locator is used only when it still points at the recorded element, so a button that was removed fails the step (or goes to the AI) instead of clicking the one next to it. When every recorded locator for a step fails, Claude looks at the page and picks the element the step meant. The studio rebuilds locators for it, checks they match exactly that element, and carries on. Each fix shows the old and new locator, the confidence and the reasoning, with **Accept** / **Reject**. In the **✨ AI** tab, describe a change ("drop the Remember me step, check the heading says Welcome") and review the code diff before anything is saved. Optional: needs an Anthropic API key (Step 7 below).
 
 ![Reviewing an AI locator fix](docs/screenshots/ai-heal-review.png)
 
@@ -371,7 +372,15 @@ Node.js is the free program that runs healwright.
 3. Unzip it: on Windows right-click the file and choose **Extract All**; on a Mac double-click it.
 4. Move the unzipped folder somewhere easy to find, such as your **Documents** folder. It will be called something like `healwright-main`.
 
-### Step 3. Open a terminal inside the healwright folder
+### Step 3. Start it with a double-click
+
+Open the folder and double-click **start-windows.cmd** (Windows) or **start-mac.command** (Mac). The first time it downloads what it needs, which can take 5 to 10 minutes; then healwright opens in your web browser. Leave the window that appeared open while you use it. Next time, double-click the same file again.
+
+The files are not signed, so the first time Windows may say it protected your PC (click **More info**, then **Run anyway**), and a Mac may block it (allow it under **System Settings > Privacy & Security**).
+
+If that works, you are done. The steps below do the same by hand, and Step 7 turns on the AI features.
+
+### Step 4. Or: open a terminal inside the healwright folder
 
 **Windows**
 1. Open the `healwright-main` folder in File Explorer.
@@ -383,7 +392,7 @@ Node.js is the free program that runs healwright.
 
 To check you are in the right place, type `npm -v` and press **Enter**. You should see a version number such as `10.9.0`. If you see an error instead, see *Troubleshooting* below.
 
-### Step 4. Set up healwright (one time)
+### Step 5. Set up healwright (one time)
 
 Type this command and press **Enter**:
 
@@ -393,7 +402,7 @@ npm run setup
 
 This downloads everything healwright needs, including its own copy of the Chromium browser, and prepares the app. It can take 5 to 10 minutes. It is finished when you can type in the terminal again. Some yellow `WARN` lines are normal; only a red `ERR!` means something went wrong.
 
-### Step 5. Start healwright
+### Step 6. Start healwright
 
 Type this command and press **Enter**:
 
@@ -407,7 +416,7 @@ When you see `healwright studio on http://localhost:3000`, open your web browser
 
 Leave the terminal window open while you use the studio. Closing it stops healwright.
 
-### Step 6 (optional). Turn on the AI features
+### Step 7 (optional). Turn on the AI features
 
 The AI self-healing and "change this test by asking" features use Claude and need an **Anthropic API key**. Everything else works without one.
 
@@ -431,7 +440,7 @@ The **✨ AI** tab in the studio shows the model name when the key was picked up
 
 ### Every time after that
 
-You only repeat Steps 3 and 5: open a terminal in the healwright folder and type `npm start` (plus the Step 6 key line first if you want the AI features). Then go to http://localhost:3000.
+Double-click the start file again. Or repeat Steps 4 and 6: open a terminal in the healwright folder and type `npm start` (plus the Step 7 key line first if you want the AI features). Then go to http://localhost:3000.
 
 **To stop healwright:** click the terminal window and press **Ctrl + C** (on a Mac too), or just close the window.
 
@@ -441,12 +450,12 @@ You only repeat Steps 3 and 5: open a terminal in the healwright folder and type
 |---|---|
 | `npm is not recognized` / `command not found: npm` | Node.js is not installed, or the terminal was opened before installing it. Install Node.js (Step 1), close the terminal, and open a new one. |
 | Windows: `running scripts is disabled on this system` | Type `npm.cmd run setup` and `npm.cmd start` instead, or run this once and answer **Y**: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` |
-| `ENOENT: no such file or directory, open ... package.json` | The terminal is not inside the healwright folder. Redo Step 3. |
+| `ENOENT: no such file or directory, open ... package.json` | The terminal is not inside the healwright folder. Redo Step 4. |
 | `EADDRINUSE` or "port 3000 is already in use" | healwright (or another program) is already running. Close other terminal windows running it, or start on another port: Windows `$env:PORT="3001"; npm start`, Mac `PORT=3001 npm start`, then open http://localhost:3001 |
 | The browser says "This site can't be reached" | healwright is not running. Check the terminal shows `healwright studio on http://localhost:3000` and has not been closed. |
 | The page opens but is blank | The setup did not finish. Run `npm run setup` again and watch for red `ERR!` lines. |
 | `Executable doesn't exist` or a message about installing browsers | The Chromium download did not finish. Run `npx playwright install chromium`. On a company network, a firewall may block it; ask your IT team. |
-| The ✨ AI tab says AI is not configured | The API key was not set in the same terminal window before `npm start`. Redo Step 6. |
+| The ✨ AI tab says AI is not configured | The API key was not set in the same terminal window before `npm start`. Redo Step 7. |
 | Anything else | Copy the red text from the terminal and send it to the project owner. |
 
 ## Using the studio
@@ -521,6 +530,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
 | `FEATURES_DEFAULT` | `recommended` | Which features a workspace starts with: `recommended`, or `all` for everything on. Owners change them on the Features page. See [docs/FEATURES.md](docs/FEATURES.md). |
+| `WELCOME` | on | `off` does not ask new people whether they want the simple view. See [docs/SIMPLE_VIEW.md](docs/SIMPLE_VIEW.md). |
 | `AI_JUDGING` | single | AI agent test judging: `jury` or `jury+escalate` with `AI_JURORS` and `AI_JURY_CHAIR`. See [docs/AI-JURY.md](docs/AI-JURY.md). |
 | `AGENT_TESTS` | on | AI agent testing: `off` turns it off. `AGENT_ALLOWED_HOSTS` lets agents on private hosts (or plain http) be tested (default `INTEGRATION_ALLOWED_HOSTS`). |
 | `MONITORS` | on | Synthetic monitors: `off` turns them off. `MONITOR_LOCAL=off` (agents only), `MONITOR_MAX_ITERATIONS`, `MONITOR_MAX_CONCURRENCY`, `MONITOR_LOCAL_CONCURRENCY`, `MONITOR_MAX_LOCAL`: see docs/MONITORING.md. |

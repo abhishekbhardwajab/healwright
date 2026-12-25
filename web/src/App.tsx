@@ -24,6 +24,9 @@ import { BugsPage } from './bugs';
 import { DefectStylePage } from './defects';
 import { AppSettingsModal, RunDeviceField, TargetPicker, type DeviceInfo, type Target } from './mobile';
 import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, TeamModal, TokensModal, UserMenu, WorkspaceSwitcher } from './team';
+import { FileChooserDialog, SelectOptions, toBase64 } from './pageDialogs';
+import { SimpleApp, Welcome } from './simple/SimpleApp';
+import { setView, simpleRoute, viewChoice } from './simple/view';
 import { MenuButton, MenuItem, PAGE_INFO, Sidebar, ThemeMenu, useRoute } from './nav';
 import { FeatureOff, FeatureProvider, FeaturesPage, PAGE_FEATURE, useFeatures, type FeatureCheck, useWorkspaceFeatures } from './features';
 import { TestsPage } from './pages/tests';
@@ -57,7 +60,27 @@ export function App() {
     return <div className="p-6 text-sm text-slate-700">This studio is protected by an access token. Open it with the link that includes <code>?token=…</code>.</div>;
   }
   if (!me.user) return <AuthScreen me={me} onSignedIn={refreshMe} />;
-  return <Studio key={me.user.id} me={me} refreshMe={refreshMe} />;
+  return <ViewSwitch key={me.user.id} me={me} refreshMe={refreshMe} />;
+}
+
+/** The simple view, all tools, or (once, on the first visit to an empty studio) the question which one. */
+function ViewSwitch({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }) {
+  const [simple, setSimple] = useState(() => !!simpleRoute());
+  const [ask, setAsk] = useState<boolean | null>(() => (viewChoice() || simple || location.hash || location.search.replace(/[?&]token=[^&]*/, '') ? false : null));
+  useEffect(() => {
+    const on = () => { setSimple(!!simpleRoute()); if (location.hash) setAsk(false); };
+    window.addEventListener('hashchange', on);
+    window.addEventListener('hw-view', on);
+    return () => { window.removeEventListener('hashchange', on); window.removeEventListener('hw-view', on); };
+  }, []);
+  useEffect(() => {
+    if (ask !== null) return;
+    const ws = me.workspaces.find((w) => w.id === localStorage.getItem('workspace')) ?? me.workspaces[0];
+    api.status().then(async (st) => !!st.welcome && !!ws && (ws.role === 'viewer' || !(await api.tests(ws.id)).length)).then(setAsk, () => setAsk(false));
+  }, []);
+  if (ask === null) return <div className="p-6 text-sm text-slate-500">Loading…</div>;
+  if (ask) return <Welcome />;
+  return simple ? <SimpleApp me={me} refreshMe={refreshMe} /> : <Studio me={me} refreshMe={refreshMe} />;
 }
 
 /**
@@ -429,7 +452,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           <div className="flex-1" />
           {error && <span role="alert" className="text-xs text-red-700 max-w-md truncate flex items-center gap-1" title={error}><Icon name="warn" /> {error}<button aria-label="Dismiss error" className="text-slate-500 hover:text-slate-700" onClick={() => setError(null)}><Icon name="close" /></button></span>}
           <ThemeMenu />
-          <UserMenu me={me} onOpen={setDialog} onSignOut={() => void teamApi.logout().then(refreshMe)} />
+          <UserMenu me={me} onOpen={setDialog} onSimple={!current || on('simple') ? () => { if (recording) setError('Stop the current recording first'); else setView('simple'); } : undefined} onSignOut={() => void teamApi.logout().then(refreshMe)} />
         </header>
         {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}
         {current && !canEdit && <div className="px-4 py-1.5 text-xs bg-slate-100 border-b border-slate-200" data-testid="view-only">View only: you are a viewer in {current.name}. You can read tests and runs, and comment.</div>}
@@ -700,27 +723,6 @@ function EmptySteps({ canEdit, recording }: { canEdit: boolean; recording: boole
   );
 }
 
-function SelectOptions({ sel, onPick }: { sel: { options: { value: string; label: string; selected: boolean; disabled: boolean }[]; multiple: boolean }; onPick: (values: string[]) => void }) {
-  const [chosen, setChosen] = useState<string[]>(sel.options.filter((o) => o.selected).map((o) => o.value));
-  if (!sel.multiple) {
-    return (
-      <ul className="divide-y border rounded-md" data-testid="select-options">
-        {sel.options.map((o) => (
-          <li key={o.value}><button disabled={o.disabled} className={`w-full text-left px-3 py-1.5 text-sm hover:bg-indigo-50 ${o.selected ? 'font-semibold' : ''}`} onClick={() => onPick([o.value])}>{o.label || '(empty)'}</button></li>
-        ))}
-      </ul>
-    );
-  }
-  return (
-    <div className="space-y-2">
-      {sel.options.map((o) => (
-        <label key={o.value} className="flex gap-2 text-sm"><input type="checkbox" checked={chosen.includes(o.value)} onChange={(e) => setChosen(e.target.checked ? [...chosen, o.value] : chosen.filter((v) => v !== o.value))} />{o.label}</label>
-      ))}
-      <Btn variant="primary" onClick={() => onPick(chosen)}>Apply</Btn>
-    </div>
-  );
-}
-
 function PickAssertion({ pick, onAdd, onClose, onSnapshot }: { pick: { target: ElementTarget; snapshot: any }; onAdd: (a: Assertion) => void; onClose: () => void; onSnapshot?: () => void }) {
   const s = pick.snapshot ?? {};
   const initial: Assertion = s.value !== undefined && s.value !== '' ? { kind: 'value', expected: s.value } : s.text ? { kind: 'containsText', expected: s.text.slice(0, 80) } : { kind: 'visible' };
@@ -743,16 +745,6 @@ function PageAssertion({ url, onAdd, onClose }: { url: string; onAdd: (a: Assert
     <Modal title="Add page assertion" onClose={onClose}>
       <AssertionFields value={as} hasTarget={false} onChange={setAs} />
       <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" onClick={() => onAdd(as)}>Add assertion</Btn></div>
-    </Modal>
-  );
-}
-
-function FileChooserDialog({ onFiles, onCancel, multiple }: { onFiles: (f: File[]) => void; onCancel: () => void; multiple: boolean }) {
-  return (
-    <Modal title="The page asked for a file" onClose={onCancel}>
-      <p className="text-sm text-slate-600">Choose the file(s) to upload into the remote browser. They are stored in the session's sandboxed upload folder and reused on replay.</p>
-      <input type="file" multiple={multiple} onChange={(e) => e.target.files && onFiles([...e.target.files])} />
-      <div className="flex justify-end"><Btn onClick={onCancel}>Cancel</Btn></div>
     </Modal>
   );
 }
@@ -862,10 +854,6 @@ function RunOptions({ value, onChange, liveAvailable, rows, browsers, channels, 
       </div>
     </details>
   );
-}
-
-function toBase64(f: File): Promise<string> {
-  return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
 }
 
 /** Stands in for the browser preview on Windows desktop tests: which app runs, and how to record it. */

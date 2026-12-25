@@ -1,0 +1,103 @@
+import { useEffect, useState } from 'react';
+import { siteMessage, siteVerdict, type FindingLevel, type SiteFinding } from '@sitecheck/types';
+import { plainUrl } from '@model/plain';
+import { siteCheckApi, type SiteCheck } from '../api';
+import { Btn } from '../panels';
+import type { Shared } from './SimpleApp';
+import { artifact, BackLink, MessageBox, Problem, ToneIcon, Verdict, when, type Tone } from './parts';
+import { openSimple } from './view';
+
+const GROUPS: Array<{ level: FindingLevel; label: string; tone: Tone }> = [
+  { level: 'broken', label: 'Broken for visitors', tone: 'bad' },
+  { level: 'fix', label: 'Worth fixing', tone: 'ok' },
+  { level: 'tip', label: 'Could be better', tone: 'tip' },
+];
+
+/** Result of a website check-up, filling in while it runs. */
+export function SitePage({ s, id }: { s: Shared; id: string }) {
+  const live = s.checks.find((c) => c.id === id);
+  const [own, setOwn] = useState<SiteCheck | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { siteCheckApi.get(s.ws, id).then(setOwn).catch((e) => setError((e as Error).message)); }, [s.ws, id]);
+  const c = live ?? own;
+  if (!c) return <div className="space-y-4"><BackLink />{error ? <Problem>{/not found/i.test(error) ? 'This check-up was deleted.' : error}</Problem> : <p className="text-sm text-slate-500">Loading…</p>}</div>;
+  const running = c.status === 'running';
+  const v = siteVerdict(c);
+  const again = async () => { try { setError(null); openSimple(`site/${(await siteCheckApi.start(s.ws, c.url)).id}`); } catch (e) { setError((e as Error).message); } };
+  const remove = async () => { try { await siteCheckApi.remove(s.ws, c.id); await s.reload(); openSimple(); } catch (e) { setError((e as Error).message); } };
+  const stop = () => void siteCheckApi.stop(s.ws, c.id).then(setOwn).catch((e) => setError((e as Error).message));
+
+  return (
+    <div className="space-y-6" data-testid="site-page" data-status={c.status}>
+      <BackLink />
+      <div className="space-y-1">
+        <h1 className="text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{plainUrl(c.url)}</h1>
+        <p className="text-xs text-slate-600">Checked {when(c.startedAt)}</p>
+      </div>
+      {error && <Problem>{error}</Problem>}
+      <section className="card space-y-4 p-5">
+        <Verdict tone={running ? 'busy' : v.tone} title={v.text}>
+          {running ? <p>{c.doing ?? 'Starting'}. This takes about a minute; you can leave this page and come back.</p>
+            : c.blocked ? <p>That does not mean it is broken. Many sites turn automatic visitors away. If it is your site, ask whoever looks after it to let healwright in.</p>
+              : c.error ? <p>{c.error}.</p>
+                : <p>We looked at {c.pages.length} page{c.pages.length === 1 ? '' : 's'}{c.linksChecked ? ` and tried ${c.linksChecked} more link${c.linksChecked === 1 ? '' : 's'}` : ''}{c.cutShort ? '. Then our time was up, so there may be more' : c.status === 'stopped' ? ' before it was stopped' : ''}.</p>}
+        </Verdict>
+        {s.canEdit && (
+          <div className="flex flex-wrap gap-2">
+            {running ? <Btn onClick={stop} data-testid="site-stop">Stop</Btn> : <Btn variant="primary" onClick={() => void again()} data-testid="site-again">Check again</Btn>}
+            {!running && <Btn onClick={() => void remove()}>Delete this result</Btn>}
+          </div>
+        )}
+      </section>
+
+      {GROUPS.map((g) => {
+        const list = c.findings.filter((f) => f.level === g.level);
+        return !list.length ? null : (
+          <section key={g.level} className="space-y-2">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><ToneIcon tone={g.tone} /> {g.label}</h2>
+            <ul className="card divide-y divide-slate-200">{list.map((f) => <Finding key={f.kind} f={f} />)}</ul>
+          </section>
+        );
+      })}
+      {!running && c.findings.length > 0 && <MessageBox title="Send this to whoever looks after the website" text={siteMessage(c)} />}
+
+      {c.pages.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-slate-900">Pages we looked at</h2>
+          <ul className="grid gap-4 sm:grid-cols-2">
+            {c.pages.map((p) => (
+              <li key={p.url} className="card overflow-hidden">
+                {p.shot && <img src={artifact(p.shot)} alt="" loading="lazy" className="aspect-[16/10] w-full border-b border-slate-200 object-cover object-top" />}
+                <div className="space-y-0.5 p-3">
+                  <p className="truncate text-xs font-medium text-slate-900">{p.title || 'No title'}</p>
+                  <a className="block truncate text-2xs text-slate-600 underline" href={p.url} target="_blank" rel="noreferrer">{plainUrl(p.url)}</a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function Finding({ f }: { f: SiteFinding }) {
+  return (
+    <li className="space-y-1 px-4 py-3" data-testid={`finding-${f.kind}`}>
+      <p className="text-sm font-medium text-slate-900">{f.title}{f.count > 1 ? ` (${f.count})` : ''}</p>
+      <p className="text-sm text-slate-600">{f.why} {f.next}</p>
+      <details>
+        <summary className="text-xs text-indigo-700">Show where</summary>
+        <ul className="mt-1.5 space-y-1.5 text-xs text-slate-600">
+          {f.places.map((p, i) => (
+            <li key={i} className="[overflow-wrap:anywhere]">
+              {p.what && <span className="block text-slate-800">{p.what}</span>}
+              <span>on <a className="underline" href={p.page} target="_blank" rel="noreferrer">{plainUrl(p.page)}</a></span>
+            </li>
+          ))}
+          {f.count > f.places.length && <li>and {f.count - f.places.length} more</li>}
+        </ul>
+      </details>
+    </li>
+  );
+}
