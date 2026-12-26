@@ -46,9 +46,36 @@ Rules that make them useful in tests:
 - **Reproducible.** Every run records a seed. The Results panel shows it with every value generated and a **Re-run with the same data** button; the CLI prints it, and `--seed <seed>` (or `HEALWRIGHT_SEED`) replays exactly the same values. Each test, data row and retry derives its own values from the run seed, so retries do not clash with what the failed attempt created.
 - A test variable with the same name wins over a generator; unknown names are left as typed.
 
-## Data-driven runs
+## The Test data page
 
-Open **Data rows** under the steps and paste a CSV. The first line names the columns; each row is one run, with its columns available as `${column}`:
+**Test data** in the menu keeps tables of values. A test that uses a table runs once per row, with its columns available as `${column}`.
+
+![A table of customers connected to the steps of a test](screenshots/test-data-page.png)
+
+1. **Bring the data.** Upload or drop a file, or paste cells from a spreadsheet. You see what was read before it is saved.
+2. **Use it in a test.** Pick the test. **Connect steps with the same name** puts the Email column into the Email box and so on; choose the others by hand, checks included.
+3. **Run all rows.** One run after the other, with the settings and environment chosen in the Recorder. Each row shows its result and opens in the Recorder. The studio tab has to stay open; in CI, every row runs by itself.
+
+| File | How it is read |
+|---|---|
+| CSV, TSV | Comma, semicolon, tab or pipe, worked out from the content. If the first line looks like data, the columns get plain names |
+| TXT | A table with one of those separators, `name=value` or `name: value` lines (an empty line starts the next row), or one value per line |
+| XML | The elements that repeat are the rows. Attributes and child elements are columns, nested ones as `address.country` |
+| JSON | A list of objects, `{ "customers": [...] }`, or one object per line |
+| Excel (.xlsx) | The first visible sheet, or the one you pick. Dates become `2026-12-31` |
+
+Samples of each are in [`examples/test-data`](../examples/test-data).
+
+- Column names with spaces or accents are changed so they work in `${…}`: `Full name` becomes `Full_name`. The preview says so.
+- Changes save themselves and reach every test that uses the table. Renaming a column also changes the steps that use it.
+- Deleting a table leaves the tests a copy of the rows. Moving a test to another workspace does too.
+- Files are read in your browser. Only the rows you save are sent to the server.
+- Everyone in the workspace can read a table, and values show up in reports. Keep real passwords in [environment secrets](ENVIRONMENTS.md).
+- Limits: 5 MB per file, 1 MB per table, 100 tables per workspace, and the row limits below.
+
+## Data rows of one test
+
+For a few rows that only one test needs, open **Data rows** under the steps in the Recorder and paste a CSV. The first line names the columns:
 
 ```
 label,role,email
@@ -60,7 +87,7 @@ Viewer,viewer,${fake.email}
 - A `label` (or `name`) column names the run: "Sign in [row 1: Admin]".
 - In the studio, choose the row under **Run settings → Data row**.
 - In CI every row runs and is reported as its own test (`<id>#1`, `<id>#2`…), so the dashboard tracks flakiness per row.
-- `healwright run tests/ --data-rows users.csv` runs every selected test once per row of a CSV or JSON file, replacing the tests' own rows. JSON is a list of objects or `{ "rows": [...] }`.
+- `healwright run tests/ --data-rows users.csv` runs every selected test once per row of a CSV, text, XML, JSON or Excel file, replacing the tests' own rows. JSON is a list of objects or `{ "rows": [...] }`.
 - Limits: 500 rows, 50 columns, 2,000 characters per value.
 
 ## Exported Playwright code
@@ -70,4 +97,4 @@ The exported spec stays standalone: generators become plain JavaScript (fresh `u
 ## Ideas not built yet
 
 - Reset hooks: an API step that deletes what the test created, run even when the test fails.
-- Pulling rows from a spreadsheet or database query instead of a pasted CSV.
+- Pulling rows from a database query or an online spreadsheet.

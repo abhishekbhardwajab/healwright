@@ -798,3 +798,18 @@ CREATE TABLE site_watches (
   UNIQUE (tenant_id, project_id, url)
 );
 CREATE INDEX site_watches_due ON site_watches (next_at);
+
+-- Tables of test data per workspace. Tests hold a copy of the rows; data_set_id says which table it follows.
+CREATE TABLE data_sets (
+  id            text PRIMARY KEY,
+  tenant_id     uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  project_id    uuid NOT NULL,
+  name          text NOT NULL,
+  rows          jsonb NOT NULL,
+  source        jsonb,                             -- file name and format it came from
+  created_at    timestamptz NOT NULL,
+  created_by    text NOT NULL,
+  updated_at    timestamptz NOT NULL,
+  updated_by    text NOT NULL
+);
+CREATE UNIQUE INDEX ON data_sets (tenant_id, project_id, lower(name));

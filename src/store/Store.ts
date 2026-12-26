@@ -9,6 +9,7 @@ import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invi
 import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
 import type { AlertState, Delivery, Integration } from '../integrations/types.js';
 import type { Environment } from '../envs/types.js';
+import type { DataSet } from '../data/types.js';
 import type { RememberedSecrets } from '../envs/remembered.js';
 import { comparable, SITE_CHECK_LIMITS, type SiteCheck, type SiteWatch } from '../sitecheck/types.js';
 import type { DomainPack, SourceDoc, TestPlan } from '../planner/types.js';
@@ -30,7 +31,7 @@ import type { WorkspaceFeatures } from '../features/catalog.js';
  * the PostgreSQL schema that a production adapter implements behind the same
  * interface.
  */
-export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore, McpStore, RememberedStore, SiteCheckStore {}
+export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore, McpStore, RememberedStore, SiteCheckStore, DataSetStore {}
 
 /** Passwords a person chose to have remembered for one recorded test (sealed). */
 export interface RememberedStore {
@@ -198,6 +199,15 @@ export interface ExceptionStore {
   saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy): ExceptionPolicy;
 }
 
+/** Tables of test data per workspace. A database adapter keys them by (tenant, workspace). */
+export interface DataSetStore {
+  /** By name. */
+  listDataSets(workspaceId: string): DataSet[];
+  getDataSet(id: string): DataSet | undefined;
+  saveDataSet(d: DataSet): DataSet;
+  deleteDataSet(id: string): boolean;
+}
+
 /** Environment profiles (dev, staging, production) per workspace. */
 export interface EnvironmentStore {
   listEnvironments(workspaceId: string): Environment[];
@@ -344,6 +354,7 @@ interface Db {
   alertState: Record<string, AlertState>;
   deliveries: Delivery[];
   environments: Record<string, Environment>;
+  dataSets: Record<string, DataSet>;
   planDocs: Record<string, SourceDoc>;
   domainPacks: Record<string, DomainPack>;
   plans: Record<string, TestPlan>;
@@ -383,7 +394,7 @@ interface Db {
   siteWatches: Record<string, SiteWatch>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {}, remembered: {}, siteChecks: {}, siteWatches: {} });
+const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, dataSets: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {}, remembered: {}, siteChecks: {}, siteWatches: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -525,6 +536,7 @@ export class JsonFileStore implements Store {
     for (const l of this.listLogSources(id)) delete this.db.logSources[l.id];
     for (const k of Object.keys(this.db.knownErrors)) if (k.startsWith(id + '|')) delete this.db.knownErrors[k];
     for (const e of this.listEnvironments(id)) delete this.db.environments[e.id];
+    for (const d of this.listDataSets(id)) delete this.db.dataSets[d.id];
     for (const [k, r] of Object.entries(this.db.remembered)) if (r.workspaceId === id) delete this.db.remembered[k];
     for (const [k, c] of Object.entries(this.db.siteChecks)) if (c.workspaceId === id) delete this.db.siteChecks[k];
     for (const [k, w] of Object.entries(this.db.siteWatches)) if (w.workspaceId === id) delete this.db.siteWatches[k];
@@ -700,6 +712,13 @@ export class JsonFileStore implements Store {
   getSiteWatch(id: string) { return this.db.siteWatches[id]; }
   saveSiteWatch(w: SiteWatch) { this.db.siteWatches[w.id] = w; this.flush(); }
   deleteSiteWatch(id: string) { const had = !!this.db.siteWatches[id]; delete this.db.siteWatches[id]; if (had) this.flush(); return had; }
+
+  listDataSets(workspaceId: string) {
+    return Object.values(this.db.dataSets).filter((d) => d.workspaceId === workspaceId).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  getDataSet(id: string) { return this.db.dataSets[id]; }
+  saveDataSet(d: DataSet) { this.db.dataSets[d.id] = d; this.flush(); return d; }
+  deleteDataSet(id: string) { const had = !!this.db.dataSets[id]; delete this.db.dataSets[id]; this.flush(); return had; }
 
   listEnvironments(workspaceId: string) {
     return Object.values(this.db.environments).filter((e) => e.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);

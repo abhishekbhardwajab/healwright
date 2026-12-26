@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<customers>
+  <customer plan="free">
+    <fullName>Mia Tremblay</fullName>
+    <email>${fake.email#1}</email>
+    <address><country>ca</country></address>
+  </customer>
+  <customer plan="pro">
+    <fullName>Ravi Kumar</fullName>
+    <email>${fake.email#2}</email>
+    <address><country>in</country></address>
+  </customer>
+  <customer plan="team">
+    <fullName>O'Neil, Sam</fullName>
+    <email>sam@example.com</email>
+    <address><country>us</country></address>
+  </customer>
+</customers>

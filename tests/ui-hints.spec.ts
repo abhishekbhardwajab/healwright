@@ -8,7 +8,7 @@ import { FakeAi } from './fake-ai.js';
 
 /** Every control says what it does when you point at it, and the label behaves. */
 const DATA = '/tmp/healwright-hints-data';
-const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs',
+const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'data', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs',
   'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features', 'export', 'tour', 'simple', 'simple/new'];
 let server: Awaited<ReturnType<typeof startServer>>;
 let base: string;

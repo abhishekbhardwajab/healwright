@@ -1,14 +1,11 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { normalizeRows, parseCsv, type DataRow } from './csv.js';
+import { DataFileError, importData, MAX_DATA_FILE, type ImportResult } from './import.js';
 
 export { normalizeRows, parseCsv, rowLabel, ROW_LIMITS, type DataRow } from './csv.js';
 
-/** Reads rows from a .csv or .json file (a list of objects, or { rows: [...] }). */
-export function loadRowsFile(file: string): DataRow[] {
-  const text = readFileSync(file, 'utf8');
-  if (path.extname(file).toLowerCase() === '.csv') return parseCsv(text);
-  const json = JSON.parse(text) as unknown;
-  return normalizeRows(Array.isArray(json) ? json : (json as { rows?: unknown })?.rows);
+/** Reads rows from a CSV, text, XML, JSON or Excel file. A .csv always has its column names in the first line. */
+export async function loadRowsFile(file: string): Promise<ImportResult> {
+  if (statSync(file).size > MAX_DATA_FILE) throw new DataFileError(`larger than ${MAX_DATA_FILE / 1024 / 1024} MB`);
+  return importData({ name: path.basename(file), data: new Uint8Array(readFileSync(file)) }, /\.(csv|tsv)$/i.test(file) ? { header: true } : {});
 }
-

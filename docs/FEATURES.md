@@ -33,7 +33,7 @@ Some features need others: turning on AI jury also turns on AI model and AI agen
 | Feature | Id | Default | What it does | When it is off |
 |---|---|---|---|---|
 | Test planner | `planner` | On | Turns requirements and dev notes into a risk-based test plan. |  |
-| Test data | `data` | On | Fresh fake values on every run, and one run per CSV row. |  |
+| Test data | `data` | On | Tables from CSV, Excel, XML, JSON or text files, one run per row, and fresh fake values on every run. |  |
 | Shared steps | `flows` | On | Steps like Log in, recorded once and used in many tests. |  |
 | API steps | `api` | On | Call an HTTP API inside a test and check the answer. |  |
 | Visual snapshots | `visual` | On | Compare a page with an approved screenshot. |  |

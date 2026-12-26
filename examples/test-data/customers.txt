@@ -1,0 +1,4 @@
+Full name	Email	Country	Plan
+Mia Tremblay	${fake.email#1}	ca	free
+Ravi Kumar	${fake.email#2}	in	pro
+O'Neil, Sam	sam@example.com	us	team

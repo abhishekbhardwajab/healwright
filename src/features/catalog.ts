@@ -51,7 +51,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'remember', area: 'basics', label: 'Remembered passwords', default: true, blurb: 'Keeps a password typed while recording, encrypted, when the person asks for it.', whenOff: 'Nothing new is kept, and passwords already kept are not used.' },
 
   { id: 'planner', area: 'build', label: 'Test planner', default: true, blurb: 'Turns requirements and dev notes into a risk-based test plan.' },
-  { id: 'data', area: 'build', label: 'Test data', default: true, blurb: 'Fresh fake values on every run, and one run per CSV row.' },
+  { id: 'data', area: 'build', label: 'Test data', default: true, blurb: 'Tables from CSV, Excel, XML, JSON or text files, one run per row, and fresh fake values on every run.' },
   { id: 'flows', area: 'build', label: 'Shared steps', default: true, blurb: 'Steps like Log in, recorded once and used in many tests.' },
   { id: 'api', area: 'build', label: 'API steps', default: true, blurb: 'Call an HTTP API inside a test and check the answer.' },
   { id: 'visual', area: 'build', label: 'Visual snapshots', default: true, blurb: 'Compare a page with an approved screenshot.' },

@@ -12,12 +12,12 @@ import { setTheme, useTheme, type ThemeChoice } from './theme';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents' | 'readiness' | 'features' | 'mcp' | 'export' | 'tour';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents', 'readiness', 'features', 'mcp', 'export', 'tour'];
+export type Page = 'start' | 'data' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents' | 'readiness' | 'features' | 'mcp' | 'export' | 'tour';
+const PAGES: Page[] = ['start', 'data', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents', 'readiness', 'features', 'mcp', 'export', 'tour'];
 /** The sidebar, grouped by what someone came to do. */
 const GROUPS: Array<{ label?: string; pages: Page[] }> = [
   { pages: ['start', 'dashboard'] },
-  { label: 'Build', pages: ['tests', 'studio', 'planner', 'flows', 'environments', 'network', 'export'] },
+  { label: 'Build', pages: ['tests', 'studio', 'data', 'planner', 'flows', 'environments', 'network', 'export'] },
   { label: 'Run', pages: ['runs', 'scripts', 'agents', 'monitors', 'grid', 'ci'] },
   { label: 'Review', pages: ['bugs', 'logs', 'readiness'] },
   { label: 'Settings', pages: ['exceptions', 'defects', 'ai', 'mcp', 'features', 'tour'] },
@@ -64,6 +64,7 @@ export const PAGE_INFO: Record<Page, { label: string; title: string; blurb: stri
   bugs: { label: 'Bug reports', title: 'Bug reports', blurb: 'Ready-to-file bug reports from failed runs' },
   dashboard: { label: 'Dashboard', title: 'Dashboard', blurb: 'Pass rates, flaky tests and self-heal history' },
   ci: { label: 'Run in CI', title: 'Run in CI', blurb: 'Run tests on every push and send results back here' },
+  data: { label: 'Test data', title: 'Test data', blurb: 'Tables of values your tests run through, one run per row. Bring a CSV, Excel, XML, JSON or text file, or type them here' },
   environments: { label: 'Environments', title: 'Environments', blurb: 'Run the same tests on dev, staging or production' },
   flows: { label: 'Shared steps', title: 'Shared steps', blurb: 'Steps like Log in, recorded once and used in many tests' },
   grid: { label: 'Grid', title: 'Grid', blurb: 'Run Selenium, WebdriverIO and Appium tests from any language here, with logs, screenshots and video' },

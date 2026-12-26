@@ -178,7 +178,7 @@ Running:
   --mcp <file>             Company MCP servers for MCP tool steps (default: ./healwright.mcp.json if present).
                            Secrets are \${ENV} references; see docs/MCP.md
   --var <name=value>       Test variable, may repeat. Secrets come from environment variables, never flags.
-  --data-rows <file>       Run every selected test once per row of this .csv or .json file (columns are
+  --data-rows <file>       Run every selected test once per row of this file: .csv, .txt, .xml, .json or .xlsx (columns are
                            variables); replaces the tests' own data rows
   --seed <seed>            Seed for generated data (\${fake.email}, \${unique}…). Each run prints its seed;
                            pass it back to reproduce the exact same values (default: HEALWRIGHT_SEED or random)
@@ -514,9 +514,12 @@ async function run(args: string[], io: Io): Promise<number> {
   if (a11yExplain && !accessibility) throw new ConfigError('--a11y-explain needs --a11y');
   let dataRows: DataRow[] | undefined;
   if (values['data-rows']) {
-    try { dataRows = loadRowsFile(path.resolve(io.cwd, values['data-rows'])); }
+    try {
+      const file = await loadRowsFile(path.resolve(io.cwd, values['data-rows']));
+      dataRows = file.rows;
+      for (const n of file.notes) io.err(`${values['data-rows']}: ${n}`);
+    }
     catch (e) { throw new ConfigError(`Cannot read --data-rows ${values['data-rows']}: ${(e as Error).message}`); }
-    if (!dataRows.length) throw new ConfigError(`--data-rows ${values['data-rows']} has no rows`);
   }
   const seed = values.seed ?? env.HEALWRIGHT_SEED ?? newSeed();
   if (!/^[\w.-]{1,64}$/.test(seed)) throw new ConfigError('--seed must be 1-64 letters, digits, _ . or -');

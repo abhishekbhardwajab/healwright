@@ -83,6 +83,7 @@ import { exceptionPolicyForRun, exceptionRulesOr400, mountExceptionRoutes, works
 import { resolveRecoveryFlows } from '../flows/resolve.js';
 import { applyEnvironment } from '../envs/apply.js';
 import { mountFlowRoutes } from './flows.js';
+import { mountDataSetRoutes } from './datasets.js';
 import { FlowError, resolveFlows, flowUsers } from '../flows/resolve.js';
 import { SessionCache } from '../flows/sessions.js';
 import { NETWORK_PRESETS, NetworkRuleError, checkNetworkRules } from '../network/rules.js';
@@ -774,6 +775,7 @@ export async function startServer(cfg: ServerConfig) {
   mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   mountExceptionRoutes(app, { store, access, wrap, who, broadcastTo });
   mountCodeProjectRoutes(app, { store, access, wrap, who, uploadsDir });
+  mountDataSetRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t) });
   mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
   mountBugRoutes(app, { store, access, features, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; },
@@ -1010,7 +1012,7 @@ export async function startServer(cfg: ServerConfig) {
     const t = test(req, req.params.id, 'editor');
     if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) throw new HttpError(400, 'Send the changes as a JSON object');
     // Quarantine has its own endpoints (stamped and logged), so an editor saving a stale copy never flips it.
-    const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, quarantine: _q, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
+    const { id: _id, projectId: _ws, createdAt: _c, createdBy: _cb, updatedAt: _u, quarantine: _q, dataSetId: _ds, baseUpdatedAt, ...body } = req.body as Partial<TestCase> & { baseUpdatedAt?: number };
     if (body.actions === null) throw new HttpError(400, 'actions must be a list of steps');
     if (body.actions !== undefined) body.actions = normalizeActions(body.actions);
     if (body.name !== undefined) body.name = normalizeName(body.name, t.name);
@@ -1021,10 +1023,12 @@ export async function startServer(cfg: ServerConfig) {
     if (baseUpdatedAt !== undefined && baseUpdatedAt !== t.updatedAt) throw new HttpError(409, 'Someone else changed this test after you opened it. Reload it and try again.');
     if (body.viewport !== undefined) body.viewport = clampViewport(body.viewport, t.viewport);
     if (body.dataRows !== undefined) body.dataRows = body.dataRows === null || !body.dataRows.length ? undefined : normalizeRows(body.dataRows);
+    // Rows typed into the test itself: it no longer follows the table on the Test data page.
+    const ownRows = 'dataRows' in body && JSON.stringify(body.dataRows ?? []) !== JSON.stringify(t.dataRows ?? []);
     if (body.network !== undefined) body.network = rulesOr400(body.network);
     if (body.exceptions !== undefined) { const r = body.exceptions === null ? [] : exceptionRulesOr400(body.exceptions, 'Test exception rules'); body.exceptions = r.length ? r : undefined; }
     const where = sanitizeTargetFields(body as Record<string, unknown>);
-    const saved = store.saveTest(definedOnly({ ...t, ...body, ...where, id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id }) as TestCase);
+    const saved = store.saveTest(definedOnly({ ...t, ...body, ...where, ...(ownRows ? { dataSetId: undefined } : {}), id: t.id, projectId: t.projectId, createdAt: t.createdAt, updatedBy: p.user.id }) as TestCase);
     if (body.name !== undefined && body.name !== t.name) access.log(p, { workspaceId: t.projectId, action: 'test.renamed', targetType: 'test', targetId: t.id, testId: t.id, details: { from: t.name, to: saved.name } });
     else logEdit(p, saved, 'editor');
     return saved;
@@ -1130,6 +1134,8 @@ export async function startServer(cfg: ServerConfig) {
    * Recorded secrets (masked passwords) move with a test but are never copied
    * into another workspace, whose members could otherwise replay them anywhere.
    */
+  // The other workspace gets the rows, not the link to a table it does not have.
+  const withoutDataSet = ({ dataSetId: _d, ...rest }: TestCase): TestCase => rest;
   app.post('/api/tests/:id/share', wrap(async (req) => {
     const p = who(req);
     const t = test(req, req.params.id, 'editor');
@@ -1145,7 +1151,7 @@ export async function startServer(cfg: ServerConfig) {
       store.moveRuns(t.id, t.projectId, workspaceId);
       // The people of the other workspace did not type it: they record it again if they need it.
       store.deleteRemembered(t.id);
-      const moved = store.saveTest({ ...t, projectId: workspaceId, updatedBy: p.user.id });
+      const moved = store.saveTest({ ...withoutDataSet(t), projectId: workspaceId, updatedBy: p.user.id });
       const details = { name: t.name, from: from.name, to: to.name };
       access.log(p, { workspaceId: from.id, action: 'test.moved_out', targetType: 'test', targetId: t.id, testId: t.id, details });
       access.log(p, { workspaceId, action: 'test.moved_in', targetType: 'test', targetId: t.id, testId: t.id, details });
@@ -1154,7 +1160,7 @@ export async function startServer(cfg: ServerConfig) {
       return moved;
     }
     const now = Date.now();
-    const copy = store.saveTest({ ...structuredClone(t), id: newId('test'), projectId: workspaceId, createdAt: now, createdBy: p.user.id, updatedBy: p.user.id });
+    const copy = store.saveTest({ ...structuredClone(withoutDataSet(t)), id: newId('test'), projectId: workspaceId, createdAt: now, createdBy: p.user.id, updatedBy: p.user.id });
     await snapshots.copyTest(tenantId, t.id, copy.id);
     access.log(p, { workspaceId: from.id, action: 'test.shared', targetType: 'test', targetId: t.id, testId: t.id, details: { name: t.name, to: to.name } });
     access.log(p, { workspaceId, action: 'test.created', targetType: 'test', targetId: copy.id, testId: copy.id, details: { name: copy.name, via: `shared from ${from.name}` } });

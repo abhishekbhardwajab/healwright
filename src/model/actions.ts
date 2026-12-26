@@ -459,6 +459,8 @@ export interface TestCase {
    * (on top of `variables`). Absent or empty = one run with `variables` only.
    */
   dataRows?: Array<Record<string, string>>;
+  /** The workspace's test data table `dataRows` is a copy of; saving that table updates them. */
+  dataSetId?: string;
   actions: Action[];
   /** Absent = 'web'. */
   platform?: TestPlatform;

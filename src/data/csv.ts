@@ -10,13 +10,13 @@ export type DataRow = Record<string, string>;
 /** Hard limits, so a huge file cannot turn one test into thousands of browser runs by accident. */
 export const ROW_LIMITS = { rows: 500, columns: 50, value: 2000 };
 
-/** RFC 4180 CSV: quoted fields, doubled quotes, commas and newlines inside quotes; first line is the header. */
-export function parseCsv(text: string): DataRow[] {
+/** RFC 4180 records: quoted fields, doubled quotes, separators and line breaks inside quotes. Empty lines are left out. */
+export function splitRecords(text: string, separator: string): string[][] {
   const records: string[][] = [];
   let field = '';
   let rec: string[] = [];
   let quoted = false;
-  const s = text.replace(/^﻿/, '');
+  const s = text.replace(/^\uFEFF/, '');
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (quoted) {
@@ -24,7 +24,7 @@ export function parseCsv(text: string): DataRow[] {
       else if (c === '"') quoted = false;
       else field += c;
     } else if (c === '"' && field === '') quoted = true;
-    else if (c === ',' || c === ';' && !text.includes(',')) { rec.push(field); field = ''; }
+    else if (c === separator) { rec.push(field); field = ''; }
     else if (c === '\n' || c === '\r') {
       if (c === '\r' && s[i + 1] === '\n') i++;
       rec.push(field); field = '';
@@ -34,10 +34,25 @@ export function parseCsv(text: string): DataRow[] {
   }
   rec.push(field);
   if (rec.some((x) => x !== '')) records.push(rec);
+  return records;
+}
+
+/** CSV whose first line is the header. For files people bring along, see import.ts: it takes more formats and mends names. */
+export function parseCsv(text: string): DataRow[] {
+  const records = splitRecords(text, text.includes(',') ? ',' : ';');
   if (!records.length) return [];
   const header = records[0].map((h) => h.trim());
   if (header.some((h) => !/^[\w.-]+$/.test(h))) throw new Error(`CSV header names must be letters, digits, _ . or - (got ${header.map((h) => JSON.stringify(h)).join(', ')})`);
   return normalizeRows(records.slice(1).map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? '']))));
+}
+
+/** Column names in the order they first appear. */
+export const columnsOf = (rows: DataRow[]): string[] => [...new Set(rows.flatMap((r) => Object.keys(r)))];
+
+export function toCsv(rows: DataRow[]): string {
+  const cols = columnsOf(rows);
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return rows.length ? [cols.map(cell).join(','), ...rows.map((r) => cols.map((c) => cell(r[c] ?? '')).join(','))].join('\n') : '';
 }
 
 /** Validates and bounds rows from any source (JSON body, file, AI). */
