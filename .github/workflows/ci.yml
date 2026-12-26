@@ -93,6 +93,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Maven Central refuses jobs that download too much at once.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ github.job }}-${{ hashFiles('src/codegen/**') }}
+          restore-keys: maven-${{ github.job }}-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -144,6 +150,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Maven Central refuses jobs that download too much at once.
+      - uses: actions/cache@v4
+        if: matrix.language == 'java'
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ github.job }}-${{ hashFiles('src/codegen/**') }}
+          restore-keys: maven-${{ github.job }}-
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - if: matrix.language == 'python'
