@@ -85,6 +85,6 @@ function readJUnit(file: string): RunResult['scenarios'] {
   const text = (v: string) => v.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
   return [...readFileSync(file, 'utf8').matchAll(/<testcase\b[^>]*? name="([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/testcase>)/g)].map((m) => {
     const failure = /<(?:failure|error|skipped)\b[\s\S]*/.exec(m[2] ?? '')?.[0];
-    return { name: text(m[1]).replace(/ - (Examples.* - )?Example #.*$/, '').replace(/ - Examples$/, ''), ok: !failure, ...(failure ? { error: text(failure).slice(0, 1500) } : {}) };
+    return { name: text(m[1]).replace(/ - (Examples.* - )?(Example )?#[\d.]+$/, '').replace(/ - Examples$/, ''), ok: !failure, ...(failure ? { error: text(failure).slice(0, 1500) } : {}) };
   });
 }

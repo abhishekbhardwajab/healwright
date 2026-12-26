@@ -121,6 +121,58 @@ jobs:
             !.tmp/export-e2e/**/target/
           if-no-files-found: ignore
 
+  code-projects:
+    name: Exported ${{ matrix.language }} projects run, and fail when the app is broken
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [java, typescript, python]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        if: matrix.language == 'python'
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        if: matrix.language == 'java'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - if: matrix.language == 'python'
+        run: pip install behave==1.3.3 requests==2.34.2 selenium==4.55.0 playwright==1.66.1 Appium-Python-Client==6.7.12
+      # Exports the test scenarios (recorded and written), then runs the projects with Maven, npm or behave:
+      # Selenium and Playwright against the test app and a broken copy of it, Appium against a made-up Android app.
+      - run: npm run export-matrix -- ${{ matrix.language }}-selenium ${{ matrix.language }}-playwright ${{ matrix.language }}-appium
+        env:
+          PYTHON: python
+          CHROME_BIN: /usr/bin/google-chrome
+          CHROME_ARGS: --no-sandbox
+      - run: npm run export-matrix -- ${{ matrix.language }}-selenium --layout single --no-broken
+        env:
+          PYTHON: python
+          CHROME_BIN: /usr/bin/google-chrome
+          CHROME_ARGS: --no-sandbox
+      - name: Upload exported projects
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: code-projects-${{ matrix.language }}
+          path: |
+            .tmp/export-matrix/
+            !.tmp/export-matrix/npm/
+            !.tmp/export-matrix/**/node_modules/
+            !.tmp/export-matrix/**/target/classes/
+          if-no-files-found: ignore
+
   action:
     name: GitHub Action end to end
     runs-on: ubuntu-latest
