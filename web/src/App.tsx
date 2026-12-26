@@ -39,6 +39,7 @@ import { MonitorsPage } from './pages/monitors';
 import { AgentsPage } from './pages/agents';
 import { ReadinessPage } from './pages/readiness';
 import { PlannerPage } from './pages/planner';
+import { ExportPage } from './pages/export';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
@@ -155,6 +156,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [code, setCode] = useState<CodegenResult>({ code: '', language: 'playwright' });
   // Export format for the Code tab (web tests): kept per browser.
   const [codeFormat, setCodeFormat] = useState(() => localStorage.getItem('hw.codeFormat') ?? 'playwright-ts');
+  /** Tests to preselect on the Export as code page; none = all. */
+  const [exportPick, setExportPick] = useState<string[]>([]);
   const [formats, setFormats] = useState<ExportFormat[]>([]);
   useEffect(() => { api.exportFormats().then(setFormats).catch(() => {}); }, []);
   const [executions, setExecutions] = useState<Record<string, Execution>>({});
@@ -414,6 +417,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const shownPanel = tabOn(panel) ? panel : 'steps';
   const registerFrameSink = useCallback((fn: (data: string) => void) => { frameSink.current = fn; }, []);
   const isNative = draft.platform === 'android' || draft.platform === 'ios';
+  const isFlow = tests.some((t) => t.id === draft.id && t.kind === 'flow');
+  const exportAsCode = (id: string) => { setExportPick([id]); go('export'); };
   const openTest = (id: string) => { go('studio'); loadTest(id); };
   const newTest = () => {
     if (sessionId) { go('studio'); setError('Stop the current recording first'); return; }
@@ -462,6 +467,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'start' && (pageOn || !current) && <GetStartedPage steps={steps} ai={aiStatus.enabled} go={go} />}
         {page === 'tests' && current && (
           <TestsPage workspace={current} tests={tests} canEdit={canEdit} refreshKey={runsVersion} onOpen={openTest} onNew={newTest}
+            onExport={exportAsCode}
             onImport={(f) => { importJson(f); go('studio'); }} onError={setError}
             onClone={async (id) => { await api.cloneTest(id); await refreshTests(); }}
             onDelete={async (id) => { if (draft.id === id) { if (sessionId) throw new Error('Stop the current recording first'); setDraft(EMPTY); } await api.deleteTest(id); await refreshTests(); }} />
@@ -484,6 +490,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             onOpenTest={openTest}
             onUse={(f, params) => { go('studio'); updateActions([...draft.actions, { id: newStepId(), type: 'useFlow', flowId: f.id, flowName: f.name, ...(Object.keys(params).length ? { params } : {}), timestamp: Date.now(), pageAlias: 'page', metadata: { url } } as Action]); }} />
         )}
+        {page === 'export' && current && pageOn && <ExportPage key={current.id} workspace={current} tests={tests} picked={exportPick} />}
         {page === 'network' && current && pageOn && (
           <NetworkPage workspace={current} tests={tests} currentTestId={draft.id}
             onSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, network: t.network, updatedAt: t.updatedAt }); }}
@@ -516,6 +523,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
           <MenuButton label="More" icon="more" testid="test-more">{(close) => <>
             <MenuItem disabled={!draft.id || !canEdit} onClick={() => { close(); guard(async () => { const c = await api.cloneTest(draft.id!); await refreshTests(); setDraft(c); })(); }}>Clone</MenuItem>
             <MenuItem disabled={!draft.id} onClick={() => { close(); window.open(`/api/tests/${draft.id}/export?format=json`); }}>Export JSON</MenuItem>
+            {on('export') && !isFlow && draft.platform !== 'windows' && <MenuItem testid="test-export-project" disabled={!draft.id} onClick={() => { close(); exportAsCode(draft.id!); }}>Export as a code project…</MenuItem>}
             {canEdit && <label role="menuitem" className="block w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 cursor-pointer">Import JSON…<input type="file" accept=".json" className="hidden" onChange={(e) => { close(); if (e.target.files?.[0]) importJson(e.target.files[0]); }} /></label>}
             <MenuItem testid="test-delete" danger disabled={!draft.id || recording || !canEdit} onClick={() => { close(); setConfirmDelete(true); }}>Delete test…</MenuItem>
           </>}</MenuButton>
@@ -643,6 +651,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
               })()} />}
             {panel === 'code' && <CodePanel result={code} fallbackName={`${draft.name.replace(/\W+/g, '-').toLowerCase()}.spec.ts`}
               formats={on('export') && (!draft.platform || draft.platform === 'web') ? formats : []} format={exportFormat}
+              onProject={on('export') && draft.id && !isFlow && draft.platform !== 'windows' ? () => exportAsCode(draft.id!) : undefined}
               onFormat={(f) => { setCodeFormat(f); localStorage.setItem('hw.codeFormat', f); }} />}
             {panel === 'results' && <ResultsPanel execution={exec} actions={draft.actions} onStop={() => currentExec && api.stopRun(currentExec)} onHeal={decideHeal} onAcceptAll={acceptAllHeals} aiEnabled={aiStatus.enabled} onExplainA11y={canEdit ? explainA11y : undefined}
               onRerunSameData={canEdit && exec?.data ? () => run({ seed: exec.data!.seed, dataRow: exec.data!.row }) : undefined}

@@ -23,13 +23,14 @@ type Filter = 'all' | 'failed' | 'flaky' | 'passed' | 'never';
  * QA lead can see at a glance what is broken, flaky or never run, and open,
  * run, clone or delete a test without going through the recorder.
  */
-export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew, onImport, onClone, onDelete, onError }: {
+export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew, onExport, onImport, onClone, onDelete, onError }: {
   workspace: Workspace;
   tests: TestCase[];
   canEdit: boolean;
   refreshKey: number;
   onOpen: (id: string) => void;
   onNew: () => void;
+  onExport: (id: string) => void;
   onImport: (f: File) => void;
   onClone: (id: string) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
@@ -119,6 +120,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                           <MenuButton label="More" icon="more" testid="row-more">{(close) => <>
                             <MenuItem disabled={!canEdit} onClick={() => { close(); void onClone(t.id).catch((e) => onError(e.message)); }}>Clone</MenuItem>
                             <MenuItem onClick={() => { close(); window.open(`/api/tests/${t.id}/export?format=json`); }}>Export JSON</MenuItem>
+                            {on('export') && t.kind !== 'flow' && t.platform !== 'windows' && <MenuItem testid="row-export-project" onClick={() => { close(); onExport(t.id); }}>Export as a code project…</MenuItem>}
                             {(on('retries') || t.quarantine) && <MenuItem disabled={!canEdit} onClick={() => { close(); void (t.quarantine ? api.releaseQuarantine(t.id) : api.quarantine(t.id, 'Quarantined from the Tests page')).catch((e) => onError(e.message)); }}>{t.quarantine ? 'Take out of quarantine' : 'Quarantine (keep running, stop failing builds)'}</MenuItem>}
                             <MenuItem danger disabled={!canEdit} onClick={() => { close(); setConfirm(t.id); }}>Delete…</MenuItem>
                           </>}</MenuButton>

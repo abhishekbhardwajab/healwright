@@ -85,7 +85,9 @@ const ARIA_ONLY = new Set(['navigation', 'region', 'dialog', 'form', 'main', 'ba
 function nameMatch(role: string, name: string, exact?: boolean): string {
   const t = (e: string) => textMatch(e, name, exact);
   const aria = [t('normalize-space(@aria-label)'), `@aria-labelledby=//*[${t(NORM)}]/@id`];
-  if (LABELLED.has(role)) return [...aria, `@id=//label[${t(NORM)}]/@for`, `ancestor::label[${t(NORM)}]`, t('normalize-space(@title)'), t('normalize-space(@placeholder)')].join(' or ');
+  if (LABELLED.has(role)) return [...aria, `@id=//label[${t(NORM)}]/@for`, `ancestor::label[${t(NORM)}]`, t('normalize-space(@title)'), t('normalize-space(@placeholder)'),
+    // <div role="checkbox">Express</div>: these are named by their own text too.
+    ...(['checkbox', 'radio', 'switch'].includes(role) ? [`(@role and ${t(NORM)})`] : [])].join(' or ');
   if (ARIA_ONLY.has(role)) return aria.join(' or ');
   if (role === 'img') return [t('normalize-space(@alt)'), ...aria, t('normalize-space(@title)')].join(' or ');
   // Named by content: buttons, links, headings, cells, options… (input buttons by their value).

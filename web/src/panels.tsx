@@ -367,8 +367,10 @@ export function Modal({ title, children, onClose }: { title: string; children: R
 }
 
 // ------------------------------------------------------------------------------------
-export function CodePanel({ result, fallbackName, formats, format, onFormat }: {
+export function CodePanel({ result, fallbackName, formats, format, onFormat, onProject }: {
   result: CodegenResult; fallbackName: string; formats: ExportFormat[]; format: string; onFormat: (f: string) => void;
+  /** Opens the page that makes a complete project. */
+  onProject?: () => void;
 }) {
   const { dark } = useTheme();
   const [copied, setCopied] = useState(false);
@@ -391,6 +393,7 @@ export function CodePanel({ result, fallbackName, formats, format, onFormat }: {
         )}
         <Btn onClick={() => { void navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy code'}</Btn>
         <Btn onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download {fileName}</Btn>
+        {onProject && <Btn data-testid="code-project" onClick={onProject} title="Feature file, step definitions, locators and helpers in Java, TypeScript or Python"><Icon name="export" /> Complete project…</Btn>}
         {current && current.id !== 'playwright-ts' && <span className="text-2xs text-slate-500">{current.framework} {current.version}. Whole folders with a pinned project file: <code>healwright export --format {current.id}</code></span>}
       </div>
       {!!result.warnings?.length && (

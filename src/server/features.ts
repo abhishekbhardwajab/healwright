@@ -15,7 +15,7 @@ const PARTS: Record<string, FeatureId> = {
   insights: 'dashboard', 'site-checks': 'sitecheck', 'site-watches': 'sitecheck', bugs: 'bugs', 'defect-style': 'defects', integrations: 'alerts',
   'mcp-servers': 'mcp', 'mcp-tools': 'mcp',
   'log-sources': 'logs', 'log-errors': 'logs', 'log-errors-export': 'logs',
-  readiness: 'readiness', releases: 'readiness', audit: 'readiness', reports: 'digests', digests: 'digests', 'share-links': 'digests',
+  'code-project': 'export', readiness: 'readiness', releases: 'readiness', audit: 'readiness', reports: 'digests', digests: 'digests', 'share-links': 'digests',
 };
 
 /** Endpoints under a test that belong to a feature. Taking a test out of quarantine always works. */

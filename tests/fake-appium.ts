@@ -165,7 +165,8 @@ export class FakeApp {
   }
 }
 
-export async function startFakeAppium(app = new FakeApp()) {
+/** `restart`: every session starts the app afresh, as Appium does unless noReset is set. */
+export async function startFakeAppium(app = new FakeApp(), options: { restart?: boolean } = {}) {
   let session: string | null = null;
   const caps: Record<string, unknown>[] = [];
   const server = http.createServer(async (req, res) => {
@@ -181,6 +182,7 @@ export async function startFakeAppium(app = new FakeApp()) {
     if (!sid) {
       if (req.method !== 'POST') return fail(404, 'unknown command', url);
       session = 's-' + Date.now();
+      if (options.restart) Object.assign(app, new FakeApp(), { log: app.log });
       caps.push(body.capabilities?.alwaysMatch ?? {});
       return send(200, { sessionId: session, capabilities: { platformName: 'Android', 'appium:deviceName': 'Fake Pixel', 'appium:platformVersion': '15' } });
     }

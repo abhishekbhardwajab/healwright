@@ -1,0 +1,422 @@
+{
+ "id": "test-assert-fail",
+ "name": "12 assertion failure",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7ip5-49-ch7z",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/login.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/login.html"
+   }
+  },
+  {
+   "id": "step-my3x7irx-4b-dt2f",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/login.html",
+    "title": "Sign in"
+   },
+   "type": "fill",
+   "target": {
+    "tagName": "INPUT",
+    "role": "textbox",
+    "accessibleName": "Username",
+    "inputType": "text",
+    "attributes": {
+     "id": "u",
+     "name": "username"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Username"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Username",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#u",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "input[name=\"username\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#login > input:nth-of-type(1)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/input[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 108.4375,
+     "width": 197,
+     "height": 32
+    }
+   },
+   "value": "wrong"
+  },
+  {
+   "id": "step-my3x7itb-4g-4kjw",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/login.html",
+    "title": "Sign in"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Login",
+    "text": "Login",
+    "attributes": {
+     "type": "submit"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Login"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Login",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#login > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 240.4375,
+     "width": 60.625,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "assert-1798259386703",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Welcome back"
+   },
+   "target": {
+    "tagName": "P",
+    "role": "alert",
+    "text": "Invalid username or password",
+    "attributes": {
+     "id": "err",
+     "class": "error"
+    },
+    "selectors": [
+     {
+      "strategy": "css",
+      "value": "#err",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "role",
+      "value": "alert",
+      "score": 55,
+      "matchCount": 1,
+      "notes": [
+       "no accessible name"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "p.error",
+      "score": 45,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Invalid username or password",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#login > p",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/p[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 291.4375,
+     "width": 760,
+     "height": 20
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/login.html"
+   }
+  },
+  {
+   "id": "step-my3x7j41-4h-2h4k",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/login.html",
+    "title": "Sign in"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "INPUT",
+    "role": "textbox",
+    "accessibleName": "Username",
+    "inputType": "text",
+    "attributes": {
+     "id": "u",
+     "name": "username"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Username"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Username",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#u",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "input[name=\"username\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#login > input:nth-of-type(1)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/input[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 108.4375,
+     "width": 197,
+     "height": 32
+    }
+   }
+  },
+  {
+   "id": "step-my3x7j4c-4i-eh7i",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/login.html",
+    "title": "Sign in"
+   },
+   "type": "press",
+   "key": "Tab",
+   "target": {
+    "tagName": "INPUT",
+    "role": "textbox",
+    "accessibleName": "Username",
+    "inputType": "text",
+    "attributes": {
+     "id": "u",
+     "name": "username"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Username"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Username",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#u",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "input[name=\"username\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#login > input:nth-of-type(1)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/input[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 108.4375,
+     "width": 197,
+     "height": 32
+    }
+   }
+  }
+ ]
+}

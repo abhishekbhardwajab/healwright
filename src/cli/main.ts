@@ -16,6 +16,8 @@ import type { A11yImpact, A11yMode, A11yOptions } from '../a11y/types.js';
 import { STANDARD_TAGS, type A11yStandard } from '../a11y/standards.js';
 import { a11ySummary } from '../a11y/scan.js';
 import { ConfigError, FileSource, ServerSource, StoreSource, filterTests, type TestSource } from '../ci/sources.js';
+import { PROJECT_FRAMEWORKS, PROJECT_LANGUAGES, PROJECT_LAYOUTS, exportProject, projectOptions, type ProjectOptions } from '../codegen/project/index.js';
+import { uploadReader } from '../codegen/project/uploads.js';
 import { QUARANTINE_MODES, detectCi, exitCodeFor, expandDataRows, exportBaselines, exportTests, runSuite, vaultFor, type QuarantineMode, type RunOptions } from '../ci/runner.js';
 import { MAX_RETRIES, MAX_RETRY_DELAY_MS, isRetryOn, type RetryOn } from '../triage/retry.js';
 import { loadRowsFile, type DataRow } from '../data/rows.js';
@@ -68,6 +70,11 @@ Usage:
                            --format selenium-java|selenium-python|selenium-js|selenium-csharp|webdriverio|cypress|
                            playwright-ts|playwright-python|playwright-java|playwright-csharp (see --list-formats).
                            Writes the project file too (pom.xml, requirements.txt…) pinned to --framework-version.
+  healwright export --out <folder> --format project [--language java|typescript|python]
+                           [--framework selenium|playwright|appium] [--layout split|single] [--name <text>]
+                           [--package <java package>] [--overwrite]
+                           All tests as one complete code project: feature files, step definitions, locators,
+                           helpers and build files (docs/CODE_PROJECTS.md). Changed files are kept unless --overwrite.
   healwright upload <results.json> --upload <studio url> [--workspace <id>] [--token <token>]
   healwright lint [test files or folders...] [--fix] [--format text|json] [--max-warnings <n>]
   healwright desktop <record|import|code|doctor> ...   Windows desktop app tests (healwright desktop --help)
@@ -727,23 +734,34 @@ async function commentOnPullRequest(report: RunReport, exitCode: number, pull: P
 }
 
 async function exportCmd(args: string[], io: Io): Promise<number> {
-  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' }, format: { type: 'string' }, 'framework-version': { type: 'string' }, 'list-formats': { type: 'boolean' } } });
+  const { values, positionals } = parseArgs({ args, allowPositionals: true, strict: true, options: { ...common, out: { type: 'string' }, format: { type: 'string' }, 'framework-version': { type: 'string' }, 'list-formats': { type: 'boolean' },
+    language: { type: 'string' }, framework: { type: 'string' }, layout: { type: 'string' }, name: { type: 'string' }, package: { type: 'string' }, overwrite: { type: 'boolean' } } });
   if (values['list-formats']) {
     for (const t of EXPORT_TARGETS) io.out(`${t.id.padEnd(18)} ${t.label} (default version ${t.defaultVersion})`);
     io.out(`${'json'.padEnd(18)} healwright test files, for "healwright run" (the default)`);
+    io.out(`${'project'.padEnd(18)} One complete project: --language ${PROJECT_LANGUAGES.join('|')}, --framework ${PROJECT_FRAMEWORKS.join('|')}, --layout ${PROJECT_LAYOUTS.join('|')}`);
     return EXIT.OK;
   }
   if (!values.out) throw new ConfigError('export needs --out <folder>');
-  const format = values.format ?? 'json';
-  const target = format === 'json' ? undefined : exportTarget(format);
-  if (format !== 'json' && !target) throw new ConfigError(`Unknown --format "${format}". Use json or one of: ${EXPORT_FORMATS.join(', ')} (healwright export --list-formats)`);
+  const projectFlag = (['language', 'framework', 'layout', 'name', 'package', 'overwrite'] as const).find((k) => values[k] !== undefined);
+  const format = values.format ?? (projectFlag ? 'project' : 'json');
+  if (projectFlag && format !== 'project') throw new ConfigError(`--${projectFlag} is for --format project`);
+  const target = format === 'json' || format === 'project' ? undefined : exportTarget(format);
+  if (format !== 'json' && format !== 'project' && !target) throw new ConfigError(`Unknown --format "${format}". Use json, project or one of: ${EXPORT_FORMATS.join(', ')} (healwright export --list-formats)`);
   if (values['framework-version'] && !target) throw new ConfigError('--framework-version needs a code --format');
   let version = target?.defaultVersion;
   if (values['framework-version']) { try { version = checkVersion(values['framework-version']); } catch (e) { throw new ConfigError((e as Error).message); } }
+  let project: ProjectOptions | undefined;
+  if (format === 'project') { try { project = projectOptions(values); } catch (e) { throw new ConfigError((e as Error).message); } }
   const tenant = values.tenant ?? io.env.HEALWRIGHT_TENANT ?? 'default';
   const src = source(values, positionals, io, tenant);
-  const tests = filterTests(await src.load(), { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
+  const loaded = await src.load();
+  const tests = filterTests(loaded, { project: values.project, grep: values.grep, grepInvert: values['grep-invert'] });
   if (!tests.length) { io.err(`healwright: no tests found in ${src.describe()}`); return EXIT.CONFIG_ERROR; }
+  if (project) {
+    return exportCodeProject(tests.map((t) => t.test), loaded.map((t) => t.test), project, path.resolve(io.cwd, values.out), !!values.overwrite,
+      values['data-dir'] ? path.resolve(io.cwd, values['data-dir'], 'uploads') : undefined, io);
+  }
   if (target) return exportCode(tests.map((t) => t.test), target, version!, path.resolve(io.cwd, values.out), io);
   const files = exportTests(tests, path.resolve(io.cwd, values.out));
   for (const f of files) io.out(path.relative(io.cwd, f) || f);
@@ -755,6 +773,31 @@ async function exportCmd(args: string[], io: Io): Promise<number> {
   const uploads = tests.filter((t) => t.test.actions.some((a) => a.type === 'setInputFiles'));
   if (uploads.length) io.err(`healwright: note: ${uploads.length} test(s) upload files from the studio's data folder; those steps need the same files on the CI machine.`);
   io.out(`Exported ${files.length} test(s). Secrets are not included: set them as environment variables in CI.`);
+  return EXIT.OK;
+}
+
+/** Tests as one complete code project. Files someone changed since the last export stay as they are, unless --overwrite. */
+function exportCodeProject(picked: TestCase[], all: TestCase[], options: ProjectOptions, outDir: string, overwrite: boolean, uploads: string | undefined, io: Io): number {
+  const flows = new Map(all.filter((t) => t.kind === 'flow').map((t) => [t.id, t]));
+  const tests = picked.filter((t) => t.kind !== 'flow');
+  if (!tests.length) throw new ConfigError('Only shared steps were found. Export the tests that use them: the steps come with them.');
+  const p = exportProject({ ...options, tests, flows: (id) => flows.get(id), readUpload: uploads ? uploadReader(uploads) : undefined });
+  const changed = Object.entries(p.files).filter(([name, content]) => {
+    const file = path.join(outDir, name);
+    return existsSync(file) && !readFileSync(file).equals(Buffer.from(content));
+  }).map(([name]) => name);
+  if (changed.length && !overwrite) {
+    throw new ConfigError(`${path.relative(io.cwd, outDir) || outDir} already has ${changed.length} file(s) that differ from this export: ${changed.slice(0, 5).join(', ')}${changed.length > 5 ? '…' : ''}. Nothing was written. Use --overwrite to replace them, or another --out folder`);
+  }
+  for (const [name, content] of Object.entries(p.files)) {
+    const file = path.join(outDir, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    io.out(path.relative(io.cwd, file) || file);
+  }
+  for (const w of p.warnings) io.err(`healwright: ${w.test ? `${w.test}: ` : ''}${w.message}`);
+  io.out(`Exported ${p.stats.scenarios} test(s) as a ${options.language} project for ${options.framework}: ${p.stats.stepDefinitions} step definitions and ${p.stats.elements} locators. To run it:`);
+  for (const c of [`cd ${path.relative(io.cwd, outDir) || '.'}`, ...p.run]) io.out(`  ${c}`);
   return EXIT.OK;
 }
 

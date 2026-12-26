@@ -10,7 +10,7 @@ import { seedDemoHistory } from '../scripts/demo-dashboard.js';
 import { ROOT, TMP, type Server } from './helpers.js';
 
 const AXE = createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features', 'simple', 'simple/new'];
+const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features', 'export', 'simple', 'simple/new'];
 let server: Server;
 let base: string;
 

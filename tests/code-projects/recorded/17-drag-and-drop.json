@@ -1,0 +1,261 @@
+{
+ "id": "test-dnd",
+ "name": "17 drag and drop",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7oj1-7g-mj18",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/dnd.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dnd.html"
+   }
+  },
+  {
+   "id": "step-my3x7olc-7h-a3a8",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dnd.html",
+    "title": "Board",
+    "screenshot": "rec-my3x7oia-7f-ei6l-step-my3x7olc-7h-a3a8.jpg"
+   },
+   "type": "dragTo",
+   "target": {
+    "tagName": "SPAN",
+    "text": "Write tests",
+    "attributes": {
+     "id": "t1",
+     "class": "chip"
+    },
+    "selectors": [
+     {
+      "strategy": "text",
+      "value": "Write tests",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#t1",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "span.chip",
+      "score": 45,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#todo > span",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": false
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/section[1]/span[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": false
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 274,
+     "y": 98.4375,
+     "width": 96.65625,
+     "height": 28
+    }
+   },
+   "destination": {
+    "tagName": "SECTION",
+    "role": "region",
+    "accessibleName": "Done",
+    "attributes": {
+     "id": "done",
+     "aria-label": "Done",
+     "class": "zone"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "region",
+      "options": {
+       "name": "Done"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#done",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > section:nth-of-type(2)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/section[2]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "section.zone",
+      "score": 5,
+      "matchCount": 2,
+      "options": {
+       "nth": 1
+      },
+      "notes": [
+       "ambiguous (2 matches), index 1"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 192.4375,
+     "width": 760,
+     "height": 100
+    }
+   }
+  },
+  {
+   "id": "assert-1798259394184",
+   "type": "assert",
+   "assertion": {
+    "kind": "containsText",
+    "expected": "Write tests"
+   },
+   "target": {
+    "tagName": "SECTION",
+    "role": "region",
+    "accessibleName": "Done",
+    "text": "Write tests",
+    "attributes": {
+     "id": "done",
+     "aria-label": "Done",
+     "class": "zone"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "region",
+      "options": {
+       "name": "Done"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#done",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Write tests",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > section:nth-of-type(2)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/section[2]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "section.zone",
+      "score": 5,
+      "matchCount": 2,
+      "options": {
+       "nth": 1
+      },
+      "notes": [
+       "ambiguous (2 matches), index 1"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 192.4375,
+     "width": 760,
+     "height": 100
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dnd.html"
+   }
+  }
+ ]
+}

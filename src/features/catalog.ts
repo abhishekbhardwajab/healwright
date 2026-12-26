@@ -57,7 +57,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'environments', area: 'build', label: 'Environments', default: true, blurb: 'Run the same tests on dev, staging or production.', whenOff: 'Runs keep using the workspace\'s default environment.' },
   { id: 'network', area: 'build', label: 'Network rules', default: false, blurb: 'Block, fake or slow down requests the page makes.' },
   { id: 'doctor', area: 'build', label: 'Test doctor', default: true, blurb: 'Finds fragile or risky steps, with one-click fixes.' },
-  { id: 'export', area: 'build', label: 'Export to other frameworks', default: true, blurb: 'The same test as Selenium, Cypress, WebdriverIO and more.', whenOff: 'Playwright code stays available.' },
+  { id: 'export', area: 'build', label: 'Export as code', default: true, blurb: 'One test as Selenium, Cypress, WebdriverIO and more, or many tests as a complete Java, TypeScript or Python project.', whenOff: 'Playwright code stays available.' },
   { id: 'extension', area: 'build', label: 'Chrome extension recorder', default: false, blurb: 'Record in your own Chrome and save to this workspace.', whenOff: 'The extension can no longer save recordings here.' },
   { id: 'mcp', area: 'build', label: 'Company MCP servers', default: false, blurb: 'Call tools on your company\'s MCP servers in tests, and let the AI read context through them.', whenOff: 'Nothing is sent to MCP servers: MCP steps fail with a clear message and the planner cannot use them.' },
 

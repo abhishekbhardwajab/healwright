@@ -1,3 +1,4 @@
+import type { ProjectFramework, ProjectLanguage, ProjectLayout, ProjectPlan, ProjectWarning } from '@codeproject/types';
 import type { Action, ElementTarget, Execution, ExecutionOptions, TestCase } from '@model/actions';
 import type { FeatureId, WorkspaceFeaturesView } from '@features/catalog';
 import type { A11yViolation } from '@a11y/types';
@@ -37,6 +38,8 @@ export interface Me { mode: 'none' | 'local' | 'sso' | 'proxy'; user: PublicUser
 export interface Member { workspaceId: string; userId: string; role: Role; addedAt: number; user: PublicUser }
 export interface CodegenResult { code: string; language: string; editorLanguage?: string; fileName?: string; warnings?: string[] }
 export interface ExportFormat { id: string; label: string; framework: string; language: string; editorLanguage: string; version: string }
+export interface CodeProjectChoice { testIds: string[]; language: ProjectLanguage; framework: ProjectFramework; layout: ProjectLayout; name?: string; package?: string }
+export interface CodeProjectView { folder: string; files: Array<{ path: string; content?: string; size?: number }>; warnings: ProjectWarning[]; stats: ProjectPlan['stats']; run: string[] }
 export interface Comment { id: string; workspaceId: string; testId: string; stepId?: string; authorId: string; body: string; createdAt: number; editedAt?: number; resolved?: boolean; resolvedBy?: string; author: PublicUser }
 export interface ActivityEvent { id: string; workspaceId: string | null; actorId: string; action: string; targetType?: string; targetId?: string; testId?: string; at: number; details?: Record<string, string | number | boolean | null>; actor: { id: string; name: string } }
 export interface ApiToken { id: string; name?: string; createdAt: number; lastUsedAt?: number }
@@ -151,6 +154,16 @@ export const api = {
   deleteTest: (id: string) => call('DELETE', `/api/tests/${id}`),
   cloneTest: (id: string) => call<TestCase>('POST', `/api/tests/${id}/clone`),
   codegen: (test: Partial<TestCase>, format?: string) => call<CodegenResult>('POST', '/api/codegen', { test, format }),
+  /** The files of a code project made from these tests. */
+  codeProject: (ws: string, choice: CodeProjectChoice) => call<CodeProjectView>('POST', `/api/workspaces/${encodeURIComponent(ws)}/code-project`, choice),
+  downloadCodeProject: async (ws: string, choice: CodeProjectChoice) => {
+    const res = await fetch(`/api/workspaces/${encodeURIComponent(ws)}/code-project/zip`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(choice) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? res.statusText);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a');
+    a.href = url; a.download = res.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1] ?? 'project.zip'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
   exportFormats: () => call<ExportFormat[]>('GET', '/api/export-formats'),
   approveSnapshot: (executionId: string, stepIndex: number) => call<{ ok: true }>('POST', `/api/executions/${executionId}/steps/${stepIndex}/approve-snapshot`),
   run: (id: string, options: ExecutionOptions, liveSessionId?: string) => call<{ executionId: string }>('POST', `/api/tests/${id}/run`, { options, liveSessionId }),

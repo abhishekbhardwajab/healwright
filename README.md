@@ -17,6 +17,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🔌 | [API steps](#api-steps) | HTTP requests with checks inside a UI test, sharing the page's cookies; pass values to later steps | [API_STEPS.md](docs/API_STEPS.md) |
 | 🌐 | [Cross-browser replay](#cross-browser-replay) | Replay the same recorded test in Chromium, Firefox and WebKit, in the studio and in CI | [CROSS_BROWSER.md](docs/CROSS_BROWSER.md) |
 | 🔌 | [Replay over WebDriver](#replay-over-webdriver) | Run recorded tests on any Selenium-compatible grid, device cloud or driver, in the browsers and versions it offers | [WEBDRIVER.md](docs/WEBDRIVER.md) |
+| 📦 | [Export a complete code project](#export-a-complete-code-project) | Recorded tests as a project your team owns: feature files, step definitions, locators and helpers in Java, TypeScript or Python, for Selenium, Playwright or Appium | [CODE_PROJECTS.md](docs/CODE_PROJECTS.md) |
 | 🔀 | [Export to other frameworks](#export-to-other-frameworks) | The same test as Selenium (Java, Python, JS, C#), WebdriverIO, Cypress or Playwright (TS, Python, Java, C#) code, with the framework version pinned | [FRAMEWORKS.md](docs/FRAMEWORKS.md) |
 | 📸 | [Visual snapshots](#visual-snapshots) | Screenshot checks against approved baselines, side-by-side diff review, AI tells real changes from noise | [VISUAL.md](docs/VISUAL.md) |
 | ✨ | [AI self-healing](#ai-self-healing-and-prompt-editing) | Broken locators fixed during the run, every fix shown for review; edit tests in plain English | [ARCHITECTURE.md §8](docs/ARCHITECTURE.md#8-ai-self-healing-and-prompt-editing) |
@@ -129,6 +130,12 @@ Record once, replay in **Chromium, Firefox and WebKit** (Safari's engine). Pick 
 ### Export to other frameworks
 
 Your team runs Selenium, WebdriverIO or Cypress? The **Code** tab's **Export as** picker shows the same test as **Selenium** (Java, Python, JavaScript, C#), **WebdriverIO**, **Cypress** or **Playwright** for TypeScript, Python, Java and .NET. `healwright export --format selenium-java --framework-version 4.21.0` writes a whole folder plus the `pom.xml` (or `requirements.txt`, `package.json`, `.csproj`) pinned to that version. Exports wait for elements like Playwright does, read secrets from the environment, follow tabs, frames and dialogs, and say at the top of the file what could not be exported. CI runs the exported recordings in every one of those frameworks. See **[docs/FRAMEWORKS.md](docs/FRAMEWORKS.md)**.
+
+### Export a complete code project
+
+**Export as code** turns the tests you pick into a project that runs without healwright: Gherkin **feature files**, **step definitions**, a file of **locators** per page, and **helpers** with their dependencies. Choose Java, TypeScript or Python, and Selenium, Playwright or Appium. Changing the framework leaves the features and steps as they are. See the files before you download the zip, or use `healwright export --format project --language java --framework selenium --out shop-tests`. See **[docs/CODE_PROJECTS.md](docs/CODE_PROJECTS.md)**.
+
+![The export page with the files of a Java project](docs/screenshots/export-project.png)
 
 ### Replay over WebDriver
 
@@ -701,6 +708,7 @@ src/exceptions/, src/triage/  what happens when a step fails; why a test failed 
 src/lint/, src/bugscore/      test doctor; bug-catching score
 src/mobile/, src/grid/        mobile emulation and Appium; WebDriver and Playwright grid
 src/codegen/export/           exporters for Selenium, WebdriverIO, Cypress and Playwright in other languages
+src/codegen/project/          recorded tests as a complete code project (Java, TypeScript, Python; Selenium, Playwright, Appium)
 src/scripts/, src/monitor/    script suites and schedules; synthetic monitors and agents
 src/sitecheck/                website check-up of the simple view
 src/agentqa/, src/faults/     AI agent testing, judges and jury; fault server

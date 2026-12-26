@@ -1,0 +1,537 @@
+{
+ "id": "test-spa",
+ "name": "08 SPA navigation",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7cjm-2x-7cyj",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/spa.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html"
+   }
+  },
+  {
+   "id": "step-my3x7cls-2y-0isr",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html",
+    "title": "SPA"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "A",
+    "role": "link",
+    "accessibleName": "About",
+    "text": "About",
+    "attributes": {
+     "href": "/about"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "link",
+      "options": {
+       "name": "About"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "About",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "a[href=\"/about\"]",
+      "score": 50,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > nav > a:nth-of-type(2)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/nav[1]/a[2]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 316.828125,
+     "y": 24,
+     "width": 45.125,
+     "height": 20
+    }
+   },
+   "signals": {
+    "navigation": {
+     "url": "http://app.example/fixtures/spa.html?r=about"
+    }
+   }
+  },
+  {
+   "id": "step-my3x7cmn-2z-1r7c",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html?r=about",
+    "title": "SPA",
+    "screenshot": "rec-my3x7ciu-2w-va8h-step-my3x7cmn-2z-1r7c.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Load team",
+    "text": "Load team",
+    "attributes": {
+     "id": "b553106",
+     "class": "css-6pxm3i"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Load team"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Load team",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#b553106",
+      "score": 35,
+      "matchCount": 1,
+      "notes": [
+       "id looks generated"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#view > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/main[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 129.875,
+     "width": 90.984375,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "assert-1798259379471",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Ada"
+   },
+   "target": {
+    "tagName": "LI",
+    "role": "listitem",
+    "text": "Ada",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "text",
+      "value": "Ada",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#team > li:nth-of-type(1)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/main[1]/ul[1]/li[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "role",
+      "value": "listitem",
+      "score": 5,
+      "matchCount": 2,
+      "notes": [
+       "no accessible name",
+       "ambiguous (2 matches), index 0"
+      ],
+      "options": {
+       "nth": 0
+      },
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 300,
+     "y": 180.875,
+     "width": 720,
+     "height": 20
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html?r=about"
+   }
+  },
+  {
+   "id": "step-my3x7dj2-30-kwr0",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html?r=about",
+    "title": "SPA"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "A",
+    "role": "link",
+    "accessibleName": "Contact",
+    "text": "Contact",
+    "attributes": {
+     "href": "/contact"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "link",
+      "options": {
+       "name": "Contact"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Contact",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": false
+     },
+     {
+      "strategy": "css",
+      "value": "a[href=\"/contact\"]",
+      "score": 50,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > nav > a:nth-of-type(3)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/nav[1]/a[3]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 373.953125,
+     "y": 24,
+     "width": 59.40625,
+     "height": 20
+    }
+   },
+   "signals": {
+    "navigation": {
+     "url": "http://app.example/fixtures/spa.html?r=contact"
+    }
+   }
+  },
+  {
+   "id": "step-my3x7dk8-32-fhjm",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html?r=contact",
+    "title": "SPA"
+   },
+   "type": "fill",
+   "target": {
+    "tagName": "TEXTAREA",
+    "role": "textbox",
+    "accessibleName": "Message",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Message"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Message",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#view > label > textarea",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/main[1]/label[1]/textarea[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 333.296875,
+     "y": 125.875,
+     "width": 198,
+     "height": 46
+    }
+   },
+   "value": "Hi there"
+  },
+  {
+   "id": "step-my3x7dlc-3a-oqx7",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html?r=contact",
+    "title": "SPA",
+    "screenshot": "rec-my3x7ciu-2w-va8h-step-my3x7dlc-3a-oqx7.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Send message",
+    "text": "Send message",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Send message"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Send message",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#view > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/main[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 183.875,
+     "width": 116.921875,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "assert-1798259379934",
+   "type": "assert",
+   "assertion": {
+    "kind": "visible"
+   },
+   "target": {
+    "tagName": "P",
+    "text": "Thanks!",
+    "attributes": {
+     "id": "sent"
+    },
+    "selectors": [
+     {
+      "strategy": "css",
+      "value": "#sent",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Thanks!",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#view > p",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/main[1]/p[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 234.875,
+     "width": 760,
+     "height": 20
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/spa.html?r=contact"
+   }
+  }
+ ]
+}

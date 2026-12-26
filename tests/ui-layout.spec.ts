@@ -13,7 +13,7 @@ import { FEATURES } from '../src/features/catalog.js';
 import { seedDemoHistory } from '../scripts/demo-dashboard.js';
 import { ROOT, TMP, type Server } from './helpers.js';
 
-const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features', 'simple', 'simple/new'];
+const PAGES = ['studio', 'start', 'dashboard', 'tests', 'planner', 'flows', 'environments', 'network', 'runs', 'scripts', 'agents', 'monitors', 'grid', 'ci', 'bugs', 'logs', 'readiness', 'exceptions', 'defects', 'ai', 'mcp', 'features', 'export', 'simple', 'simple/new'];
 const SIZES = [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 1024, height: 768 }, { width: 800, height: 700 }];
 
 let server: Server;
