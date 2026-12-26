@@ -330,7 +330,9 @@ test.describe('studio and agents', () => {
     hook.hits = [];
     const r1 = await waitRun(c, (await c.post(`${W}/monitors/${m.json.id}/runs`)).json.id);
     expect(r1.status).toBe('failed');
-    expect(r1.locations[0].breaches![0]).toMatch(/Load p95 1\d\d ms is over the 50 ms budget/);
+    // The page takes at least 120 ms; how much longer depends on the machine.
+    const p95 = /^Load p95 (\d+) ms is over the 50 ms budget/.exec(r1.locations[0].breaches![0])?.[1];
+    expect(Number(p95)).toBeGreaterThanOrEqual(110);
     await expect.poll(() => hook.hits.length).toBe(1);
     const sent = JSON.parse(hook.hits[0].body);
     expect(sent.kind).toBe('monitor.run');
