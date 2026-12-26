@@ -12,6 +12,7 @@
     "metrics": "tsx tests/summarize-metrics.ts",
     "healwright": "node bin/healwright.mjs",
     "demo:dashboard": "tsx scripts/demo-dashboard.ts",
+    "export-matrix": "tsx scripts/export-matrix.ts",
     "build:extension": "tsx scripts/build-extension.ts",
     "demo:screenshots": "tsx scripts/demo-screenshots.ts",
     "load-test": "tsx scripts/load-test.ts",

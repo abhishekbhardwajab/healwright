@@ -1,0 +1,250 @@
+{
+ "id": "test-popup",
+ "name": "18 new tab",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7pav-7k-onpw",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/popup.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/popup.html"
+   }
+  },
+  {
+   "id": "step-my3x7pd2-7l-bqtx",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/popup.html",
+    "title": "Docs"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "A",
+    "role": "link",
+    "accessibleName": "Open help center",
+    "text": "Open help center",
+    "attributes": {
+     "href": "popup-target.html"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "link",
+      "options": {
+       "name": "Open help center"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Open help center",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "a[href=\"popup-target.html\"]",
+      "score": 50,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > a",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/a[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 84.4375,
+     "width": 130.625,
+     "height": 20
+    }
+   },
+   "signals": {
+    "popup": "page1"
+   }
+  },
+  {
+   "id": "step-my3x7pn8-7m-max8",
+   "timestamp": 0,
+   "pageAlias": "page1",
+   "metadata": {
+    "url": "http://app.example/fixtures/popup-target.html",
+    "title": "Help center",
+    "screenshot": "rec-my3x7pa2-7j-w131-step-my3x7pn8-7m-max8.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Was this helpful?",
+    "text": "Was this helpful?",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "css",
+      "value": "body > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Was this helpful?"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": false,
+      "notes": [
+       "Playwright matched 0 element(s) at record time; demoted"
+      ]
+     },
+     {
+      "strategy": "text",
+      "value": "Was this helpful?",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": false,
+      "notes": [
+       "Playwright matched 0 element(s) at record time; demoted"
+      ]
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 88.4375,
+     "width": 129,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "assert-1798259395550",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Thanks for your feedback"
+   },
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Thanks for your feedback",
+    "text": "Thanks for your feedback",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Thanks for your feedback"
+      },
+      "score": 50,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Thanks for your feedback",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 88.4375,
+     "width": 178.390625,
+     "height": 31
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page1",
+   "metadata": {
+    "url": "http://app.example/fixtures/popup-target.html"
+   }
+  }
+ ]
+}

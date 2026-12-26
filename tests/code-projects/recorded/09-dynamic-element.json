@@ -1,0 +1,319 @@
+{
+ "id": "test-dynamic-delay",
+ "name": "09 dynamic element",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7ezk-3d-dmvl",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/search.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/search.html"
+   }
+  },
+  {
+   "id": "step-my3x7f21-3f-e66u",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/search.html",
+    "title": "Search"
+   },
+   "type": "fill",
+   "target": {
+    "tagName": "INPUT",
+    "role": "searchbox",
+    "accessibleName": "Search products",
+    "inputType": "search",
+    "attributes": {
+     "id": "q",
+     "type": "search",
+     "placeholder": "Search products",
+     "aria-label": "Search products"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "searchbox",
+      "options": {
+       "name": "Search products"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Search products",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "placeholder",
+      "value": "Search products",
+      "score": 80,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#q",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > input",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/input[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 87.4375,
+     "width": 197,
+     "height": 32
+    }
+   },
+   "value": "hat"
+  },
+  {
+   "id": "step-my3x7f34-3i-4z1n",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/search.html",
+    "title": "Search",
+    "screenshot": "rec-my3x7eys-3c-hqib-step-my3x7f34-3i-4z1n.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Search",
+    "text": "Search",
+    "attributes": {
+     "id": "go"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Search"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Search",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#go",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 461.5,
+     "y": 88.4375,
+     "width": 70.234375,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "step-my3x7fp8-3j-6mdc",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/search.html",
+    "title": "Search",
+    "screenshot": "rec-my3x7eys-3c-hqib-step-my3x7fp8-3j-6mdc.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "H3",
+    "role": "heading",
+    "accessibleName": "Red hat",
+    "text": "Red hat",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "heading",
+      "options": {
+       "name": "Red hat"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Red hat",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#results > li:nth-of-type(2) > h3",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/ul[1]/li[2]/h3[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 311,
+     "y": 334.59375,
+     "width": 698,
+     "height": 23
+    }
+   }
+  },
+  {
+   "id": "assert-1798259382669",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "2 results"
+   },
+   "target": {
+    "tagName": "P",
+    "text": "2 results",
+    "attributes": {
+     "id": "count"
+    },
+    "selectors": [
+     {
+      "strategy": "css",
+      "value": "#count",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "2 results",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > p:nth-of-type(1)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/p[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 139.4375,
+     "width": 760,
+     "height": 20
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/search.html"
+   }
+  }
+ ]
+}

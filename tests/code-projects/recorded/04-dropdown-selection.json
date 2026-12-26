@@ -1,0 +1,242 @@
+{
+ "id": "test-dropdown",
+ "name": "04 dropdown selection",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x78tv-23-f184",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/form.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html"
+   }
+  },
+  {
+   "id": "step-my3x78wu-24-qzn3",
+   "type": "select",
+   "target": {
+    "tagName": "SELECT",
+    "role": "combobox",
+    "accessibleName": "Country",
+    "text": "Choose…CanadaIndiaUnited States",
+    "attributes": {
+     "id": "country",
+     "name": "country"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "combobox",
+      "options": {
+       "name": "Country"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Country",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#country",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "select[name=\"country\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#f > select",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/select[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 236.4375,
+     "width": 119,
+     "height": 32
+    }
+   },
+   "values": [
+    "in"
+   ],
+   "labels": [
+    "India"
+   ],
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html",
+    "title": "Register"
+   }
+  },
+  {
+   "id": "step-my3x78xr-25-axoq",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html",
+    "title": "Register",
+    "screenshot": "rec-my3x78t3-22-yq2s-step-my3x78xr-25-axoq.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Create account",
+    "text": "Create account",
+    "attributes": {
+     "type": "submit"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Create account"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Create account",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#f > div > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/div[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 574.03125,
+     "width": 118.390625,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "assert-1798259373901",
+   "type": "assert",
+   "assertion": {
+    "kind": "containsText",
+    "expected": "\"country\":\"in\""
+   },
+   "target": {
+    "tagName": "PRE",
+    "attributes": {
+     "id": "out",
+     "data-testid": "summary"
+    },
+    "selectors": [
+     {
+      "strategy": "testid",
+      "value": "summary",
+      "score": 100,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#out",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > pre",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/pre[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 622.03125,
+     "width": 760,
+     "height": 15
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html"
+   }
+  }
+ ]
+}

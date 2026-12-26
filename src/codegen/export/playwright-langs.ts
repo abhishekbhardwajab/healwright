@@ -17,7 +17,7 @@ const keyName = (k: KeySpec) => [...k.modifiers, k.key === 'Space' ? ' ' : k.key
 
 type RootKind = 'Page' | 'Locator' | 'FrameLocator';
 
-interface Lang {
+export interface Lang {
   /** Locator method call for one candidate, on a root of the given kind. */
   candidate(sel: SelectorCandidate, root: RootKind): string;
   filterHasText(t: string): string;
@@ -25,7 +25,7 @@ interface Lang {
   contentFrame: string;
 }
 
-function locatorWith(lang: Lang, rootExpr: string, t: ElementTarget): string {
+export function locatorWith(lang: Lang, rootExpr: string, t: ElementTarget): string {
   let expr = rootExpr;
   let kind: RootKind = 'Page';
   const one = (sel: SelectorCandidate): void => {
@@ -50,7 +50,7 @@ const ROLE_ENUM = (role: string) => role.replace(/[^a-z]/gi, '').toUpperCase();
 const ROLE_ENUM_CS = (role: string) => { const r = role.replace(/[^a-z]/gi, '').toLowerCase(); return r ? r[0].toUpperCase() + r.slice(1) : 'Generic'; };
 
 // ---------------------------------------------------------------- Python
-const py: Lang = {
+export const playwrightPyLang: Lang = {
   candidate(sel) {
     const o = sel.options ?? {};
     const exact = o.exact ? ', exact=True' : '';
@@ -73,7 +73,7 @@ const py: Lang = {
 
 export function playwrightPython(): Dialect {
   let cur = 'page';
-  const L = (el: El) => locatorWith(py, pageVar(cur), el.target);
+  const L = (el: El) => locatorWith(playwrightPyLang, pageVar(cur), el.target);
   const val = (parts: ValuePart[]) => parts.map((p) => ('lit' in p ? s(p.lit) : `os.environ.get(${s(p.env)}, ${s(p.fallback ?? '')})`)).join(' + ') || '""';
   return {
     recordedLocators: true,
@@ -172,7 +172,7 @@ export function playwrightPython(): Dialect {
 }
 
 // ---------------------------------------------------------------- Java
-const java: Lang = {
+export const playwrightJavaLang: Lang = {
   candidate(sel, root) {
     const o = sel.options ?? {};
     const opt = (cls: string, parts: string[]) => (parts.length ? `, new ${root}.${cls}()${parts.join('')}` : '');
@@ -196,7 +196,7 @@ const java: Lang = {
 
 export function playwrightJava(): Dialect {
   let cur = 'page';
-  const L = (el: El) => locatorWith(java, pageVar(cur), el.target);
+  const L = (el: El) => locatorWith(playwrightJavaLang, pageVar(cur), el.target);
   const val = (parts: ValuePart[]) => parts.map((p) => ('lit' in p ? s(p.lit) : `env(${s(p.env)}, ${s(p.fallback ?? '')})`)).join(' + ') || '""';
   const P = () => pageVar(cur);
   return {

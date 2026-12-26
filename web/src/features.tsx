@@ -15,7 +15,7 @@ export const useFeatures = () => useContext(FeatureContext);
 /** The switch behind each page. Pages that are not listed are always there. */
 export const PAGE_FEATURE: Partial<Record<Page, FeatureId>> = {
   start: 'start', planner: 'planner', scripts: 'scripts', dashboard: 'dashboard', ci: 'ci', bugs: 'bugs', environments: 'environments', flows: 'flows',
-  network: 'network', grid: 'grid', exceptions: 'exceptions', defects: 'defects', logs: 'logs', monitors: 'monitors', ai: 'ai', agents: 'agents', readiness: 'readiness', mcp: 'mcp',
+  network: 'network', grid: 'grid', exceptions: 'exceptions', defects: 'defects', logs: 'logs', monitors: 'monitors', ai: 'ai', agents: 'agents', readiness: 'readiness', mcp: 'mcp', export: 'export',
 };
 
 /**

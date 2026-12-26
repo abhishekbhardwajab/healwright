@@ -39,7 +39,7 @@ Some features need others: turning on AI jury also turns on AI model and AI agen
 | Environments | `environments` | On | Run the same tests on dev, staging or production. | Runs keep using the workspace's default environment. |
 | Network rules | `network` | Off | Block, fake or slow down requests the page makes. |  |
 | Test doctor | `doctor` | On | Finds fragile or risky steps, with one-click fixes. |  |
-| Export to other frameworks | `export` | On | The same test as Selenium, Cypress, WebdriverIO and more. | Playwright code stays available. |
+| Export as code | `export` | On | One test as Selenium, Cypress, WebdriverIO and more, or many tests as a complete Java, TypeScript or Python project. | Playwright code stays available. |
 | Chrome extension recorder | `extension` | Off | Record in your own Chrome and save to this workspace. | The extension can no longer save recordings here. |
 | Company MCP servers | `mcp` | Off | Call tools on your company's MCP servers in tests, and let the AI read context through them. | Nothing is sent to MCP servers: MCP steps fail with a clear message and the planner cannot use them. |
 

@@ -1,0 +1,232 @@
+{
+ "id": "test-upload",
+ "name": "11 file upload",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7hwt-43-bft5",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/form.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html"
+   }
+  },
+  {
+   "id": "step-my3x7hz7-45-zcb9",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html",
+    "title": "Register"
+   },
+   "type": "setInputFiles",
+   "target": {
+    "tagName": "INPUT",
+    "accessibleName": "Resume",
+    "inputType": "file",
+    "attributes": {
+     "id": "cv",
+     "name": "resume",
+     "type": "file"
+    },
+    "selectors": [
+     {
+      "strategy": "label",
+      "value": "Resume",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#cv",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "input[name=\"resume\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#f > input:nth-of-type(3)",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/input[3]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 536.03125,
+     "width": 277,
+     "height": 34
+    }
+   },
+   "files": [
+    "resume.txt"
+   ],
+   "filePaths": [
+    "uploads/resume.txt"
+   ]
+  },
+  {
+   "id": "step-my3x7i03-46-k5w7",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html",
+    "title": "Register",
+    "screenshot": "rec-my3x7hvz-42-crcb-step-my3x7i03-46-k5w7.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Create account",
+    "text": "Create account",
+    "attributes": {
+     "type": "submit"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Create account"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Create account",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#f > div > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/form[1]/div[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 574.03125,
+     "width": 118.390625,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "assert-1798259385632",
+   "type": "assert",
+   "assertion": {
+    "kind": "containsText",
+    "expected": "\"resume\":\"resume.txt\""
+   },
+   "target": {
+    "tagName": "PRE",
+    "attributes": {
+     "id": "out",
+     "data-testid": "summary"
+    },
+    "selectors": [
+     {
+      "strategy": "testid",
+      "value": "summary",
+      "score": 100,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#out",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > pre",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/pre[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 622.03125,
+     "width": 760,
+     "height": 15
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/form.html"
+   }
+  }
+ ]
+}

@@ -74,6 +74,7 @@ import { toolBlocked } from '../mcp/tools.js';
 import { runFromExecution } from '../insights/history.js';
 import { mountIntegrationRoutes } from './integrations.js';
 import { environmentForRun, mountEnvironmentRoutes } from './environments.js';
+import { mountCodeProjectRoutes } from './code-project.js';
 import { exceptionPolicyForRun, exceptionRulesOr400, mountExceptionRoutes, workspaceFlows } from './exceptions.js';
 import { resolveRecoveryFlows } from '../flows/resolve.js';
 import { applyEnvironment } from '../envs/apply.js';
@@ -759,6 +760,7 @@ export async function startServer(cfg: ServerConfig) {
   });
   mountEnvironmentRoutes(app, { store, access, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', broadcastTo });
   mountExceptionRoutes(app, { store, access, wrap, who, broadcastTo });
+  mountCodeProjectRoutes(app, { store, access, wrap, who, uploadsDir });
   mountFlowRoutes(app, { store, access, wrap, who, broadcastTo, pushTest: (t) => pushTest(t), sessions: flowSessions });
   mountBugRoutes(app, { store, access, features, wrap, who, keys: secretKeys, tenant: cfg.tenant ?? 'default', http: outbound, publicUrl: ic?.publicUrl,
     finishedRun: (id) => { const e = runs.get(id)?.execution; return e && e.status !== 'running' && e.status !== 'queued' ? e : undefined; },
