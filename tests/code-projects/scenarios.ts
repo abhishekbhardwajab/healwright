@@ -10,6 +10,8 @@ import type { Action, ElementTarget, NetworkRule, SelectorCandidate, TestCase } 
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOADS = path.join(HERE, 'uploads');
+/** A path that can go into JSON as it is, on Windows too. */
+export const slashes = (p: string) => p.split(path.sep).join('/');
 /** Address in the saved tests; replaced by the running app's. */
 export const SITE = 'http://app.example';
 /** The secret the scenarios use. */
@@ -170,5 +172,5 @@ export function recordedScenarios(): Scenario[] {
 
 /** The same tests for an app that runs somewhere else. */
 export function atAddress<T>(v: T, url: string): T {
-  return JSON.parse(JSON.stringify(v).split(SITE).join(url).split('"uploads/').join(`"${UPLOADS}/`)) as T;
+  return JSON.parse(JSON.stringify(v).split(SITE).join(url).split('"uploads/').join(`"${slashes(UPLOADS)}/`)) as T;
 }

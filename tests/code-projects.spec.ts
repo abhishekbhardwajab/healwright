@@ -20,7 +20,7 @@ import { uploadReader } from '../src/codegen/project/uploads.js';
 import type { ElementTarget, TestCase } from '../src/model/actions.js';
 import { closeBrowser } from '../src/recorder/browser.js';
 import { startServer } from '../src/server/index.js';
-import { appScenarios, by, NASTY, recordedScenarios, sharedSteps, step, UPLOADS, writtenScenarios } from './code-projects/scenarios.js';
+import { appScenarios, by, NASTY, recordedScenarios, sharedSteps, slashes, step, UPLOADS, writtenScenarios } from './code-projects/scenarios.js';
 import { bootServer, record, ROOT, settle, TMP, type Server } from './helpers.js';
 
 const flows = sharedSteps();
@@ -234,7 +234,7 @@ test.describe('studio', () => {
     base = `http://localhost:${server.port}`;
     mkdirSync(path.join(dataDir, 'uploads/x'), { recursive: true });
     writeFileSync(path.join(dataDir, 'uploads/x/resume.txt'), readFileSync(path.join(UPLOADS, 'resume.txt')));
-    const inUploads = (t: TestCase) => JSON.parse(JSON.stringify(t).split('"uploads/').join(`"${path.join(dataDir, 'uploads/x')}/`)) as TestCase;
+    const inUploads = (t: TestCase) => JSON.parse(JSON.stringify(t).split('"uploads/').join(`"${slashes(path.join(dataDir, 'uploads/x'))}/`)) as TestCase;
     for (const t of [...tests, ...flows]) server.store.saveTest({ ...inUploads(t), projectId: 'default' });
   });
   test.afterAll(async () => { await server?.close(); });
