@@ -344,6 +344,21 @@ test('14 replay after page refresh', async () => {
   finish('14 replay after refresh', expected, s, t, ex);
 });
 
+test('typing just before a reload or a new address is recorded before it, however slow recording is', async () => {
+  const s = await record(ctx.dataDir, async (page, s) => {
+    // Each event takes a moment, as on a busy machine, so keystrokes are still waiting when the page is left.
+    const slow = s as unknown as { enrich: (...a: unknown[]) => Promise<unknown> };
+    const enrich = slow.enrich.bind(s);
+    slow.enrich = async (...a) => { await new Promise((r) => setTimeout(r, 150)); return enrich(...a); };
+    await s.navigate(`${ctx.base}/dynamic.html`);
+    await page.getByLabel('Work email').click(); await page.keyboard.type('first');
+    await s.history('reload');
+    await page.getByLabel('Work email').click(); await page.keyboard.type('second');
+    await s.navigate(`${ctx.base}/index.html`);
+  });
+  expect(s.actions.map((a) => (a.type === 'fill' ? a.value : a.type))).toEqual(['navigate', 'first', 'reload', 'second', 'navigate']);
+});
+
 test('15 replay after DOM restructuring', async () => {
   const s = await record(ctx.dataDir, async (page, s) => {
     await s.navigate(`${ctx.base}/dynamic.html?v=1`);

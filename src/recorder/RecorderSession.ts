@@ -422,6 +422,7 @@ export class RecorderSession extends EventEmitter {
       this.nextAlias = this.activeAlias;
       await this.context.newPage();
     }
+    await this.queue; // what was done on the page so far comes before leaving it
     const page = this.page;
     this.expectingNav = true;
     try {
@@ -431,6 +432,7 @@ export class RecorderSession extends EventEmitter {
   }
 
   async history(kind: 'goBack' | 'goForward' | 'reload') {
+    await this.queue; // as in navigate()
     const page = this.page;
     this.expectingNav = true;
     try {
