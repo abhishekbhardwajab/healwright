@@ -87,6 +87,7 @@ export class Ui {
   private cookieHost = '';
   /** What to do with the next dialog; undefined = none expected. */
   private nextDialog?: { accept: boolean; answer?: string };
+  private lastAction = 0;
 
   // ---------------------------------------------------------------- start and stop
 
@@ -200,11 +201,11 @@ export class Ui {
     if (!found.length && el.shadow) found = await this.inShadowDom(el.by);
 //#else
     if (!this.nativeApp) {
-      await d.switchToFrame(null);
+      await d.switchFrame(null);
       for (const frame of el.frames) {
         const [found] = await this.query(frame);
         if (!found) throw new NotReady('its frame is not on the page');
-        await d.switchToFrame(reference(found));
+        await d.switchFrame(reference(found) as never); // the protocol's way to name an element
       }
     }
     let found = await this.query(el.by);
@@ -271,6 +272,7 @@ export class Ui {
         await sleep(100);
       }
     }
+    this.lastAction = Date.now();
     await this.answerDialog();
   }
 
@@ -295,7 +297,7 @@ export class Ui {
 //#if selenium
     return (await this.driver()).executeScript<T>(js, ...args);
 //#else
-    return (await (await this.driver()).executeScript(js, args)) as T;
+    return (await (await this.driver()).executeScript(js, args as object[])) as T;
 //#endif
   }
 
@@ -342,6 +344,7 @@ export class Ui {
   /** Opens an address. "/login" is a page of BASE_URL. */
   async open(address: string): Promise<void> {
     const url = this.fullAddress(address);
+    await this.settle();
 //#if selenium
     await (await this.driver()).get(url);
     if (await this.addWaitingCookies()) await (await this.driver()).get(url);
@@ -349,6 +352,14 @@ export class Ui {
     await (await this.driver()).navigateTo(url);
     if (await this.addWaitingCookies()) await (await this.driver()).navigateTo(url);
 //#endif
+  }
+
+  /** A click may just have started to load a page (signing in, for example): let that finish first. */
+  private async settle(): Promise<void> {
+    const since = Date.now() - this.lastAction;
+    if (since > 300) return;
+    await sleep(300 - since);
+    await this.waitForPage();
   }
 
   fullAddress(address: string): string {
@@ -564,7 +575,7 @@ export class Ui {
   }
 
   private async property(e: Found, name: string): Promise<string | null> {
-    return (await this.driver()).getElementProperty(e, name);
+    return (await (await this.driver()).getElementProperty(e, name)) as string | null;
   }
 
   private async attribute(e: Found, name: string): Promise<string | null> {

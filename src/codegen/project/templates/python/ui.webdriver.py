@@ -70,6 +70,7 @@ class Ui:
         self._cookies_to_add = {}
         self._cookie_host = None
         self._next_dialog = None  # what to do with the next dialog: (accept, answer)
+        self._last_action = 0
 ##if selenium
         self._window = (1280, 800)
         self._device = None
@@ -198,6 +199,7 @@ class Ui:
                     reason = re.split(r"\n|;? For documentation on this error", e.msg or type(e).__name__)[0]
                     raise AssertionError(f"Could not {what} {el} within {self._timeout:g} s: {reason}") from e
                 time.sleep(0.1)
+        self._last_action = time.monotonic()
         self._answer_dialog()
 
     def _eventually(self, what, check, actual=lambda: None):
@@ -245,9 +247,17 @@ class Ui:
     def open(self, address):
         """Opens an address. "/login" is a page of BASE_URL."""
         url = self.full_address(address)
+        self._settle()
         self._driver.get(url)
         if self._add_waiting_cookies():
             self._driver.get(url)
+
+    def _settle(self):
+        """A click may just have started to load a page (signing in, for example): let that finish first."""
+        since = time.monotonic() - self._last_action
+        if self._browser and since < 0.3:
+            time.sleep(0.3 - since)
+            self.wait_for_page()
 
     def full_address(self, address):
         if not address.startswith("/"):

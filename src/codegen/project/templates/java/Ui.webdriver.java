@@ -38,9 +38,12 @@ import org.openqa.selenium.remote.LocalFileDetector;
 import org.openqa.selenium.remote.DesiredCapabilities;
 //#endif
 import org.openqa.selenium.interactions.Actions;
+import org.openqa.selenium.interactions.Interactive;
 import org.openqa.selenium.interactions.PointerInput;
 import org.openqa.selenium.interactions.Sequence;
+//#if selenium
 import org.openqa.selenium.remote.RemoteWebDriver;
+//#endif
 //#if appium
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -84,6 +87,7 @@ public class Ui {
     private String cookieHost;
     /** What to do with the next dialog: null = none expected. */
     private Boolean acceptDialog;
+    private long lastAction;
     private String dialogAnswer;
     //#if selenium
     private int width = 1280;
@@ -265,6 +269,7 @@ public class Ui {
                 sleep(100);
             }
         }
+        lastAction = System.nanoTime();
         answerDialog();
     }
 
@@ -340,8 +345,17 @@ public class Ui {
     /** Opens an address. "/login" is a page of BASE_URL. */
     public void open(String address) {
         String url = fullAddress(address);
+        settle();
         driver().get(url);
         if (addWaitingCookies()) driver().get(url);
+    }
+
+    /** A click may just have started to load a page (signing in, for example): let that finish first. */
+    private void settle() {
+        long since = (System.nanoTime() - lastAction) / 1_000_000;
+        if (driver == null || since > 300) return;
+        sleep(300 - since);
+        waitForPage();
     }
 
     public String fullAddress(String address) {
@@ -457,7 +471,7 @@ public class Ui {
             .addAction(finger.createPointerDown(0))
             .addAction(finger.createPointerMove(Duration.ofMillis(ms), PointerInput.Origin.viewport(), to.x, to.y))
             .addAction(finger.createPointerUp(0));
-        ((RemoteWebDriver) driver()).perform(List.of(s));
+        ((Interactive) driver()).perform(List.of(s));
     }
 
     private Point center(WebElement e) {

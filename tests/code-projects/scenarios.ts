@@ -138,6 +138,27 @@ export function writtenScenarios(): Scenario[] {
   ];
 }
 
+/** An Android app: the login, offers and cart of tests/fake-appium.ts. */
+export function appScenarios(): Scenario[] {
+  const el = (strategy: SelectorCandidate['strategy'], value: string, cls = 'TextView', extra: Partial<ElementTarget> = {}): ElementTarget => ({ tagName: `android.widget.${cls}`, selectors: [{ strategy, value, score: 90 }], ...extra });
+  const user = el('id', 'com.demo:id/username', 'EditText');
+  const pass = el('id', 'com.demo:id/password', 'EditText');
+  const login = el('accessibilityId', 'login', 'Button', { text: 'LOG IN' });
+  const cart = el('id', 'com.demo:id/cart');
+  const offers = el('id', 'com.demo:id/offers', 'HorizontalScrollView');
+  const terms = el('id', 'com.demo:id/terms', 'CheckBox');
+  const app = { platform: 'android', app: { capabilities: { 'appium:deviceName': 'Emulator', 'appium:appPackage': 'com.demo', 'appium:appActivity': '.Main' } } } as Partial<TestCase>;
+  const signIn = [fill(user, 'alice'), fill(pass, 'pw123'), step('tap', { target: login })];
+  return ([
+    make('Add an offer to the cart', [...signIn, see(el('id', 'com.demo:id/welcome'), 'hasText', 'Welcome, alice'), step('swipe', { target: offers, direction: 'left', distance: 400 }), see(el('xpath', "//android.widget.TextView[@text='Offer 2 of 3']"), 'visible'),
+      click(el('xpath', "//android.widget.TextView[@text='Add to cart']")), see(cart, 'hasText', 'Cart: 1'), see(cart, 'containsText', '^Cart: \\d$', { regex: true })], app),
+    make('Wrong app password', [fill(user, 'alice'), fill(pass, 'nope'), click(login), see(el('id', 'com.demo:id/error'), 'containsText', 'Wrong username'), see(el('id', 'com.demo:id/welcome'), 'hidden')], app),
+    make('Choose to get deals by email', [...signIn, step('check', { target: terms }), see(terms, 'checked'), step('uncheck', { target: terms }), see(terms, 'checked', undefined, { negate: true }), see(terms, 'attribute', 'true', { attribute: 'clickable' }), step('snapshot', { name: 'Deals' })], app),
+    make('Back from the home screen', [...signIn, see(cart, 'visible'), step('press', { key: 'Back' }), see(login, 'visible'), step('swipe', { direction: 'up', distance: 300 })], app),
+    make('Expect too much of the cart', [...signIn, see(cart, 'hasText', 'Cart: 5')], app),
+  ]).map((test, i) => ({ test, from: 'written', ...(i === 4 ? { fails: true } : {}) }));
+}
+
 export function recordedScenarios(): Scenario[] {
   return readdirSync(path.join(HERE, 'recorded')).sort().map((f) => {
     const test = JSON.parse(readFileSync(path.join(HERE, 'recorded', f), 'utf8')) as TestCase;
