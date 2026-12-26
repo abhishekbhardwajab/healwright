@@ -22,7 +22,7 @@ export interface GridRouteDeps {
   auth: AuthProvider;
   access: Access;
   limiter?: RateLimiter;
-  limitKey: (req: IncomingMessage) => string;
+  limitKey: (req: IncomingMessage, p?: Principal | null) => string;
 }
 
 /**
@@ -77,14 +77,11 @@ export function handlePlaywrightUpgrade(d: GridRouteDeps & { gateway: Playwright
   const url = new URL(req.url ?? '/', 'http://x');
   const origin = req.headers.origin;
   if (origin) { try { if (new URL(origin).host !== req.headers.host) return PlaywrightGateway.refuse(socket, 403, 'cross-origin'); } catch { return PlaywrightGateway.refuse(socket, 403, 'cross-origin'); } }
-  if (d.limiter) {
-    const t = d.limiter.take('expensive', d.limitKey(req));
-    if (!t.ok) return PlaywrightGateway.refuse(socket, 429, 'Too many new sessions; slow down and try again shortly');
-  }
   const token = gridToken(req) ?? url.searchParams.get('token') ?? undefined;
   if (token) req.headers.authorization = `Bearer ${token}`;
   else delete req.headers.authorization;
   const p = d.auth.authenticate(req, { scope: 'grid' });
+  if (d.limiter && !d.limiter.take('expensive', d.limitKey(req, p)).ok) return PlaywrightGateway.refuse(socket, 429, 'Too many new sessions; slow down and try again shortly');
   if (!p) return PlaywrightGateway.refuse(socket, 401, 'Sign in: pass your API token as headers={"Authorization": "Bearer <token>"} in connect(), or add ?token=<token> to the address.');
   let hw: { workspace?: unknown } = {};
   try { hw = JSON.parse(String(req.headers['x-healwright-options'] ?? '{}')); } catch { /* none */ }
@@ -132,7 +129,7 @@ export function mountGridWebDriver(app: express.Express, d: GridRouteDeps) {
     const p = principal(req, res);
     if (!p) return;
     if (d.limiter) {
-      const t = d.limiter.take('expensive', d.limitKey(req));
+      const t = d.limiter.take('expensive', d.limitKey(req, p));
       if (!t.ok) { res.setHeader('Retry-After', String(Math.max(1, Math.ceil(t.retryAfterMs / 1000)))); return send(res, wdError(500, 'session not created', 'Too many new sessions; slow down and try again shortly')); }
     }
     let parsed: unknown;

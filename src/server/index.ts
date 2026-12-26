@@ -11,6 +11,7 @@ import express from 'express';
 import { createServer, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -170,7 +171,10 @@ export interface ServerConfig {
    * fixed id; [] turns extension access off.
    */
   extensionOrigins?: string[];
+  /** Recordings open at once (default two per CPU core, at least 4; MAX_RECORDINGS). */
   maxSessions?: number;
+  /** Studio runs kept in full, newest first (default STUDIO_RUNS_KEEP, else 5,000); Infinity keeps all. Run history is kept separately. */
+  keepRuns?: number;
   maxExecutions?: number;
   /** Runs that may wait for a free slot (default 200) and per workspace (default 50); past that, 429. */
   maxQueuedExecutions?: number;
@@ -187,7 +191,7 @@ export interface ServerConfig {
   tenant?: string;
   /** Rate limits for API and WebSocket; false turns them off. Defaults in rateLimit.ts. */
   rateLimit?: Partial<RateLimitConfig> | false;
-  /** What requests are counted against. Default: client address. A hosted deployment returns the tenant id. */
+  /** What requests are counted against. Default: the signed-in person, else the client address. A hosted deployment returns the tenant id. */
   rateLimitKey?: (req: IncomingMessage) => string;
   /** Limits on what "auto" healing may apply without review. Default from env (AI_AUTO_HEAL_*). */
   autoHeal?: AutoHealPolicy;
@@ -409,6 +413,25 @@ export function defaultMaxExecutions(env: NodeJS.ProcessEnv = process.env): numb
   return Math.max(4, 2 * os.cpus().length);
 }
 
+/** Recordings open at once by default: MAX_RECORDINGS, else two per CPU core (at least 4). Measured in docs/LOAD_TEST.md. */
+export function defaultMaxRecordings(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.MAX_RECORDINGS);
+  if (Number.isInteger(n) && n > 0) return n;
+  return Math.max(4, 2 * os.cpus().length);
+}
+
+/** STUDIO_RUNS_KEEP: a whole number above 0, or "all". A typo stops the start: guessing could delete runs. */
+export function keepRunsFromEnv(env: NodeJS.ProcessEnv = process.env): number | undefined {
+  const v = env.STUDIO_RUNS_KEEP?.trim().toLowerCase();
+  if (!v) return undefined;
+  if (v === 'all') return Infinity;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`STUDIO_RUNS_KEEP must be a whole number above 0, or "all" (got "${env.STUDIO_RUNS_KEEP}")`);
+  return n;
+}
+
+type Authed = express.Request & { principal?: Principal };
+
 export async function startServer(cfg: ServerConfig) {
   const artifactsDir = path.join(cfg.dataDir, 'artifacts');
   const snapshots: SnapshotStore = cfg.snapshots ?? new FileSnapshotStore(path.join(cfg.dataDir, 'snapshots'));
@@ -419,7 +442,14 @@ export async function startServer(cfg: ServerConfig) {
   const restore = await applyPendingRestore(cfg.dataDir);
   if (restore) console.log(`Restored backup ${restore.restored}.${restore.saved ? ` The data it replaced is in backup ${restore.saved}.` : ''}`);
   const keys = cfg.encryptAtRest === false ? null : cfg.keys ?? new LocalKeyProvider(cfg.dataDir);
-  const store = new JsonFileStore(cfg.dataDir, { keys, scope: cfg.tenant });
+  const store = new JsonFileStore(cfg.dataDir, {
+    keys, scope: cfg.tenant, keepExecutions: cfg.keepRuns ?? keepRunsFromEnv(),
+    // The screenshots of cleaned-up runs, one folder at a time so thousands do not compete with people using the studio.
+    onExecutionsRemoved: (ids) => {
+      console.log(`Cleaned up the details of ${ids.length} old studio run(s); their results stay in the run history.`);
+      void (async () => { for (const id of ids) if (/^exec-[\w-]+$/.test(id)) await rm(path.join(artifactsDir, id), { recursive: true, force: true }).catch(() => {}); })();
+    },
+  });
   const backups = cfg.backups ? new BackupService({ ...cfg.backups, dataDir: cfg.dataDir, flush: () => store.flushNow(), countTests: () => store.listTests().length }) : undefined;
   const auth: AuthProvider = typeof cfg.auth === 'object' ? cfg.auth
     : cfg.auth === 'local' ? new LocalAuthProvider(store)
@@ -432,7 +462,11 @@ export async function startServer(cfg: ServerConfig) {
   const access = new Access(store);
   access.bootstrap(auth.mode === 'none' ? NoAuthProvider.ensureLocalUser(store).id : 'system');
   const limiter = cfg.rateLimit === false ? undefined : new RateLimiter(cfg.rateLimit);
-  const limitKey = cfg.rateLimitKey ?? ((req: IncomingMessage) => req.socket.remoteAddress ?? 'unknown');
+  // Each signed-in person has their own allowance, so an office, VPN or proxy sharing one address does not
+  // share one person's. Callers who are not signed in (password guessing) count per address.
+  const limitKey = (req: IncomingMessage, p?: Principal | null): string =>
+    cfg.rateLimitKey ? cfg.rateLimitKey(req) : p && auth.mode !== 'none' ? `user:${p.user.id}` : req.socket.remoteAddress ?? 'unknown';
+  const maxRecordings = cfg.maxSessions ?? defaultMaxRecordings();
   const sessions = new Map<string, RecorderSession | NativeRecorderSession>();
   /** Which workspace each recording session belongs to, and who started it. */
   const sessionMeta = new Map<string, { workspaceId: string; userId: string; target: Pick<TestCase, 'platform' | 'app' | 'device'> }>();
@@ -587,10 +621,12 @@ export async function startServer(cfg: ServerConfig) {
     next();
   });
 
-  // --- rate limiting (before auth, so token guessing is throttled too) ---------------
+  // --- rate limiting (before a caller is turned away, so token guessing is throttled too) ---------------
   if (limiter) {
     app.use('/api', (req, res, next) => {
-      const key = limitKey(req);
+      const p = auth.authenticate(req);
+      if (p) (req as Authed).principal = p;
+      const key = limitKey(req, p);
       let r = limiter.take('api', key);
       if (r.ok && isExpensive(req.method, req.originalUrl.split('?')[0])) r = limiter.take('expensive', key);
       if (r.ok) return next();
@@ -666,12 +702,17 @@ export async function startServer(cfg: ServerConfig) {
   // Every /api route needs a signed-in caller except the sign-in endpoints themselves.
   const PUBLIC_API = new Set(['/api/auth/me', '/api/auth/login', '/api/auth/setup', '/api/auth/accept-invite', '/api/auth/logout']);
   const isPublic = (p: string) => PUBLIC_API.has(p) || (!!monitorService && AGENT_PATH.test(p)) || (ssoOn && (p === '/api/auth/sso/token' || /^\/api\/auth\/sso\/[^/]+\/(start|callback)$/.test(p)));
-  type Authed = express.Request & { principal?: Principal };
   app.use('/api', (req, res, next) => {
-    const p = auth.authenticate(req);
+    const p = (req as Authed).principal ?? auth.authenticate(req);
     if (p) (req as Authed).principal = p;
     if (p || isPublic(req.originalUrl.split('?')[0])) return next();
     res.status(401).json({ error: 'unauthorized', authMode: auth.mode });
+  });
+  // While the data cannot be written (a full disk), refuse new changes instead of losing them later. Deleting
+  // stays possible, it frees space, and so does signing in. The store keeps trying, and this ends by itself.
+  app.use('/api', (req, res, next) => {
+    if (!store.saveError || !stateChanging(req.method) || req.method === 'DELETE' || req.originalUrl.startsWith('/api/auth/')) return next();
+    res.status(507).json({ error: 'The studio cannot save changes right now, so this was not done. Ask whoever runs it to check for free disk space; it keeps trying.' });
   });
   const who = (req: express.Request): Principal => {
     const p = (req as Authed).principal;
@@ -685,9 +726,9 @@ export async function startServer(cfg: ServerConfig) {
     if (!hostOk(req as unknown as express.Request)) { ws.close(4403, 'forbidden host'); return; }
     const origin = req.headers.origin;
     if (origin) { try { if (new URL(origin).host !== req.headers.host) { ws.close(4403, 'cross-origin'); return; } } catch { ws.close(4403, 'cross-origin'); return; } }
-    const key = limitKey(req);
-    if (limiter && !limiter.take('api', key).ok) { ws.close(4429, 'rate limited'); return; }
     const principal = auth.authenticate(req);
+    const key = limitKey(req, principal);
+    if (limiter && !limiter.take('api', key).ok) { ws.close(4429, 'rate limited'); return; }
     if (!principal) { ws.close(4401, 'unauthorized'); return; }
     const release = limiter?.openSocket(key);
     if (limiter && !release) { ws.close(4429, 'too many connections'); return; }
@@ -841,7 +882,7 @@ export async function startServer(cfg: ServerConfig) {
   // --- recording sessions -------------------------------------------------------
   app.post('/api/sessions', wrap(async (req) => {
     const p = who(req);
-    if (sessions.size >= (cfg.maxSessions ?? 3)) throw new Error('Too many active recording sessions');
+    if (sessions.size >= maxRecordings) throw new HttpError(429, `All ${maxRecordings} recording slots of this studio are in use. Try again when a recording is finished, or raise MAX_RECORDINGS.`);
     const { url, testId, viewport, live, workspaceId } = req.body as { url?: string; testId?: string; viewport?: { width: number; height: number }; live?: boolean; workspaceId?: string };
     const asked = sanitizeTargetFields(req.body as Record<string, unknown>);
     if (live && !liveBrowserAvailable()) throw new Error('Live browser needs a display. Run the studio on your desktop, or start it with "xvfb-run npm start" on a server.');
@@ -1741,6 +1782,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   let scripts: ScriptsConfig | false;
   let backups: BackupsConfig | false;
+  try { keepRunsFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
   try { backups = backupsFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
   try { scripts = scriptsFromEnv({ loopback: isLoopback, authMode }); } catch (e) { console.error((e as Error).message); process.exit(1); }
   const dataDir = process.env.DATA_DIR ?? path.join(ROOT, 'data');

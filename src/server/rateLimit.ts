@@ -2,7 +2,8 @@
  * Token-bucket rate limiting for the HTTP API and the WebSocket.
  *
  * Buckets are keyed by a string the server derives from each request. A local
- * install keys by client address; a multi-tenant deployment keys by tenant id
+ * install keys by signed-in person, and by client address for callers who are not
+ * signed in; a multi-tenant deployment keys by tenant id
  * (and can give each plan its own rule) by passing its own `key` function and,
  * when running several instances, a shared BucketStore (e.g. Redis) instead of
  * the in-memory one.
