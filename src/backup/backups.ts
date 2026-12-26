@@ -100,7 +100,7 @@ export async function createBackup(o: BackupOptions, reason: BackupReason, extra
         await mkdir(path.dirname(to), { recursive: true, mode: 0o700 });
         const before = previous && path.join(dir, previous.id, sub, rel);
         const was = before ? await stat(before).catch(() => undefined) : undefined;
-        const same = !!was && was.size === s.size && Math.floor(was.mtimeMs) === Math.floor(s.mtimeMs);
+        const same = !!was && was.size === s.size && was.mtime.getTime() === s.mtime.getTime();
         const linked = same && await link(before!, to).then(() => true, () => false);
         if (!linked) {
           try { await copyFile(from, to); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e; }

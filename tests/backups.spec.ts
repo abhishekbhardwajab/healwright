@@ -1,7 +1,7 @@
 /** Nothing saved is lost when the studio stops, and backups can be made, rotated, checked and restored. */
 import { test, expect } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -103,6 +103,8 @@ test('unchanged files are linked, changed ones copied, and old backups are dropp
   mkdirSync(path.join(dir, 'uploads'));
   writeFileSync(path.join(dir, 'uploads/same.csv'), 'same');
   writeFileSync(path.join(dir, 'uploads/edited.csv'), 'one');
+  // Copies keep whole milliseconds only; .7 is stored rounded up and must still count as the same time.
+  utimesSync(path.join(dir, 'uploads/same.csv'), 1_766_000_000.1237, 1_766_000_000.1237);
   const first = await createBackup(o, 'manual');
   writeFileSync(path.join(dir, 'uploads/edited.csv'), 'two, longer');
   const second = await createBackup(o, 'manual');
