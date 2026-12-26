@@ -1,3 +1,4 @@
+import type { TestListItem } from '@model/testList';
 import { Icon } from './icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action, Assertion, ElementTarget, Execution, ExecutionOptions, HealProposal, TestCase } from '@model/actions';
@@ -127,7 +128,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [sessionTouch, setSessionTouch] = useState<string | undefined>(undefined);
   const teamRef = useRef({ workspaceId: current?.id, draftId: undefined as string | undefined, scope: activityScope });
 
-  const [tests, setTests] = useState<TestCase[]>([]);
+  const [tests, setTests] = useState<TestListItem[]>([]);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const doctor = useDoctor(draft);
   const [sessionId, setSessionId] = useState<string | null>(null);

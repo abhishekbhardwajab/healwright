@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TestCase } from '@model/actions';
+import type { TestListItem } from '@model/testList';
 import { api, connectWs, monitorsApi, siteCheckApi, teamApi, type Me, type Monitor, type SiteCheck, type SiteWatch } from '../api';
 import { useWorkspaceFeatures } from '../features';
 import { Icon, Logo } from '../icons';
@@ -21,7 +21,7 @@ export interface Shared {
   on: ReturnType<typeof useWorkspaceFeatures>['on'];
   features: ReturnType<typeof useWorkspaceFeatures>['view'];
   setFeatures: ReturnType<typeof useWorkspaceFeatures>['setView'];
-  tests: TestCase[] | null;
+  tests: TestListItem[] | null;
   checks: SiteCheck[];
   watches: SiteWatch[];
   monitors: Monitor[];
@@ -51,7 +51,7 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
   const [version, setVersion] = useState(0);
   const { on, view: features, setView: setFeatures, loaded } = useWorkspaceFeatures(ws, version);
 
-  const [tests, setTests] = useState<TestCase[] | null>(null);
+  const [tests, setTests] = useState<TestListItem[] | null>(null);
   const [checks, setChecks] = useState<SiteCheck[]>([]);
   const [watches, setWatches] = useState<SiteWatch[]>([]);
   const [monitors, setMonitors] = useState<Monitor[]>([]);

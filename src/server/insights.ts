@@ -5,7 +5,8 @@ import { HttpError, notFound } from '../team/access.js';
 import type { Principal } from '../team/auth.js';
 import { computeInsights } from '../insights/analytics.js';
 import { runsFromReport, UploadError } from '../insights/history.js';
-import type { RunBatch, RunRecord, RunSource } from '../insights/types.js';
+import { encodeCursor, parseCursor } from '../store/page.js';
+import type { RunBatch, RunCounts, RunOutcome, RunRecord, RunSource, TestStatus } from '../insights/types.js';
 import { BROWSER_NAMES, type BrowserName } from '../model/actions.js';
 
 type Handler = (req: express.Request, res: express.Response) => unknown;
@@ -30,7 +31,7 @@ export interface InsightsRouteDeps {
 /** Default for "time saved": minutes to diagnose and fix one broken locator by hand. Override with HEAL_MINUTES_SAVED. */
 export const DEFAULT_MINUTES_PER_HEAL = 15;
 
-const intParam = (v: unknown, min: number, max: number, fallback: number) => {
+export const intParam = (v: unknown, min: number, max: number, fallback: number) => {
   if (v === undefined || v === '') return fallback;
   const n = Number(v);
   if (!Number.isFinite(n)) throw new HttpError(400, `Expected a number, got "${String(v)}"`);
@@ -41,6 +42,21 @@ const sourceParam = (v: unknown): RunSource | undefined => {
   if (v === 'studio' || v === 'ci') return v;
   throw new HttpError(400, 'source must be studio, ci or all');
 };
+
+const outcomeParam = (v: unknown): RunOutcome | undefined => {
+  if (v === undefined || v === '' || v === 'all') return undefined;
+  if (v === 'passed' || v === 'failed' || v === 'flaky') return v;
+  throw new HttpError(400, 'outcome must be passed, failed, flaky or all');
+};
+
+/** ?cursor= of a paged list: the X-Next-Cursor of the page before. */
+export const cursorParam = (v: unknown) => {
+  if (v === undefined || v === '') return undefined;
+  const c = parseCursor(String(v));
+  if (!c) throw new HttpError(400, 'cursor must be the X-Next-Cursor of the page before');
+  return c;
+};
+export const NEXT_CURSOR = 'X-Next-Cursor';
 
 const browserParam = (v: unknown): BrowserName | undefined => {
   if (v === undefined || v === '' || v === 'all') return undefined;
@@ -97,15 +113,55 @@ export function mountInsightsRoutes(app: express.Express, d: InsightsRouteDeps) 
     return withQuarantine(req.params.id, value);
   }));
 
-  app.get('/api/workspaces/:id/runs', wrap((req) => {
+  /** Newest first, a page at a time: when there are more, X-Next-Cursor holds the `cursor` for the next page. */
+  app.get('/api/workspaces/:id/runs', wrap((req, res) => {
     workspace(req, 'viewer');
-    return store.listRuns({
+    const limit = intParam(req.query.limit, 1, 1000, 100);
+    const runs = store.listRuns({
       workspaceId: req.params.id,
       testId: req.query.testId ? String(req.query.testId) : undefined,
       source: sourceParam(req.query.source),
       browser: browserParam(req.query.browser),
-      limit: intParam(req.query.limit, 1, 1000, 100),
+      outcome: outcomeParam(req.query.outcome),
+      name: req.query.q ? String(req.query.q) : undefined,
+      after: cursorParam(req.query.cursor),
+      limit: limit + 1,
     });
+    if (runs.length > limit) {
+      runs.length = limit;
+      const last = runs[limit - 1];
+      res.setHeader(NEXT_CURSOR, encodeURIComponent(encodeCursor({ at: last.startedAt, id: last.id })));
+    }
+    return runs;
+  }));
+
+  app.get('/api/workspaces/:id/runs/counts', wrap((req): RunCounts => {
+    workspace(req, 'viewer');
+    const n: RunCounts = { total: 0, passed: 0, failed: 0, flaky: 0, ci: 0 };
+    const since = req.query.since ? intParam(req.query.since, 0, Number.MAX_SAFE_INTEGER, 0) : undefined;
+    for (const r of store.listRuns({ workspaceId: req.params.id, since, source: sourceParam(req.query.source), limit: 50_000 })) { n.total++; n[r.outcome]++; if (r.source === 'ci') n.ci++; }
+    return n;
+  }));
+
+  /** The latest results of every test that has run, by test id. Kept until run history changes. */
+  const statusCache = new Map<string, { version: number; value: Record<string, TestStatus> }>();
+  app.get('/api/workspaces/:id/test-status', wrap((req) => {
+    const ws = workspace(req, 'viewer');
+    const version = store.runsVersion, hit = statusCache.get(ws);
+    if (hit && hit.version === version) return hit.value;
+    const by = new Map<string, TestStatus>();
+    for (const r of store.listRuns({ workspaceId: ws, limit: 50_000 })) {
+      const at = { id: r.id, outcome: r.outcome, startedAt: r.startedAt };
+      const s = by.get(r.testId);
+      if (!s) by.set(r.testId, { last: { ...at, source: r.source }, recent: [at] });
+      else if (s.recent.length < 10) s.recent.push(at);
+    }
+    const value = Object.fromEntries(by);
+    if (version !== undefined) {
+      if (statusCache.size >= 200) statusCache.delete(statusCache.keys().next().value!);
+      statusCache.set(ws, { version, value });
+    }
+    return value;
   }));
 
   app.get('/api/tests/:id/runs', wrap((req) => {

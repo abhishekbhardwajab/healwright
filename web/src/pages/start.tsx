@@ -1,7 +1,7 @@
 import { Icon } from '../icons';
 import { useEffect, useState } from 'react';
-import type { TestCase } from '@model/actions';
-import { insightsApi, integrationsApi, teamApi, type Me, type RunRecord, type Workspace } from '../api';
+import type { TestListItem } from '@model/testList';
+import { insightsApi, integrationsApi, teamApi, type Me, type RunCounts, type Workspace } from '../api';
 import { Btn } from '../panels';
 import { PageHeader, type Page } from '../nav';
 import type { FeatureId } from '@features/catalog';
@@ -14,22 +14,22 @@ export interface SetupStep { id: string; title: string; why: string; done: boole
  * assertions, runs, CI uploads, alerts and members. Used by the Get started
  * page and by the progress badge in the navigation.
  */
-export function useSetupProgress(me: Me, workspace: Workspace | undefined, tests: TestCase[], refreshKey: number | string) {
-  const [runs, setRuns] = useState<RunRecord[]>([]);
+export function useSetupProgress(me: Me, workspace: Workspace | undefined, tests: TestListItem[], refreshKey: number | string) {
+  const [runs, setRuns] = useState<RunCounts | null>(null);
   const [alerts, setAlerts] = useState<number | null>(null);
   const [members, setMembers] = useState<number | null>(null);
   const canEdit = workspace?.role === 'editor' || workspace?.role === 'owner';
   useEffect(() => {
     if (!workspace) return;
-    insightsApi.runs(workspace.id, { limit: 500 }).then(setRuns).catch(() => setRuns([]));
+    insightsApi.runCounts(workspace.id).then(setRuns).catch(() => setRuns(null));
     if (canEdit) integrationsApi.list(workspace.id).then((l) => setAlerts(l.length)).catch(() => setAlerts(null)); else setAlerts(null);
     if (me.mode !== 'none') teamApi.members(workspace.id).then((m) => setMembers(m.length)).catch(() => setMembers(null)); else setMembers(null);
   }, [workspace?.id, refreshKey, tests.length, canEdit, me.mode]);
   return {
     hasTests: tests.length > 0,
-    hasAssertions: tests.some((t) => t.actions.some((a) => a.type === 'assert')),
-    hasRuns: runs.length > 0,
-    hasCi: runs.some((r) => r.source === 'ci'),
+    hasAssertions: tests.some((t) => t.hasChecks),
+    hasRuns: !!runs?.total,
+    hasCi: !!runs?.ci,
     alerts, members,
   };
 }

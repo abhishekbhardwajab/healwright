@@ -1,5 +1,6 @@
 import type { ProjectFramework, ProjectLanguage, ProjectLayout, ProjectPlan, ProjectWarning } from '@codeproject/types';
 import type { Action, ElementTarget, Execution, ExecutionOptions, TestCase } from '@model/actions';
+import type { TestListItem } from '@model/testList';
 import type { FeatureId, WorkspaceFeaturesView } from '@features/catalog';
 import type { A11yViolation } from '@a11y/types';
 import type { ErrorKind, ExceptionPolicy, ExceptionRule, RecoveryStep } from '@exceptions/types';
@@ -17,7 +18,9 @@ export interface EditProposal {
 const token = new URLSearchParams(location.search).get('token') ?? localStorage.getItem('studioToken') ?? undefined;
 if (token) localStorage.setItem('studioToken', token);
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+const call = async <T,>(method: string, url: string, body?: unknown): Promise<T> => (await request<T>(method, url, body)).json;
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<{ json: T; next?: string }> {
   const res = await fetch(url, {
     method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -27,7 +30,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   // A signed-out (or removed) user: let the app show the sign-in screen again.
   if (res.status === 401 && !url.startsWith('/api/auth/')) window.dispatchEvent(new Event('hw-signed-out'));
   if (!res.ok) throw new Error(json.error ?? res.statusText);
-  return json as T;
+  return { json: json as T, next: res.headers.get('x-next-cursor') ?? undefined };
 }
 
 export type Role = 'owner' | 'editor' | 'viewer';
@@ -146,7 +149,8 @@ export const api = {
   passwords: (testId: string) => call<{ needed: string[]; remembered: { names: string[]; origins: string[]; savedAt: number } | null }>('GET', `/api/tests/${testId}/passwords`),
   forgetPasswords: (testId: string) => call('DELETE', `/api/tests/${testId}/passwords`),
   stopSession: (id: string) => call('POST', `/api/sessions/${id}/stop`),
-  tests: (workspaceId?: string) => call<TestCase[]>('GET', `/api/tests${workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : ''}`),
+  /** Every test in the workspace, without steps and data (see test() for one with everything). */
+  tests: (workspaceId: string) => call<TestListItem[]>('GET', `/api/tests?view=list&workspaceId=${encodeURIComponent(workspaceId)}`),
   test: (id: string) => call<TestCase>('GET', `/api/tests/${id}`),
   createTest: (t: Partial<TestCase> & { workspaceId?: string }) => call<TestCase>('POST', '/api/tests', t),
   updateTest: (id: string, t: Partial<TestCase>) => call<TestCase>('PUT', `/api/tests/${id}`, t),
@@ -199,9 +203,9 @@ export function connectWs(onMessage: (m: any) => void): { send: (m: unknown) => 
 }
 
 export type { Insights, FlakyTest, StepStat, HealEvent, DayBucket, BrowserStat } from '@insights/analytics';
-export type { RunRecord, RunBatch } from '@insights/types';
+export type { RunCounts, RunRecord, RunBatch, TestStatus } from '@insights/types';
 import type { Insights } from '@insights/analytics';
-import type { RunRecord } from '@insights/types';
+import type { RunCounts, RunRecord, TestStatus } from '@insights/types';
 
 export const insightsApi = {
   get: (ws: string, q: { days: number; source?: 'studio' | 'ci'; browser?: BrowserInfo['name']; minutesPerHeal?: number }) => {
@@ -212,13 +216,16 @@ export const insightsApi = {
     return call<Insights>('GET', `/api/workspaces/${encodeURIComponent(ws)}/insights?${p}`);
   },
   testRuns: (testId: string) => call<RunRecord[]>('GET', `/api/tests/${testId}/runs`),
-  /** Newest first. */
-  runs: (ws: string, q: { limit?: number; source?: 'studio' | 'ci'; testId?: string } = {}) => {
-    const p = new URLSearchParams({ limit: String(q.limit ?? 200) });
-    if (q.source) p.set('source', q.source);
-    if (q.testId) p.set('testId', q.testId);
-    return call<RunRecord[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/runs?${p}`);
+  /** One page of runs, newest first; `next` is the cursor of the page after it. */
+  runs: (ws: string, q: { limit?: number; source?: 'studio' | 'ci'; outcome?: 'passed' | 'failed' | 'flaky'; q?: string; cursor?: string } = {}) => {
+    const p = new URLSearchParams({ limit: String(q.limit ?? 100) });
+    for (const k of ['source', 'outcome', 'q'] as const) if (q[k]) p.set(k, q[k]);
+    return request<RunRecord[]>('GET', `/api/workspaces/${encodeURIComponent(ws)}/runs?${p}${q.cursor ? `&cursor=${q.cursor}` : ''}`);
   },
+  runCounts: (ws: string, q: { since?: number; source?: 'studio' | 'ci' } = {}) =>
+    call<RunCounts>('GET', `/api/workspaces/${encodeURIComponent(ws)}/runs/counts?${new URLSearchParams({ ...(q.since ? { since: String(q.since) } : {}), ...(q.source ? { source: q.source } : {}) })}`),
+  /** The latest results of every test that has run, by test id. */
+  testStatus: (ws: string) => call<Record<string, TestStatus>>('GET', `/api/workspaces/${encodeURIComponent(ws)}/test-status`),
   upload: (ws: string, report: unknown) => call<{ runs: number; duplicate: boolean }>('POST', `/api/workspaces/${encodeURIComponent(ws)}/runs`, report),
 };
 

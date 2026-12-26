@@ -1,9 +1,10 @@
+import type { TestListItem } from '@model/testList';
 import { Icon } from './icons';
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import type { Action, TestCase } from '@model/actions';
 import { describeAction } from '@model/actions';
-import { flowsApi, type FlowSummary, type Role } from './api';
+import { api, flowsApi, type FlowSummary, type Role } from './api';
 import { Btn, Field } from './panels';
 
 /**
@@ -13,7 +14,7 @@ import { Btn, Field } from './panels';
  */
 export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onUse, onChanged }: {
   workspace: { id: string; name: string; role: Role };
-  tests: TestCase[];
+  tests: TestListItem[];
   /** The test open in the studio, if any (to insert a flow, or extract steps from). */
   draft?: { id?: string; name: string; actions: Action[] };
   refreshKey: number;
@@ -102,14 +103,22 @@ function UseButton({ flow, draft, onUse }: { flow: FlowSummary; draft?: { id?: s
 }
 
 /** "Steps 1-4 of Checkout become shared steps called Log in." */
-function ExtractBox({ tests, draft, onDone, onError }: { tests: TestCase[]; draft?: { id?: string }; onDone: (m: string) => void; onError: (m: string | null) => void }) {
+function ExtractBox({ tests, draft, onDone, onError }: { tests: TestListItem[]; draft?: { id?: string }; onDone: (m: string) => void; onError: (m: string | null) => void }) {
   const [testId, setTestId] = useState(draft?.id && tests.some((t) => t.id === draft.id) ? draft.id : '');
-  const t = tests.find((x) => x.id === testId);
+  const [t, setT] = useState<TestCase | null>(null);
+  const version = tests.find((x) => x.id === testId)?.updatedAt;
   const [from, setFrom] = useState(1);
   const [to, setTo] = useState(1);
   const [name, setName] = useState('Log in');
   const [reuse, setReuse] = useState(true);
-  useEffect(() => { if (t) { setFrom(1); setTo(Math.min(t.actions.length, 4)); } }, [testId]);
+  // The list has no steps, so the chosen test is fetched.
+  useEffect(() => {
+    let current = true;
+    if (t?.id !== testId) setT(null);
+    if (version) api.test(testId).then((x) => { if (current) setT(x); }).catch((e) => { if (current) onError((e as Error).message); });
+    return () => { current = false; };
+  }, [testId, version]);
+  useEffect(() => { if (t) { setFrom(1); setTo(Math.min(t.actions.length, 4)); } }, [t?.id]);
   return (
     <div className="card p-4 space-y-2" data-testid="flow-extract">
       <div className="font-medium text-sm">Make shared steps from a test</div>

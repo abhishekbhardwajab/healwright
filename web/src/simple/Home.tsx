@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { siteVerdict } from '@sitecheck/types';
 import { plainUrl } from '@model/plain';
-import { api, insightsApi, siteCheckApi, type RunRecord, type SiteCheck } from '../api';
+import { api, insightsApi, siteCheckApi, type SiteCheck, type TestStatus } from '../api';
 import { Icon } from '../icons';
 import { Btn } from '../panels';
 import type { Shared } from './SimpleApp';
@@ -15,14 +15,13 @@ export function Home({ s }: { s: Shared }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [runs, setRuns] = useState<RunRecord[]>([]);
+  const [status, setStatus] = useState<Record<string, TestStatus>>({});
   useEffect(() => {
-    const load = () => insightsApi.runs(s.ws).then((r) => setRuns(r as RunRecord[])).catch(() => {});
+    const load = () => insightsApi.testStatus(s.ws).then(setStatus).catch(() => {});
     void load();
     void s.reload(); // made or changed by somebody else, or in all tools
     return s.listen((m) => { if (m.t === 'runsChanged' || m.t === 'testUpdated' || (m.t === 'execution' && m.execution?.finishedAt)) { void load(); void s.reload(); } });
   }, [s.ws]);
-  const last = useMemo(() => { const m = new Map<string, RunRecord>(); for (const r of runs) { const k = m.get(r.testId); if (!k || r.startedAt > k.startedAt) m.set(r.testId, r); } return m; }, [runs]);
   const tests = (s.tests ?? []).filter(isCheck);
 
   const start = async (e: React.FormEvent) => {
@@ -63,7 +62,7 @@ export function Home({ s }: { s: Shared }) {
         {s.tests === null ? <p className="text-sm text-slate-500">Loading…</p> : !tests.length ? <p className="text-sm text-slate-600">{s.canEdit ? 'None yet. The checks you make appear here, with a green tick or a red cross.' : 'None yet.'}</p> : (
           <ul className="card divide-y divide-slate-200" data-testid="simple-checks">
             {tests.map((t) => {
-              const r = last.get(t.id);
+              const r = status[t.id]?.last;
               const daily = s.monitors.find((m) => m.target.kind === 'test' && m.target.testId === t.id && m.schedules.length);
               const auto = daily?.lastRun && ['passed', 'failed'].includes(daily.lastRun.status) && daily.lastRun.at > (r?.startedAt ?? 0) ? daily.lastRun : undefined;
               const at = auto?.at ?? r?.startedAt;

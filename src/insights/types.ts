@@ -134,6 +134,14 @@ export interface RunBatch {
   totals: { total: number; passed: number; failed: number; flaky: number; healedSteps: number };
 }
 
+/** How a test did lately: its latest run, and up to 10 results, newest first. */
+export interface TestStatus {
+  last: Pick<RunRecord, 'id' | 'outcome' | 'startedAt' | 'source'>;
+  recent: Array<Pick<RunRecord, 'id' | 'outcome' | 'startedAt'>>;
+}
+
+export interface RunCounts { total: number; passed: number; failed: number; flaky: number; ci: number }
+
 export interface RunQuery {
   workspaceId: string;
   /** Only runs in this browser (absent browser on a record counts as chromium). */
@@ -142,6 +150,11 @@ export interface RunQuery {
   since?: number;
   testId?: string;
   source?: RunSource;
+  outcome?: RunOutcome;
+  /** Only runs whose test name contains this (any case). */
+  name?: string;
+  /** Only runs that come after this one in the list (the last one of the page before). */
+  after?: { at: number; id: string };
   /** Newest first, at most this many. Default 5000. */
   limit?: number;
 }

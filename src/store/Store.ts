@@ -3,6 +3,7 @@ import { repairStoredTest } from '../model/validate.js';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { newId, type Execution, type TestCase } from '../model/actions.js';
+import { newestFirst } from './page.js';
 import { isSealed, seal, unseal, type KeyProvider } from './crypto.js';
 import type { ActivityEvent, ActivityQuery, AuthToken, Comment, Credential, Invite, Membership, User, Workspace } from '../team/types.js';
 import type { HealOutcome, RunBatch, RunQuery, RunRecord } from '../insights/types.js';
@@ -609,9 +610,11 @@ export class JsonFileStore implements Store {
   getRun(id: string) { return this.db.runs[id]; }
   listRuns(q: RunQuery) {
     const limit = Math.min(Math.max(q.limit ?? 5000, 1), MAX_RUN_RECORDS);
+    const name = q.name?.trim().toLowerCase();
     return Object.values(this.db.runs)
-      .filter((r) => r.workspaceId === q.workspaceId && (q.since === undefined || r.startedAt >= q.since) && (!q.testId || r.testId === q.testId) && (!q.source || r.source === q.source) && (!q.browser || (r.browser ?? 'chromium') === q.browser))
-      .sort((a, b) => b.startedAt - a.startedAt)
+      .filter((r) => r.workspaceId === q.workspaceId && (q.since === undefined || r.startedAt >= q.since) && (!q.testId || r.testId === q.testId) && (!q.source || r.source === q.source) && (!q.browser || (r.browser ?? 'chromium') === q.browser)
+        && (!q.outcome || r.outcome === q.outcome) && (!name || r.testName.toLowerCase().includes(name)) && (!q.after || newestFirst(q.after, { at: r.startedAt, id: r.id }) < 0))
+      .sort((a, b) => newestFirst({ at: a.startedAt, id: a.id }, { at: b.startedAt, id: b.id }))
       .slice(0, limit);
   }
   setHealOutcome(runId: string, healId: string, status: HealOutcome, by: string, at: number) {
