@@ -40,7 +40,7 @@ npx healwright run healwright-tests --base-url http://localhost:3000
 | `--quarantine <mode>` | `run` (default): quarantined tests run but never fail the build. `skip` or `off`. Mark tests with `healwright quarantine add <files>` or in the studio. |
 | `--test-timeout`, `--step-timeout` | Seconds per test attempt (300) and per step (10). |
 | `--var name=value` | Non-secret test variables (`${name}` in step values). Secrets used by API steps (`${secret.NAME}`) come from environment variables, like recorded passwords. |
-| `--data-rows <file>` | Run every selected test once per row of a `.csv` or `.json` file; columns become variables. See [TEST_DATA.md](TEST_DATA.md). |
+| `--data-rows <file>` | Run every selected test once per row of a `.csv`, `.txt`, `.xml`, `.json` or `.xlsx` file; columns become variables. See [TEST_DATA.md](TEST_DATA.md). |
 | `--seed <seed>` | Seed for generated data (`${fake.email}`, `${unique}`…). Each run prints its seed; pass it back to reproduce the same values. Default `HEALWRIGHT_SEED` or random. |
 | `--screenshots` | `on-failure` (default), `every-step` or `off`. |
 | `--ai-healing` | `off` (default), `suggest` or `auto`. See below. |

@@ -25,7 +25,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | 🧠 | [Any AI provider](#ai-self-healing-and-prompt-editing-any-model-provider) | Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock or your own model; each workspace can choose its own | [AI-PROVIDERS.md](docs/AI-PROVIDERS.md) |
 | 🩺 | [Failure triage](#failure-triage) | Every failure labelled product bug, environment, test data, behaviour change, broken locator, slowness or flaky, with the evidence and grouped by root cause | [TRIAGE.md](docs/TRIAGE.md) |
 | 🩺 | [Test doctor](#test-doctor) | Finds fixed waits, fragile locators, missing checks, plain-text passwords and copied steps, with one-click fixes, in the studio and CI | [TEST_DOCTOR.md](docs/TEST_DOCTOR.md) |
-| 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; one test, many data rows | [TEST_DATA.md](docs/TEST_DATA.md) |
+| 🎲 | [Test data](#test-data) | `${fake.email}`, `${unique}`, `${date:+3d}` fresh every run and reproducible by seed; tables from CSV, Excel, XML, JSON or text files, one run per row | [TEST_DATA.md](docs/TEST_DATA.md) |
 | 🔁 | [Retries and quarantine](#retries-and-quarantine) | Smart re-runs (only failures a re-run can fix), waits between attempts, step retries, and quarantine for known-flaky tests, in CI and the studio | [RETRIES.md](docs/RETRIES.md) |
 | 🚀 | [Run in CI](#run-in-ci) | `healwright run` CLI, GitHub Action, Jenkins and GitLab examples, JUnit/HTML/JSON reports | [CI.md](docs/CI.md) |
 | 🔁 | [Rerun new tests](#rerun-new-tests-before-they-count) | Runs new and changed tests ten times on their pull request, half of them with a slower server, before they join the build | [PROVE.md](docs/PROVE.md) |
@@ -158,6 +158,10 @@ Every failed or flaky test gets a verdict: **product bug** (a 500 or a JavaScrip
 The **Test doctor** tab (the stethoscope with a score) scores the open test and lists what will make it flaky, slow or unsafe: fixed waits, CSS/XPath locators, locators that matched several elements, no checks, passwords stored in plain text, tokens in URLs, hard-coded sign-up emails. Most have a **Fix** button (a fixed wait becomes "wait for the next element", a fragile locator is swapped for a recorded role or label, a password moves to a secret). `healwright lint` runs the same checks in CI, `--fix` applies them, and across a workspace it finds duplicate tests and sign-in steps copied into many tests. See **[docs/TEST_DOCTOR.md](docs/TEST_DOCTOR.md)**.
 
 ### Test data
+
+**Test data** in the menu takes a CSV, Excel, XML, JSON or text file, shows what it read, connects the columns to the steps of a test and runs the test once per row.
+
+![Test data page](docs/screenshots/test-data-page.png)
 
 Type `${fake.email}`, `${unique}`, `${date:+3d}` or `${random.int:1:100}` into any value, and each run gets fresh data, so tests stop failing with "already registered". Values stay the same within a run (fill `${fake.email}`, then check the page says `Welcome ${fake.email}`) and every run records a seed to replay the exact same values. Paste a CSV under **Data rows** to run one test once per row (admin, editor, viewer), in the studio, in CI (`--data-rows users.csv`) and in exported Playwright code. See **[docs/TEST_DATA.md](docs/TEST_DATA.md)**.
 

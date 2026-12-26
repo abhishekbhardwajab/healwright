@@ -65,7 +65,7 @@ test('generators: fresh per seed, stable within a run, #key for a second value, 
   expect(formatDate(new Date(2026, 0, 2, 3, 4), 'DD.MM.YYYY HH:mm')).toBe('02.01.2026 03:04');
 });
 
-test('CSV and JSON rows: quoting, limits, labels', () => {
+test('CSV and JSON rows: quoting, limits, labels', async () => {
   const rows = parseCsv('﻿role,email,note\r\nadmin,a@x.test,"says ""hi"", then\nleaves"\nviewer,${fake.email},\n\n');
   expect(rows).toEqual([{ role: 'admin', email: 'a@x.test', note: 'says "hi", then\nleaves' }, { role: 'viewer', email: '${fake.email}', note: '' }]);
   expect(parseCsv('a;b\n1;2')).toEqual([{ a: '1', b: '2' }]); // semicolon CSV from European Excel
@@ -77,7 +77,7 @@ test('CSV and JSON rows: quoting, limits, labels', () => {
   expect(rowLabel({ role: 'admin' }, 1)).toBe('row 2: admin');
   mkdirSync(DIR, { recursive: true });
   writeFileSync(path.join(DIR, 'rows.json'), JSON.stringify({ rows: [{ a: 1 }] }));
-  expect(loadRowsFile(path.join(DIR, 'rows.json'))).toEqual([{ a: '1' }]);
+  expect((await loadRowsFile(path.join(DIR, 'rows.json'))).rows).toEqual([{ a: '1' }]);
   const t = { test: { id: 't', dataRows: [{ a: '1' }, { a: '2' }] } as unknown as TestCase, source: 'x' };
   expect(expandDataRows([t]).map((x) => x.dataRow)).toEqual([0, 1]);
   expect(expandDataRows([t], [{ a: '9' }]).map((x) => x.test.dataRows)).toEqual([[{ a: '9' }]]);

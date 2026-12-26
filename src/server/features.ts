@@ -9,7 +9,7 @@ type Handler = (req: express.Request, res: express.Response) => unknown;
 
 /** The part of /api/workspaces/:id/<part> that belongs to a feature. */
 const PARTS: Record<string, FeatureId> = {
-  planner: 'planner', environments: 'environments', flows: 'flows', recordings: 'extension', exceptions: 'exceptions',
+  planner: 'planner', environments: 'environments', 'data-sets': 'data', flows: 'flows', recordings: 'extension', exceptions: 'exceptions',
   suites: 'scripts', 'script-runs': 'scripts', monitors: 'monitors', 'monitor-runs': 'monitors', 'monitor-locations': 'monitors',
   ai: 'ai', 'agent-tests': 'agents', 'agent-targets': 'agents', 'agent-suites': 'agents', 'agent-runs': 'agents', 'agent-transcripts': 'agents',
   insights: 'dashboard', 'site-checks': 'sitecheck', 'site-watches': 'sitecheck', bugs: 'bugs', 'defect-style': 'defects', integrations: 'alerts',
@@ -19,7 +19,7 @@ const PARTS: Record<string, FeatureId> = {
 };
 
 /** Endpoints under a test that belong to a feature. Taking a test out of quarantine always works. */
-const TEST_PARTS: Record<string, FeatureId> = { lint: 'doctor', flow: 'flows', 'extract-flow': 'flows', environments: 'environments' };
+const TEST_PARTS: Record<string, FeatureId> = { lint: 'doctor', flow: 'flows', 'extract-flow': 'flows', environments: 'environments', 'data-set': 'data' };
 
 /** Which feature a workspace request belongs to; undefined = part of the basics. */
 export function featureOfWorkspaceRequest(method: string, part: string, rest = ''): FeatureId | undefined {

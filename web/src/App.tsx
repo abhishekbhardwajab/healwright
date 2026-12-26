@@ -9,7 +9,7 @@ import { describeAction } from '@model/actions';
 import { A11ySettings } from './a11y';
 import { AiPanel, AssertionFields, Btn, CodePanel, Field, Modal, ResultsPanel, StepEditor, StepsPanel } from './panels';
 import { Dashboard } from './dashboard';
-import { parseCsv, rowLabel } from '@data/csv';
+import { columnsOf, parseCsv, rowLabel, toCsv } from '@data/csv';
 import { GENERATORS } from '@data/generators';
 import { DoctorPanel, useDoctor } from './doctor';
 import { IntegrationsModal } from './integrations';
@@ -41,10 +41,12 @@ import { AgentsPage } from './pages/agents';
 import { ReadinessPage } from './pages/readiness';
 import { PlannerPage } from './pages/planner';
 import { ExportPage } from './pages/export';
+import { DataPage } from './pages/data';
+import { useRowRuns } from './rowRuns';
 import { Tour, TourIntro, TourPage, useTour } from './tour';
 import { stopsFor } from '@features/tour';
 
-type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
+type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'dataSetId' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
 const newStepId = () => `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -110,6 +112,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const tour = useTour(me.user!.id);
   const [page, go] = useRoute();
   const [envVersion, setEnvVersion] = useState(0);
+  const [dataVersion, setDataVersion] = useState(0);
   // Environment for runs: undefined = workspace default, '' = recorded site.
   const [runEnv, setRunEnv] = useState<{ id?: string; confirmed: boolean }>({ confirmed: false });
   // Run to open on the Bug reports page (?run=<id> in links from alerts and the API).
@@ -219,6 +222,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     else if ((m.t === 'runsChanged' || m.t === 'scriptRun' || m.t === 'monitorRun' || m.t === 'monitorLocation') && m.workspaceId === teamRef.current.workspaceId) setRunsVersion((v) => v + 1);
     else if (m.t === 'aiChanged' && m.workspaceId === teamRef.current.workspaceId) setAiVersion((v) => v + 1);
     else if (m.t === 'featuresChanged' && m.workspaceId === teamRef.current.workspaceId) { setFeaturesVersion((v) => v + 1); setAiVersion((v) => v + 1); }
+    else if (m.t === 'dataSetsChanged' && m.workspaceId === teamRef.current.workspaceId) { setDataVersion((v) => v + 1); refreshTestsRef.current(); }
     else if (m.t === 'environmentsChanged' && m.workspaceId === teamRef.current.workspaceId) setEnvVersion((v) => v + 1);
   }), []);
   useEffect(() => () => ws.close(), [ws]);
@@ -328,6 +332,12 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     if (extra.onlyStep === undefined) setPanel('results');
   })();
   const exec = currentExec ? executions[currentExec] : undefined;
+  // Every row of a test's data, one run after the other. Kept here so it goes on while you look at other pages.
+  const rowRuns = useRowRuns(executions, (testId, dataRow) => api.run(testId, {
+    ...allowedRunOptions(runOpts, on), seed: undefined, dataRow,
+    ...(runEnv.id !== undefined ? { environment: runEnv.id } : {}), ...(runEnv.confirmed ? { confirmProtected: true } : {}),
+  }).then((r) => r.executionId));
+  const runRows = (t: Pick<TestCase, 'id' | 'name' | 'dataRows'>) => { rowRuns.start(t); go('data'); };
   // Step-by-step playback in the browser area when no browser is open: the last
   // run's screenshots (following along while it runs), else the recording's.
   const [shot, setShot] = useState<number | null>(null);
@@ -495,6 +505,12 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         {page === 'environments' && current && pageOn && <EnvironmentsPage workspace={current} tests={tests} />}
         {page === 'ai' && current && pageOn && <AiModelPage workspace={current} onChanged={() => setAiVersion((v) => v + 1)} />}
         {page === 'mcp' && current && pageOn && <McpServersPage workspace={current} onChanged={() => setMcpVersion((v) => v + 1)} />}
+        {page === 'data' && current && pageOn && (
+          <DataPage key={current.id} workspace={current} tests={tests} refreshKey={dataVersion} rowRuns={rowRuns} recordingTestId={sessionId ? draft.id : undefined} openTestId={draft.id}
+            onRunRows={runRows} onOpenTest={openTest}
+            onOpenRun={(testId, e) => { if (sessionId) { setError('Stop the current recording first'); return; } go('studio'); guard(async () => { setDraft(await api.test(testId)); setProposal(null); setExecutions((all) => withReply(all, e)); setCurrentExec(e.id); setPanel('results'); })(); }}
+            onTestSaved={(t) => { void refreshTests(); if (t.id === draft.id && !sessionId) setDraft({ ...draft, actions: t.actions, dataRows: t.dataRows, dataSetId: t.dataSetId, updatedAt: t.updatedAt }); }} />
+        )}
         {page === 'flows' && current && pageOn && (
           <FlowsPage workspace={current} tests={tests} draft={draft} refreshKey={tests.length} onChanged={() => void refreshTests().then(() => { if (draft.id && !sessionId) void api.test(draft.id).then(setDraft).catch(() => {}); })}
             onOpenTest={openTest}
@@ -642,7 +658,9 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                   <span className="text-2xs text-slate-500">Hover a step to edit, replay, add a check after it or comment.</span>
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
-                {(on('data') || !!draft.dataRows?.length) && <DataRowsEditor value={draft.dataRows ?? []} readOnly={!canEdit} onError={setError} onChange={(dataRows) => { setDraft({ ...draft, dataRows }); if (draft.id) void api.updateTest(draft.id, { dataRows }); }} />}
+                {(on('data') || !!draft.dataRows?.length) && <DataRowsEditor value={draft.dataRows ?? []} readOnly={!canEdit} linked={!!draft.dataSetId && on('data')} onError={setError} onOpenPage={on('data') ? () => go('data') : undefined}
+                  onRunAll={canEdit && !recording && !rowRuns.busy ? guard(async () => { const id = await saveDraft(); runRows(await api.test(id)); }) : undefined}
+                  onChange={(dataRows) => { setDraft({ ...draft, dataRows }); if (draft.id) void api.updateTest(draft.id, { dataRows }); }} />}
                 <RunOptions value={runOpts} onChange={setRunOpts} liveAvailable={liveAvailable} rows={draft.dataRows ?? []} browsers={browsers} channels={channels} devices={draft.platform === 'android' || draft.platform === 'ios' || draft.platform === 'windows' ? undefined : devices} />
               </>
             )}
@@ -799,23 +817,27 @@ function GeneratorHelp() {
   );
 }
 
-/** Data-driven runs: paste a CSV (header = column names); each row is one run with its columns as ${variables}. */
-function DataRowsEditor({ value, onChange, readOnly, onError }: { value: Array<Record<string, string>>; onChange: (v: Array<Record<string, string>>) => void; readOnly: boolean; onError: (e: string) => void }) {
-  const toCsv = (rows: Array<Record<string, string>>) => {
-    const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
-    const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    return rows.length ? [cols.join(','), ...rows.map((r) => cols.map((c) => cell(r[c] ?? '')).join(','))].join('\n') : '';
-  };
+/** The rows of the open test: a table from the Test data page, or a few lines pasted here. */
+function DataRowsEditor({ value, onChange, readOnly, linked, onError, onOpenPage, onRunAll }: {
+  value: Array<Record<string, string>>; onChange: (v: Array<Record<string, string>>) => void; readOnly: boolean;
+  /** The rows come from a table on the Test data page and are changed there. */
+  linked: boolean;
+  onError: (e: string) => void; onOpenPage?: () => void; onRunAll?: () => void;
+}) {
   const [text, setText] = useState(toCsv(value));
   useEffect(() => { setText(toCsv(value)); }, [JSON.stringify(value)]);
-  const cols = [...new Set(value.flatMap((r) => Object.keys(r)))];
+  const fixed = readOnly || linked;
   return (
     <details className="px-3 py-2 border-t border-slate-100" data-testid="data-rows">
       <summary title="Run this test once for each row of a table" className="text-xs text-slate-600 cursor-pointer">Data rows ({value.length ? `${value.length} run${value.length > 1 ? 's' : ''}` : 'off'})</summary>
-      <p className="text-2xs text-slate-500 my-1">Run this test once per row. First line: column names; use them as <code>{'${column}'}</code>. CI runs every row; in the studio, pick one in the run options below.</p>
-      <textarea title="One line per run, values separated by commas" data-testid="data-rows-csv" readOnly={readOnly} className="inp font-mono text-xs h-24" placeholder={'role,email\nadmin,admin@example.com\nviewer,${fake.email}'} value={text} onChange={(e) => setText(e.target.value)}
-        onBlur={() => { if (readOnly) return; try { onChange(text.trim() ? parseCsv(text) : []); } catch (e) { onError((e as Error).message); } }} />
-      {value.length > 0 && <div className="text-2xs text-slate-500">Columns: {cols.map((c) => <code key={c} className="mr-1">{'${' + c + '}'}</code>)}</div>}
+      <p className="text-2xs text-slate-500 my-1">{linked ? 'These rows come from a table on the Test data page. Change them there.' : <>Run this test once per row. First line: column names; use them as <code>{'${column}'}</code>. For files, open the Test data page.</>}</p>
+      <div className="my-1.5 flex flex-wrap gap-2">
+        {onOpenPage && <Btn className="btn-sm" title="Upload CSV, Excel, XML, JSON or text files and connect them to steps" data-testid="open-data-page" onClick={onOpenPage}><Icon name="data" /> {linked ? 'Open Test data' : 'Use a file'}</Btn>}
+        {onRunAll && value.length > 1 && <Btn className="btn-sm" title="Save the test and run it once for each row, one after the other" data-testid="run-all-rows" onClick={onRunAll}><Icon name="play" /> Run all {value.length} rows</Btn>}
+      </div>
+      <textarea title="One line per run, values separated by commas" data-testid="data-rows-csv" readOnly={fixed} className="inp font-mono text-xs h-24" placeholder={'role,email\nadmin,admin@example.com\nviewer,${fake.email}'} value={text} onChange={(e) => setText(e.target.value)}
+        onBlur={() => { if (fixed) return; try { onChange(text.trim() ? parseCsv(text) : []); } catch (e) { onError((e as Error).message); } }} />
+      {value.length > 0 && <div className="text-2xs text-slate-500">Columns: {columnsOf(value).map((c) => <code key={c} className="mr-1">{'${' + c + '}'}</code>)}</div>}
     </details>
   );
 }

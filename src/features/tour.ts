@@ -57,8 +57,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
   // Building tests
   { id: 'planner', chapter: 'build', feature: 'planner', page: 'planner', title: 'Plan what to test',
     text: 'Give it requirements, dev notes or a PDF. You get a list of test cases with the riskiest first, to review and approve.' },
-  { id: 'data', chapter: 'build', feature: 'data', page: 'studio', panel: 'steps', targets: ['data-rows'], unfold: 'data-rows', edit: true, title: 'Run one test with many values',
-    text: 'Paste a table and the test runs once per row. Values like ${fake.email} are new on every run, so tests do not trip over data from yesterday.' },
+  { id: 'data', chapter: 'build', feature: 'data', page: 'data', title: 'Run one test with many values',
+    text: 'Upload a CSV, Excel, XML, JSON or text file here, connect its columns to the steps of a test, and the test runs once per row. Values like ${fake.email} are new on every run, so tests do not trip over data from yesterday.' },
   { id: 'flows', chapter: 'build', feature: 'flows', page: 'flows', title: 'Record Log in only once',
     text: 'Save steps that many tests need, such as signing in, and use them everywhere. When the sign-in page changes, you fix one place.' },
   { id: 'api', chapter: 'build', feature: 'api', page: 'studio', panel: 'steps', targets: ['add-step'], edit: true, title: 'Call an API inside a test',

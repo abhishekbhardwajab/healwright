@@ -171,6 +171,7 @@ export const api = {
   exportFormats: () => call<ExportFormat[]>('GET', '/api/export-formats'),
   approveSnapshot: (executionId: string, stepIndex: number) => call<{ ok: true }>('POST', `/api/executions/${executionId}/steps/${stepIndex}/approve-snapshot`),
   run: (id: string, options: ExecutionOptions, liveSessionId?: string) => call<{ executionId: string }>('POST', `/api/tests/${id}/run`, { options, liveSessionId }),
+  execution: (id: string) => call<Execution>('GET', `/api/executions/${id}`),
   stopRun: (id: string) => call('POST', `/api/executions/${id}/stop`),
   quarantine: (id: string, reason?: string) => call<TestCase>('POST', `/api/tests/${id}/quarantine`, { reason }),
   releaseQuarantine: (id: string) => call<TestCase>('DELETE', `/api/tests/${id}/quarantine`),
@@ -283,6 +284,21 @@ export const envApi = {
   remove: (ws: string, id: string) => call('DELETE', `${envPath(ws)}/${id}`),
   exportFile: (ws: string) => call<unknown>('GET', `${envPath(ws)}/export`),
   preview: (testId: string, envId: string) => call<EnvPreview>('GET', `/api/tests/${encodeURIComponent(testId)}/environments/${encodeURIComponent(envId)}/preview`),
+};
+
+// --- test data tables -----------------------------------------------------------------
+export type { DataSet, DataSetSummary } from '@data/types';
+import type { DataSet, DataSetSummary } from '@data/types';
+export type DataSetView = DataSet & Pick<DataSetSummary, 'columns' | 'usedBy'>;
+const dataPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}/data-sets`;
+export const dataApi = {
+  list: (ws: string) => call<DataSetSummary[]>('GET', dataPath(ws)),
+  get: (ws: string, id: string) => call<DataSetView>('GET', `${dataPath(ws)}/${id}`),
+  create: (ws: string, body: Pick<DataSet, 'name' | 'rows' | 'source'>) => call<DataSetView>('POST', dataPath(ws), body),
+  update: (ws: string, id: string, body: Partial<Pick<DataSet, 'name' | 'rows' | 'source'>> & { renamed?: Record<string, string>; baseUpdatedAt?: number }) => call<DataSetView>('PATCH', `${dataPath(ws)}/${id}`, body),
+  remove: (ws: string, id: string) => call('DELETE', `${dataPath(ws)}/${id}`),
+  /** The table a test runs through; null = none. */
+  use: (testId: string, dataSetId: string | null) => call<TestCase>('PUT', `/api/tests/${testId}/data-set`, { dataSetId }),
 };
 
 // --- shared steps (flows) and saved sign-in ------------------------------------------

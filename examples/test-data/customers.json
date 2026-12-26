@@ -1,0 +1,28 @@
+{
+  "customers": [
+    {
+      "fullName": "Mia Tremblay",
+      "email": "${fake.email#1}",
+      "address": {
+        "country": "ca"
+      },
+      "plan": "free"
+    },
+    {
+      "fullName": "Ravi Kumar",
+      "email": "${fake.email#2}",
+      "address": {
+        "country": "in"
+      },
+      "plan": "pro"
+    },
+    {
+      "fullName": "O'Neil, Sam",
+      "email": "sam@example.com",
+      "address": {
+        "country": "us"
+      },
+      "plan": "team"
+    }
+  ]
+}
