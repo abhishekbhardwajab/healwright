@@ -553,6 +553,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `PORT` | 3000 | HTTP and WebSocket port |
 | `HOST` | `127.0.0.1` | Interface to bind. Loopback by default, so the studio is reachable only from this machine. Set `HOST=0.0.0.0` to expose it on the network — which then **requires** sign-in (`AUTH_MODE=local` or `sso`, or `proxy` with `AUTH_PROXY_SECRET`) or a `STUDIO_TOKEN`. |
 | `DATA_DIR` | `./data` | Tests, executions, screenshots, uploads |
+| `BACKUPS`, `BACKUP_DIR`, `BACKUP_EVERY_HOURS`, `BACKUP_KEEP` | on, `DATA_DIR/backups`, 24, 14 | Automatic backups of the data folder; `BACKUPS=off` turns them off. See [docs/BACKUPS.md](docs/BACKUPS.md). |
 | `STUDIO_TOKEN` | unset | Single-user mode only. If set, the API and WebSocket require `Authorization: Bearer <token>` (UI: `?token=`). Required when `HOST` is not loopback and sign-in is off; the startup URL then includes the token. |
 | `AUTH_MODE` | `none` | `none`: single user, no accounts. `local`: team accounts with email and password. `sso`: Google, Microsoft or OIDC single sign-on ([docs/SSO.md](docs/SSO.md)). `proxy`: sign-in through an SSO proxy. See [docs/TEAM.md](docs/TEAM.md). |
 | `SETUP_TOKEN` | unset | Lets the first admin account be created from another machine (`AUTH_MODE=local`) |
@@ -606,7 +607,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 docker compose up --build
 ```
 
-When it has started, open the address it prints, `http://localhost:3000/?token=...`. The token is needed to get in, and a new one is made on every start. To keep the same one, set your own: put `STUDIO_TOKEN=choose-a-long-secret` in a file called `.env` next to `docker-compose.yml`. Tests and results are kept in a Docker volume between starts.
+When it has started, open the address it prints, `http://localhost:3000/?token=...`. The token is needed to get in, and a new one is made on every start. To keep the same one, set your own: put `STUDIO_TOKEN=choose-a-long-secret` in a file called `.env` next to `docker-compose.yml`. Tests and results are kept in a Docker volume between starts, and backed up there once a day ([docs/BACKUPS.md](docs/BACKUPS.md)).
 
 The studio is published on your own computer only. To share it, turn on sign-in first ([docs/TEAM.md](docs/TEAM.md)), add the server's name to `ALLOWED_HOSTS`, then change the `ports` line in `docker-compose.yml`. The image is based on `mcr.microsoft.com/playwright:v1.63.0-noble`.
 
@@ -621,6 +622,7 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **Safe code export.** Every value from a test (names, selectors, numbers, page variables, regexes) is escaped or validated before it is written into an exported `.spec.ts`, so an imported or teammate-edited test cannot smuggle code into a file someone later runs.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
 - **Encrypted at rest.** `data/db.json` is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. An existing plain-text `db.json` is encrypted on the next start.
+- **Backed up daily.** The newest 14 backups are kept, as encrypted as the original. `npx healwright backup restore latest` goes back to one. The key is not in them, so keep a copy of it ([docs/BACKUPS.md](docs/BACKUPS.md)).
 - **Rate limited.** Each client gets a budget of API calls (300 burst, 10/s), a tighter one for starting recordings, runs and AI calls (20 burst, one every 2 s), and at most 20 WebSocket connections. JSON bodies are capped at 2 MB (15 MB for file uploads) and WebSocket messages at 256 KB. Normal use never hits these.
 - **AI heals can't be steered by the page.** Page text sent to the model is escaped and labelled untrusted. Heals are checked without trusting the model: a typing step can only land on a text field, a check step on a checkbox, a select step on a list; and heals from pages with instruction-like text, hidden targets, changed element kinds or a different site are flagged and never saved automatically. Neither are fixes on check steps or fixes found only by position.
 - **Secrets stay local.** Password-class values never enter the saved test, the generated code, logs, or the live update stream. By default they live only in memory and are read from `TEST_*` env vars at replay. If you tick **Remember the password** for a check in the simple view, it is stored encrypted, typed only into the site it was recorded on, and can be forgotten at any time ([docs/SIMPLE_VIEW.md](docs/SIMPLE_VIEW.md#remembered-passwords)).
@@ -666,7 +668,7 @@ npm run typecheck
 | CI and running at scale | `ci`, `retries`, `pr-check`, `prove`, `bug-score`, `mcp-server`, `scripts`, `monitor`, `parallel`, `sitecheck` |
 | Results and reporting | `triage`, `insights`, `bugs`, `defect-style`, `integrations`, `simple-email`, `logs`, `a11y`, `readiness`, `reports` |
 | Accounts, extension, features | `team`, `sso`, `extension`, `extension-sso`, `features` |
-| Security and robustness | `security`, `security-*`, `fuzz-api` |
+| Security and robustness | `security`, `security-*`, `fuzz-api`, `backups` |
 
 Some tests skip themselves when what they need is missing: a display for the live-window tests (use `xvfb-run -a npm test` on a server), Firefox and WebKit for parts of the cross-browser tests, and an AI provider key for `ai-live`, which calls the real model. Windows, Appium, Slack, Jira and similar services are replaced by stand-in servers.
 
@@ -687,6 +689,7 @@ src/replay/ReplayEngine.ts    model -> execution with fallback locators and step
 src/replay/identity.ts        is the element a fallback locator found really the recorded one?
 src/store/Store.ts            persistence port + JSON adapter (encrypted at rest)
 src/store/crypto.ts           AES-256-GCM sealing, KeyProvider port, local key provider
+src/backup/                   daily backups of the data folder, and restoring one
 src/ai/providers/             one client per AI provider (Anthropic, OpenAI-compatible, Gemini, Bedrock)
 src/ai/config.ts              which provider and model, from the environment or the workspace
 src/ai/heal.ts                page snapshot, AI element choice, locator rebuild and verification
