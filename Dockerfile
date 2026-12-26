@@ -10,4 +10,5 @@ ENV PORT=3000 DATA_DIR=/data NODE_ENV=production
 RUN mkdir -p /data && chown -R pwuser:pwuser /data /app
 USER pwuser
 EXPOSE 3000
-CMD ["npx", "tsx", "src/server/index.ts"]
+# Not through npx: it exits on "docker stop" without passing the signal on, and the studio is killed before it saves.
+CMD ["node", "--import", "tsx", "src/server/index.ts"]

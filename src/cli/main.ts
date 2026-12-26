@@ -56,6 +56,7 @@ const DEFAULT_MCP_FILE = 'healwright.mcp.json';
 const DEFAULT_IMPACT_FILE = 'healwright.impact.json';
 import { runScriptsCmd, suiteCmd } from './suites.js';
 import { agentCmd, monitorCmd } from './monitor.js';
+import { backupCmd } from './backup.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -107,6 +108,8 @@ Usage:
   healwright run-scripts [folder] [--suite <name>] [--file <path>]
                            Run the test scripts open in your IDE on a studio, with a suite's settings,
                            and stream the output here (healwright run-scripts --help)
+  healwright backup <list|create|restore>
+                           Backups of a studio's data, and going back to one (healwright backup --help)
 
 Where tests come from (pick one):
   <paths...>               Exported test JSON files, or folders searched for *.json (recommended for CI)
@@ -291,6 +294,7 @@ export async function main(argv: string[], io: Io = defaultIo()): Promise<number
     if (cmd === 'agent-test' || cmd === 'agent-tests') return await agentTestCmd(rest, io, cliJudge(io));
     if (cmd === 'mcp-server') return await mcpServerCmd(rest, io);
     if (cmd === 'bug-score') return await bugScoreCmd(rest, io, { source, snapshots: snapshotStoreFor });
+    if (cmd === 'backup') return await backupCmd(rest, io);
     if (cmd === 'judge-eval') return await judgeEvalCmd(rest, io);
     throw new ConfigError(`Unknown command "${cmd}". Try: healwright --help`);
   } catch (e) {

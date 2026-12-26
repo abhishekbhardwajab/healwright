@@ -30,6 +30,7 @@ import { sanitizeTargetFields } from '../mobile/settings.js';
 import { JsonFileStore } from '../store/Store.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
+import { applyPendingRestore, BACKUP_DEFAULTS, backupDir, backupsFromEnv, BackupService, type BackupsConfig } from '../backup/backups.js';
 import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
 import type { IncomingMessage } from 'node:http';
 import { normalizeAction, normalizeActions, normalizeName, normalizeVariables } from '../model/validate.js';
@@ -224,6 +225,8 @@ export interface ServerConfig {
   mcp?: McpConfig | false;
   /** AI agent testing (Copilot Studio over Direct Line, OpenAI-compatible and custom chat APIs). false turns it off. See docs/AGENT_TESTING.md. */
   agentTests?: AgentTestsConfig | false;
+  /** Automatic backups of the data folder. Off unless set (the CLI turns them on; see docs/BACKUPS.md). */
+  backups?: BackupsConfig | false;
   /** Stakeholder digests: scheduler tick (default 30 s; 0 = off, tests call reports.tick()). */
   reports?: { tickMs?: number };
 }
@@ -409,8 +412,11 @@ export async function startServer(cfg: ServerConfig) {
   const uploadsDir = path.join(cfg.dataDir, 'uploads');
   mkdirSync(artifactsDir, { recursive: true });
   mkdirSync(uploadsDir, { recursive: true });
+  const restore = await applyPendingRestore(cfg.dataDir);
+  if (restore) console.log(`Restored backup ${restore.restored}.${restore.saved ? ` The data it replaced is in backup ${restore.saved}.` : ''}`);
   const keys = cfg.encryptAtRest === false ? null : cfg.keys ?? new LocalKeyProvider(cfg.dataDir);
   const store = new JsonFileStore(cfg.dataDir, { keys, scope: cfg.tenant });
+  const backups = cfg.backups ? new BackupService({ ...cfg.backups, dataDir: cfg.dataDir, flush: () => store.flushNow(), countTests: () => store.listTests().length }) : undefined;
   const auth: AuthProvider = typeof cfg.auth === 'object' ? cfg.auth
     : cfg.auth === 'local' ? new LocalAuthProvider(store)
     : cfg.auth === 'sso' ? new SsoAuthProvider(store)
@@ -1616,8 +1622,10 @@ export async function startServer(cfg: ServerConfig) {
     grid: gridHub,
     reports,
     siteChecks,
+    backups,
     async close() {
       closing = true;
+      await backups?.close();
       await writer?.close();
       await scripts?.close();
       await siteChecks.close();
@@ -1705,8 +1713,20 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   // whole studio down with every running test: log it and keep serving.
   process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   let scripts: ScriptsConfig | false;
+  let backups: BackupsConfig | false;
+  try { backups = backupsFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
   try { scripts = scriptsFromEnv({ loopback: isLoopback, authMode }); } catch (e) { console.error((e as Error).message); process.exit(1); }
-  startServer({ featureDefaults, welcome: process.env.WELCOME !== 'off', port, host, dataDir: process.env.DATA_DIR ?? path.join(ROOT, 'data'), token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts }).then((s) => {
+  const dataDir = process.env.DATA_DIR ?? path.join(ROOT, 'data');
+  // Before touching the data: a second studio started by mistake must not restore or back up under the first one.
+  await new Promise<void>((resolve) => {
+    const probe = createServer().once('error', (e) => { console.error(`The studio could not start: ${(e as NodeJS.ErrnoException).code === 'EADDRINUSE' ? `port ${port} is already in use (EADDRINUSE). Is it already running?` : e.message}`); process.exit(1); });
+    probe.listen(port, host, () => probe.close(() => resolve()));
+  });
+  let studio: Awaited<ReturnType<typeof startServer>> | undefined;
+  startServer({ featureDefaults, welcome: process.env.WELCOME !== 'off', port, host, dataDir, token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts, backups }).then((s) => {
+    studio = s;
+    // Whatever ends the process (a signal, process.exit, a crash), what is still only in memory is written first.
+    process.on('exit', () => s.store.flushNow());
     const shown = host === '0.0.0.0' || host === '::' ? 'localhost' : host;
     const suffix = token ? `/?token=${encodeURIComponent(token)}` : '';
     console.log(`healwright studio on http://${shown}:${s.port}${suffix}`);
@@ -1717,13 +1737,29 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
       if (authMode === 'sso' && !sso.policy?.admins?.length && !s.store.listUsers().some((u) => u.admin && u.id !== 'local')) console.warn('No administrator yet: set AUTH_ADMINS=<your email> so the first sign-in can become admin.');
     }
     console.log(`Demo site: http://${shown}:${s.port}/fixtures/index.html`);
+    if (backups) console.log(`Backups: every ${backups.everyHours ?? BACKUP_DEFAULTS.everyHours} hours to ${backupDir({ dataDir, dir: backups.dir })}, the newest ${backups.keep ?? BACKUP_DEFAULTS.keep} are kept`);
     if (s.scripts) console.log(`Script suites: on (${s.scripts.describeExecutor()})`);
     if (s.monitors) console.log(`Synthetic monitors: on (${s.monitors.localEnabled ? 'the studio runs them, plus any agents' : 'agents only'})`);
     if (s.grid) console.log(`WebDriver grid: http://${shown}:${s.port}/wd/hub (${s.grid.browsers().map((b) => `${b.browserName} ${b.version ?? ''}`.trim()).join(', ') || 'no local browsers: install chromedriver'}${s.grid.relays.length ? `; relays: ${s.grid.relays.map((r) => r.name).join(', ')}` : ''})`);
+  }).catch((e) => {
+    console.error(`The studio could not start: ${(e as Error).message}`);
+    if (existsSync(backupDir({ dataDir, dir: backups ? backups.dir : undefined }))) console.error('If its data is damaged, go back to a backup: npx healwright backup list (docs/BACKUPS.md)');
+    process.exit(1);
   });
-  const shutdown = async () => { await closeBrowser(); process.exit(0); };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  let stopping = false;
+  const shutdown = async () => {
+    if (stopping) return;
+    stopping = true;
+    studio?.store.flushNow(); // first: the rest can be cut short by a second signal or an impatient supervisor
+    // Docker kills the process 10 s after asking it to stop.
+    await Promise.race([
+      (async () => { await studio?.close(); await closeBrowser(); })().catch((e) => console.error('Stopping:', (e as Error).message)),
+      new Promise((r) => setTimeout(r, 8000)),
+    ]);
+    process.exit(0);
+  };
+  // SIGHUP: the terminal window was closed.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, shutdown);
 }
 
 /** Whole-test retry settings for a studio run, checked and clamped. Replays inside a recording session never retry (its page state moved on). */
