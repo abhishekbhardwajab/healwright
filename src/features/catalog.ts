@@ -17,7 +17,7 @@ export const AREAS: Array<{ id: FeatureArea; label: string }> = [
 ];
 
 export type FeatureId =
-  | 'record' | 'replay' | 'start' | 'simple' | 'remember'
+  | 'record' | 'replay' | 'start' | 'tour' | 'simple' | 'remember'
   | 'planner' | 'data' | 'flows' | 'api' | 'visual' | 'environments' | 'network' | 'doctor' | 'export' | 'extension' | 'mcp'
   | 'browsers' | 'phones' | 'native' | 'windows' | 'webdriver' | 'retries' | 'exceptions' | 'a11y' | 'ci' | 'scripts' | 'grid' | 'monitors' | 'sitecheck'
   | 'ai' | 'heal' | 'aiEdit' | 'writer' | 'agents' | 'jury'
@@ -46,6 +46,7 @@ export const FEATURES: readonly FeatureDef[] = [
   { id: 'record', area: 'basics', label: 'Record and edit tests', default: true, always: true, blurb: 'Record in a browser, then edit the steps.' },
   { id: 'replay', area: 'basics', label: 'Replay tests and see past runs', default: true, always: true, blurb: 'Run a test and read each step\'s result.' },
   { id: 'start', area: 'basics', label: 'Get started checklist', default: true, blurb: 'Tracks how far the workspace is through setup.' },
+  { id: 'tour', area: 'basics', label: 'Guided tour', default: true, blurb: 'Shows new people around, one feature at a time. It can be played again from Settings.', whenOff: 'Nobody is offered the tour.' },
   { id: 'simple', area: 'basics', label: 'Simple view', default: true, blurb: 'A plain screen for people who are not testers. Each person chooses which view they see.', whenOff: 'Everybody sees all tools.' },
   { id: 'remember', area: 'basics', label: 'Remembered passwords', default: true, blurb: 'Keeps a password typed while recording, encrypted, when the person asks for it.', whenOff: 'Nothing new is kept, and passwords already kept are not used.' },
 

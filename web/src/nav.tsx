@@ -12,15 +12,15 @@ import { setTheme, useTheme, type ThemeChoice } from './theme';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents' | 'readiness' | 'features' | 'mcp' | 'export';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents', 'readiness', 'features', 'mcp', 'export'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents' | 'readiness' | 'features' | 'mcp' | 'export' | 'tour';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents', 'readiness', 'features', 'mcp', 'export', 'tour'];
 /** The sidebar, grouped by what someone came to do. */
 const GROUPS: Array<{ label?: string; pages: Page[] }> = [
   { pages: ['start', 'dashboard'] },
   { label: 'Build', pages: ['tests', 'studio', 'planner', 'flows', 'environments', 'network', 'export'] },
   { label: 'Run', pages: ['runs', 'scripts', 'agents', 'monitors', 'grid', 'ci'] },
   { label: 'Review', pages: ['bugs', 'logs', 'readiness'] },
-  { label: 'Settings', pages: ['exceptions', 'defects', 'ai', 'mcp', 'features'] },
+  { label: 'Settings', pages: ['exceptions', 'defects', 'ai', 'mcp', 'features', 'tour'] },
 ];
 
 export function pageFromLocation(): Page {
@@ -33,15 +33,17 @@ export function pageFromLocation(): Page {
   return 'studio';
 }
 
-export function useRoute(): [Page, (p: Page) => void] {
+export function useRoute(): [Page, (p: Page, replace?: boolean) => void] {
   const [page, setPage] = useState<Page>(pageFromLocation);
   useEffect(() => {
     const on = () => setPage(pageFromLocation());
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  const go = (p: Page) => {
-    if (`#/${p}` !== location.hash) location.hash = `/${p}`;
+  /** `replace` leaves no entry for the back button. */
+  const go = (p: Page, replace = false) => {
+    if (replace) history.replaceState(null, '', `#/${p}`);
+    else if (`#/${p}` !== location.hash) location.hash = `/${p}`;
     setPage(p);
   };
   return [page, go];
@@ -70,6 +72,7 @@ export const PAGE_INFO: Record<Page, { label: string; title: string; blurb: stri
   logs: { label: 'Server logs', title: 'Server logs', blurb: 'Errors from Splunk, Grafana Loki, Datadog or Elasticsearch next to the step they happened in, and what the team decided about each one' },
   defects: { label: 'Defect style', title: 'Team defect style', blurb: 'Learn how your team writes bugs in Jira, and file new ones the same way' },
   features: { label: 'Features', title: 'Features', blurb: 'Choose which tools this workspace uses' },
+  tour: { label: 'Guided tour', title: 'Guided tour', blurb: 'A walk through every tool this workspace uses. Play all of it, one chapter or a single feature' },
   exceptions: { label: 'Exceptions', title: 'Exception handling', blurb: 'What happens when a step fails: retry, recover, continue or fail, per step, test or workspace' },
 };
 

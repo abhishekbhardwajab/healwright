@@ -24,6 +24,7 @@ Some features need others: turning on AI jury also turns on AI model and AI agen
 | Record and edit tests | `record` | Always on | Record in a browser, then edit the steps. |  |
 | Replay tests and see past runs | `replay` | Always on | Run a test and read each step's result. |  |
 | Get started checklist | `start` | On | Tracks how far the workspace is through setup. |  |
+| Guided tour | `tour` | On | Shows new people around, one feature at a time. It can be played again from Settings. See [TOUR.md](TOUR.md). | Nobody is offered the tour. |
 | Simple view | `simple` | On | A plain screen for people who are not testers. Each person chooses which view they see. See [SIMPLE_VIEW.md](SIMPLE_VIEW.md). | Everybody sees all tools. |
 | Remembered passwords | `remember` | On | Keeps a password typed while recording, encrypted, when the person asks for it. | Nothing new is kept, and passwords already kept are not used. |
 

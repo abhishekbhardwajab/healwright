@@ -59,6 +59,7 @@ test('a new person is asked once, and lands on the simple view', async () => {
   await expect(page.getByTestId('simple-view')).toBeVisible();
   await page.getByTestId('show-all-tools').click();
   await expect(page.getByTestId('start-page').or(page.getByRole('heading', { name: 'Get started' }))).toBeVisible();
+  await page.getByTestId('tour-later').click(); // the guided tour has its own tests
   await page.getByTestId('user-menu').click();
   await page.getByTestId('menu-simple').click();
   await expect(page.getByTestId('show-us')).toBeVisible();

@@ -11,6 +11,7 @@ healwright is a record-and-play test studio built on Playwright. Record real int
 | | Feature | In one line | Docs |
 |---|---|---|---|
 | 🙂 | [Simple view](docs/SIMPLE_VIEW.md) | healwright for people who are not testers: check a whole website from its address, show a task once and have it checked every day, results in plain words | [SIMPLE_VIEW.md](docs/SIMPLE_VIEW.md) |
+| 🧭 | [Guided tour](docs/TOUR.md) | Shows new people every switched-on tool, one at a time; play it again from Settings, whole or per feature | [TOUR.md](docs/TOUR.md) |
 | 🧠 | [QA test planner](#qa-test-planner) | Requirements, dev notes and Confluence pages in; risk-based plan with sanity, smoke, E2E, regression and boundary cases out | [PLANNER.md](docs/PLANNER.md) |
 | ✍️ | [AI writes planned tests](docs/PLAN_AGENT.md) | Carries out an approved plan case in a real browser and saves it as a test for a person to check. Reports it when the app does not match the plan | [PLAN_AGENT.md](docs/PLAN_AGENT.md) |
 | 🎬 | [Record and replay](#record-and-replay) | Record in a live Chromium, edit steps, export a Playwright spec, replay with per-step results | [Using the studio](#using-the-studio) |
@@ -63,7 +64,7 @@ Some of these are off until a workspace owner turns them on under **Features** (
 
 The first time you open an empty studio it asks what brings you here: the [simple view](docs/SIMPLE_VIEW.md) for people who are not testers, or all tools, described below. Switch later with **Show all tools** at the top of the simple view, or **Use the simple view** in the menu under your name.
 
-All tools has one page per job, in the sidebar on the left. New here? Open **Get started**: it tracks how far your workspace is through setup (first test, a check, a run, CI, alerts, team, AI) from real data, and links each step to the page that does it.
+All tools has one page per job, in the sidebar on the left. New here? The studio offers a [guided tour](docs/TOUR.md) the first time, and **Guided tour** under Settings plays it again. **Get started** shows what to do next: it tracks how far your workspace is through setup (first test, a check, a run, CI, alerts, team, AI) from real data, and links each step to the page that does it.
 
 | Group | Page | What it is for |
 |---|---|---|
@@ -89,6 +90,7 @@ All tools has one page per job, in the sidebar on the left. New here? Open **Get
 | | AI model | The AI provider and model this workspace uses |
 | | MCP servers * | Connect your company's own MCP servers |
 | | Features | Turn features on or off for the workspace |
+| | Guided tour | Play the tour again: all of it, one chapter or a single feature |
 
 \* Off until a workspace owner turns it on under Features.
 
@@ -365,6 +367,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/CROSS_BROWSER.md](docs/CROSS_BROWSER.md) | Replaying in Firefox and WebKit: studio, CLI, Action, history and alerts |
 | [docs/WEBDRIVER.md](docs/WEBDRIVER.md) | Replaying recorded tests over WebDriver: CLI flags, allowed servers, step support |
 | [docs/SIMPLE_VIEW.md](docs/SIMPLE_VIEW.md) | The simple view: website check-ups, daily checks, remembered passwords, starting with a double-click |
+| [docs/TOUR.md](docs/TOUR.md) | The guided tour: the first time, replaying it, adding a stop for a new feature |
 | [docs/PLANNER.md](docs/PLANNER.md) | The QA test planner: documents, knowledge packs, how plans are written, Confluence, API |
 | [docs/PLAN_AGENT.md](docs/PLAN_AGENT.md) | The AI writes a test from an approved case: how to use it, what it may not do, limits |
 | [docs/CI.md](docs/CI.md) | The `healwright` CLI, every option, reports, GitHub Action, Jenkins, GitLab |
@@ -581,7 +584,7 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
 | `FEATURES_DEFAULT` | `recommended` | Which features a workspace starts with: `recommended`, or `all` for everything on. Owners change them on the Features page. See [docs/FEATURES.md](docs/FEATURES.md). |
-| `WELCOME` | on | `off` does not ask new people whether they want the simple view. See [docs/SIMPLE_VIEW.md](docs/SIMPLE_VIEW.md). |
+| `WELCOME` | on | `off` does not ask new people whether they want the simple view or the guided tour. See [docs/SIMPLE_VIEW.md](docs/SIMPLE_VIEW.md). |
 | `AI_JUDGING` | single | AI agent test judging: `jury` or `jury+escalate` with `AI_JURORS` and `AI_JURY_CHAIR`. See [docs/AI-JURY.md](docs/AI-JURY.md). |
 | `AGENT_TESTS` | on | AI agent testing: `off` turns it off. `AGENT_ALLOWED_HOSTS` lets agents on private hosts (or plain http) be tested (default `INTEGRATION_ALLOWED_HOSTS`). |
 | `MONITORS` | on | Synthetic monitors: `off` turns them off. `MONITOR_LOCAL=off` (agents only), `MONITOR_MAX_ITERATIONS`, `MONITOR_MAX_CONCURRENCY`, `MONITOR_LOCAL_CONCURRENCY`, `MONITOR_MAX_LOCAL`: see docs/MONITORING.md. |
@@ -659,7 +662,7 @@ npm run typecheck
 | Area | Test files (`tests/*.spec.ts`) |
 |---|---|
 | Recording, replay, generated code | `scenarios`, `codegen`, `fast`, `live`, `heal-identity`, `export-frameworks` |
-| Studio pages in a real browser | `ui`, `ui-*`, `simple-view`, `easy-start` |
+| Studio pages in a real browser | `ui`, `ui-*`, `tour`, `simple-view`, `easy-start` |
 | Step types and test building | `api-steps`, `visual`, `data`, `flows`, `environments`, `network`, `exceptions`, `lint`, `mcp` |
 | AI, with a scripted model | `ai`, `ai-providers`, `planner`, `writer`, `agent-*`, `fault-server` |
 | Browsers, devices, desktop, grid | `cross-browser`, `channels`, `mobile-*`, `desktop`, `webdriver-engine`, `grid`, `grid-playwright` |
@@ -715,7 +718,7 @@ src/agentqa/, src/faults/     AI agent testing, judges and jury; fault server
 src/bugs/, src/defects/       bug reports; team defect style
 src/logs/, src/mcp/           server log connectors and decisions; company MCP servers
 src/readiness/, src/reports/  release readiness and audit trail; stakeholder digests
-src/features/                 feature switches: catalog.ts lists every feature and its default
+src/features/                 feature switches: catalog.ts lists every feature and its default, tour.ts explains each one
 src/net/                      which addresses the browser and the server may reach
 src/insights/                 run history model, results.json ingestion, dashboard analytics
 src/server/insights.ts        dashboard and run-history endpoints
@@ -731,6 +734,7 @@ web/src/icons.tsx             icons by meaning, the logo
 web/src/theme.ts              day, night or automatic theme (night colours are in index.css)
 web/src/pages/                Get started, Tests, Runs, Run in CI, planner, scripts, monitors, agents, readiness and grid pages
 web/src/simple/               the simple view
+web/src/tour.tsx              the guided tour (what it says is in src/features/tour.ts)
 scripts/demo-dashboard.ts     studio with made-up history, for demos
 scripts/demo-screenshots.ts   README screenshots from made-up team data (docs/screenshots/demo)
 scripts/page-screenshots.ts   one screenshot per studio page (docs/screenshots/pages)
