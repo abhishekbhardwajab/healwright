@@ -1,9 +1,14 @@
 services:
   studio:
     build: .
-    ports: ["3000:3000"]
+    # Published on this computer only. To share the studio, turn on sign-in first (docs/TEAM.md),
+    # then change this to "3000:3000".
+    ports: ["127.0.0.1:3000:3000"]
     environment:
-      - STUDIO_TOKEN=${STUDIO_TOKEN:-}     # set to require a bearer token on API + WebSocket
+      - HOST=0.0.0.0                       # inside the container, or the published port cannot reach it
+      - STUDIO_TOKEN=${STUDIO_TOKEN:-}     # access token; empty: a new random one on every start
+    # The studio does not listen on 0.0.0.0 without a token. It prints the address to open, token included.
+    command: ["sh", "-c", "export STUDIO_TOKEN=\"$${STUDIO_TOKEN:-$$(node -p 'crypto.randomBytes(24).toString(`hex`)')}\"; exec npx tsx src/server/index.ts"]
     volumes: ["studio-data:/data"]
     ipc: host                              # recommended for Chromium
     init: true

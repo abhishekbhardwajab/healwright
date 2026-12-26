@@ -228,7 +228,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 ## 7. Known limitations (honest list)
 
 - **Hover is not recorded automatically.** You can add a hover step in the code or model, and replay and export both support it, but the recorder does not create one.
-- **One server process.** Executions run in-process with a concurrency cap (two by default). There are no separate Docker workers yet. The Dockerfile packages the whole app as one container, and it **has not been built in this environment** (no Docker daemon was available).
+- **One server process.** Executions run in-process with a concurrency cap and a queue (two runs per CPU core by default, see [PARALLEL.md](PARALLEL.md)). There are no separate Docker workers yet. The Dockerfile packages the whole app as one container.
 - **Persistence is a JSON file.** The PostgreSQL schema is designed but not implemented.
 - **Secrets survive only as long as the server.** After a restart, replays need `TEST_*` environment variables. This trade-off is intentional.
 - **Sign-in is local accounts, built-in OIDC single sign-on (Google, Microsoft, generic) or an SSO proxy.** SAML is not built yet (the connector interface allows it), and invite links are shown to the admin rather than emailed (docs/TEAM.md, docs/SSO.md).
