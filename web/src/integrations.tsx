@@ -39,11 +39,11 @@ export function IntegrationsModal({ workspace, onClose }: { workspace: Workspace
               <span className="text-2xs px-1.5 rounded-md bg-slate-100 text-slate-600">{prov(i.kind)?.label ?? i.kind}</span>
               {!i.enabled && <span className="text-2xs px-1.5 rounded-md bg-amber-100 text-amber-800">off</span>}
               <div className="flex-1" />
-              {owner && <Btn data-testid="integration-test" onClick={act(async () => { const d = await integrationsApi.test(workspace.id, i.id); setNotice({ ok: d.ok, text: d.ok ? `Delivered: ${d.detail ?? 'ok'}` : `Not delivered: ${d.detail ?? 'error'}` }); })}>Send test</Btn>}
-              <Btn onClick={act(async () => setLog(log?.id === i.id ? null : { id: i.id, rows: await integrationsApi.deliveries(workspace.id, i.id) }))}>Log</Btn>
-              {owner && <Btn onClick={act(() => integrationsApi.update(workspace.id, i.id, { enabled: !i.enabled }))}>{i.enabled ? 'Turn off' : 'Turn on'}</Btn>}
-              {owner && <Btn onClick={() => setEditing({ kind: i.kind, existing: i })}>Edit</Btn>}
-              {owner && <Btn variant="remove" onClick={act(() => integrationsApi.remove(workspace.id, i.id))}>Delete</Btn>}
+              {owner && <Btn title="Send a message now to check that it arrives" data-testid="integration-test" onClick={act(async () => { const d = await integrationsApi.test(workspace.id, i.id); setNotice({ ok: d.ok, text: d.ok ? `Delivered: ${d.detail ?? 'ok'}` : `Not delivered: ${d.detail ?? 'error'}` }); })}>Send test</Btn>}
+              <Btn title="See what was sent and whether it arrived" onClick={act(async () => setLog(log?.id === i.id ? null : { id: i.id, rows: await integrationsApi.deliveries(workspace.id, i.id) }))}>Log</Btn>
+              {owner && <Btn title={i.enabled ? 'Stop sending for now' : 'Start sending again'} onClick={act(() => integrationsApi.update(workspace.id, i.id, { enabled: !i.enabled }))}>{i.enabled ? 'Turn off' : 'Turn on'}</Btn>}
+              {owner && <Btn title="Change where it goes and what is sent" onClick={() => setEditing({ kind: i.kind, existing: i })}>Edit</Btn>}
+              {owner && <Btn title="Remove this destination" variant="remove" onClick={act(() => integrationsApi.remove(workspace.id, i.id))}>Delete</Btn>}
             </div>
             <div className="text-2xs text-slate-500 mt-1">
               {i.events.map(label).join(' · ')} — from {(i.filters.sources ?? ['ci']).map((x) => (x === 'ci' ? 'CI' : 'studio runs')).join(' and ')}{i.filters.branches?.length ? ` on ${i.filters.branches.join(', ')}` : ''}{i.cooldownMinutes ? `, at most once per ${i.cooldownMinutes} min per test` : ''}
@@ -118,19 +118,19 @@ function IntegrationForm({ workspace, provider, existing, catalog, onDone, onCan
     <Modal title={`${existing ? 'Edit' : 'Add'} ${provider.label} alert`} onClose={onCancel}>
       <p className="text-xs text-slate-600">{provider.description}</p>
       <form className="space-y-2" onSubmit={save} data-testid="integration-form">
-        <Field label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} aria-label="Integration name" /></Field>
+        <Field title="What your team calls this" label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} aria-label="Integration name" /></Field>
         {provider.fields.map((f) => (
           <Field key={f.key} label={f.label}>
             {f.secret ? (
-              <input className="inp" type="password" autoComplete="off" aria-label={f.label} data-testid={`field-${f.key}`}
+              <input title="Stored encrypted and never shown again" className="inp" type="password" autoComplete="off" aria-label={f.label} data-testid={`field-${f.key}`}
                 placeholder={existing?.secretHints[f.key] ? `Saved (${existing.secretHints[f.key]}). Leave blank to keep.` : f.placeholder}
                 value={secrets[f.key] ?? ''} onChange={(e) => setSecrets({ ...secrets, [f.key]: e.target.value })} />
             ) : f.type === 'select' ? (
-              <select className="inp" aria-label={f.label} value={config[f.key]} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}>
+              <select title={`Choose: ${f.label}`} className="inp" aria-label={f.label} value={config[f.key]} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}>
                 {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             ) : (
-              <input className="inp" aria-label={f.label} data-testid={`field-${f.key}`} placeholder={f.placeholder} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} />
+              <input title={`Fill in: ${f.label}`} className="inp" aria-label={f.label} data-testid={`field-${f.key}`} placeholder={f.placeholder} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} />
             )}
             {f.help && <span className="block text-2xs text-slate-500">{f.help}</span>}
           </Field>
@@ -138,23 +138,23 @@ function IntegrationForm({ workspace, provider, existing, catalog, onDone, onCan
         <fieldset className="text-xs space-y-1">
           <legend className="text-slate-600 mb-1">Send</legend>
           {provider.supportedEvents.map((k) => (
-            <label key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={events.includes(k)} onChange={() => setEvents(toggle(events, k))} />{catalog.events.find((e) => e.kind === k)?.label ?? k}</label>
+            <label title="Send a message when this happens" key={k} className="flex items-center gap-1.5"><input type="checkbox" checked={events.includes(k)} onChange={() => setEvents(toggle(events, k))} />{catalog.events.find((e) => e.kind === k)?.label ?? k}</label>
           ))}
         </fieldset>
         <div className="flex gap-4 text-xs items-end">
           <fieldset className="space-y-1 whitespace-nowrap">
             <legend className="text-slate-600 mb-1">From</legend>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={sources.includes('ci')} onChange={() => setSources(toggle(sources, 'ci'))} />CI uploads</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={sources.includes('studio')} onChange={() => setSources(toggle(sources, 'studio'))} />Studio runs</label>
+            <label title="Tell people about runs in your build system" className="flex items-center gap-1.5"><input type="checkbox" checked={sources.includes('ci')} onChange={() => setSources(toggle(sources, 'ci'))} />CI uploads</label>
+            <label title="Tell people about runs started here" className="flex items-center gap-1.5"><input type="checkbox" checked={sources.includes('studio')} onChange={() => setSources(toggle(sources, 'studio'))} />Studio runs</label>
           </fieldset>
-          <Field label="CI branches (blank = all; * wildcard)"><input className="inp" value={branches} placeholder="main, release/*" onChange={(e) => setBranches(e.target.value)} /></Field>
-          <Field label="Repeat after (minutes)"><input className="inp !w-24" type="number" min={0} value={cooldown} onChange={(e) => setCooldown(e.target.value)} /></Field>
+          <Field title="Only runs on these branches send something" label="CI branches (blank = all; * wildcard)"><input className="inp" value={branches} placeholder="main, release/*" onChange={(e) => setBranches(e.target.value)} /></Field>
+          <Field title="Stay quiet about the same failure for this long" label="Repeat after (minutes)"><input className="inp !w-24" type="number" min={0} value={cooldown} onChange={(e) => setCooldown(e.target.value)} /></Field>
         </div>
         <p className="text-2xs text-slate-500">Secrets are encrypted on the server and never shown again. A failing test is reported again only after the repeat time, or as soon as it breaks again after passing.</p>
         {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
         <div className="flex justify-end gap-2">
           <Btn type="button" onClick={onCancel}>Cancel</Btn>
-          <Btn variant="primary" type="submit" disabled={busy} data-testid="integration-save">{existing ? 'Save' : 'Add'}</Btn>
+          <Btn title="Save this destination" variant="primary" type="submit" disabled={busy} data-testid="integration-save">{existing ? 'Save' : 'Add'}</Btn>
         </div>
       </form>
     </Modal>

@@ -38,12 +38,12 @@ export function TellWho({ s, tell, legend }: { s: Shared; tell: Tell; legend: st
     <div className="space-y-3">
       {places.length > 0 && (
         <fieldset className="space-y-1.5"><legend className="mb-1 text-sm text-slate-800">{legend}</legend>
-          {places.map((p) => <label key={p.id} className="flex items-center gap-2 text-sm text-slate-800"><input type="checkbox" checked={picked.includes(p.id)} onChange={(e) => tell.setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /> {p.name}</label>)}
+          {places.map((p) => <label title="Send a message here when something is wrong" key={p.id} className="flex items-center gap-2 text-sm text-slate-800"><input type="checkbox" checked={picked.includes(p.id)} onChange={(e) => tell.setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /> {p.name}</label>)}
         </fieldset>
       )}
       {tell.canEmail && (adding
         ? <EmailSetup ws={s.ws} onDone={(i) => { tell.added(i); setAdding(false); }} onCancel={() => setAdding(false)} />
-        : <Btn type="button" data-testid="email-open" onClick={() => setAdding(true)}>+ {places.length ? 'Add an email address' : 'Also send me an email'}</Btn>)}
+        : <Btn title="Get a message by email when something is wrong" type="button" data-testid="email-open" onClick={() => setAdding(true)}>+ {places.length ? 'Add an email address' : 'Also send me an email'}</Btn>)}
     </div>
   );
 }
@@ -85,26 +85,26 @@ function EmailSetup({ ws, onDone, onCancel }: { ws: string; onDone: (i: Integrat
   return (
     <div className="space-y-3 rounded-md border border-slate-200 p-4" role="group" aria-label="Email" data-testid="email-setup"
       onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) { e.preventDefault(); void go(); } }}>
-      <label className="block space-y-1 text-sm text-slate-800"><span>Your email address</span>
+      <label title="The messages are sent from this address" className="block space-y-1 text-sm text-slate-800"><span>Your email address</span>
         <input className={field} type="email" autoCapitalize="none" spellCheck={false} data-testid="email-address" value={address} onChange={(e) => setAddress(e.target.value)} /></label>
       {box?.impossible && <p className="text-sm text-amber-800" data-testid="email-impossible">{box.impossible}</p>}
       {box && !box.impossible && (
         <>
           {!box.server && (
-            <label className="block space-y-1 text-sm text-slate-800"><span>Outgoing mail server</span>
+            <label title="Your email provider calls this the outgoing or SMTP server" className="block space-y-1 text-sm text-slate-800"><span>Outgoing mail server</span>
               <input className={field} autoCapitalize="none" spellCheck={false} placeholder={`mail.${box.name}`} data-testid="email-host" value={host} onChange={(e) => setHost(e.target.value)} />
               <span className="block text-xs text-slate-600">Whoever looks after your email knows it. It is also called “SMTP server”.</span></label>
           )}
           <label className="block space-y-1 text-sm text-slate-800"><span>{box.appPassword ? 'App password' : 'Password of this mailbox'}</span>
-            <input className={field} type="password" autoComplete="new-password" data-testid="email-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-            {box.appPassword && <span className="block text-xs text-slate-600">{box.name} wants a separate password for this. <a className="text-indigo-700 underline" href={box.appPassword.url} target="_blank" rel="noreferrer">Make one here</a> and paste it. {box.appPassword.hint}</span>}</label>
-          <label className="block space-y-1 text-sm text-slate-800"><span>Send the message to</span>
+            <input title="Stored encrypted and never shown again" className={field} type="password" autoComplete="new-password" data-testid="email-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            {box.appPassword && <span className="block text-xs text-slate-600">{box.name} wants a separate password for this. <a title="Open the page of your email provider in a new tab" className="text-indigo-700 underline" href={box.appPassword.url} target="_blank" rel="noreferrer">Make one here</a> and paste it. {box.appPassword.hint}</span>}</label>
+          <label title="Leave empty to send to yourself" className="block space-y-1 text-sm text-slate-800"><span>Send the message to</span>
             <input className={field} autoCapitalize="none" spellCheck={false} placeholder={address.trim()} data-testid="email-to" value={to} onChange={(e) => setTo(e.target.value)} />
             <span className="block text-xs text-slate-600">Leave empty to send it to yourself.</span></label>
         </>
       )}
       {error && <Problem>{error}</Problem>}
-      <div className="flex gap-2"><Btn type="button" variant="primary" data-testid="email-save" disabled={!ready || busy} onClick={() => void go()}>{busy ? 'Sending…' : 'Send a test email'}</Btn><Btn type="button" onClick={onCancel}>Not now</Btn></div>
+      <div className="flex gap-2"><Btn title="Make sure it works before you rely on it" type="button" variant="primary" data-testid="email-save" disabled={!ready || busy} onClick={() => void go()}>{busy ? 'Sending…' : 'Send a test email'}</Btn><Btn type="button" onClick={onCancel}>Not now</Btn></div>
       <p className="text-xs text-slate-600">The password is stored encrypted on this healwright and is never shown again.</p>
     </div>
   );

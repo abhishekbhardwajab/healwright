@@ -80,8 +80,8 @@ export function MonitorsPage({ workspace, tests, refreshKey, onAlerts }: { works
       <div className="page-body">
         <PageHeader page="monitors">
           {info && (info.running || info.waiting) ? <span className="text-xs text-slate-500">{info.running} running · {info.waiting} waiting</span> : null}
-          {owner && <Btn data-testid="add-location" onClick={() => setAddingLocation(true)}>+ Add a location</Btn>}
-          {canEdit && <Btn variant="primary" data-testid="new-monitor" onClick={() => setEditing('new')}>+ New monitor</Btn>}
+          {owner && <Btn title="Run monitors from another place, with a small program there" data-testid="add-location" onClick={() => setAddingLocation(true)}>+ Add a location</Btn>}
+          {canEdit && <Btn title="Repeat one action on a schedule and time it" variant="primary" data-testid="new-monitor" onClick={() => setEditing('new')}>+ New monitor</Btn>}
         </PageHeader>
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2" role="alert"><Icon name="warn" /> {error}</div>}
 
@@ -91,7 +91,7 @@ export function MonitorsPage({ workspace, tests, refreshKey, onAlerts }: { works
             {locations.map((l) => <LocationCard key={l.id} l={l} owner={owner} workspace={workspace} onToken={(t) => setToken({ name: l.name, token: t })} onChanged={() => setTick((n) => n + 1)} onError={setError} />)}
             {!locations.length && <p className="text-sm text-slate-500">No locations: this server runs monitors only through agents. {owner ? 'Add a location to get one.' : 'Ask a workspace owner to add one.'}</p>}
             {owner && locations.every((l) => l.kind === 'local') && (
-              <button className="border border-dashed border-slate-300 rounded-lg p-3 text-left text-sm text-slate-600 hover:bg-white" onClick={() => setAddingLocation(true)}>
+              <button title="Run monitors from another place, with a small program there" className="border border-dashed border-slate-300 rounded-lg p-3 text-left text-sm text-slate-600 hover:bg-white" onClick={() => setAddingLocation(true)}>
                 <div className="font-medium"><Icon name="environments" /> Test from more places</div>
                 <div className="text-xs text-slate-500">Run a small agent in another region, office or data centre. Every location runs the check at the same moment and reports here.</div>
               </button>
@@ -107,7 +107,7 @@ export function MonitorsPage({ workspace, tests, refreshKey, onAlerts }: { works
               <div key={m.id} data-testid="monitor-card" className={`bg-white border rounded-lg p-3 space-y-2 ${selected === m.id ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-slate-200'}`}>
                 <div className="flex items-start gap-2">
                   <div className="flex-1 min-w-0">
-                    <button className="font-medium text-left hover:underline" onClick={() => setSelected(selected === m.id ? null : m.id)}>{m.name}</button>
+                    <button title="Show only runs of this monitor" className="font-medium text-left hover:underline" onClick={() => setSelected(selected === m.id ? null : m.id)}>{m.name}</button>
                     {!m.enabled && <span className="ml-2 text-3xs px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500">Off</span>}
                     <div className="text-xs text-slate-500 truncate" title={targetText(m.target, tests)}>{KIND_LABEL[m.target.kind]} · {targetText(m.target, tests)}</div>
                   </div>
@@ -119,9 +119,9 @@ export function MonitorsPage({ workspace, tests, refreshKey, onAlerts }: { works
                   <div><Icon name="calendar" /> {m.schedules.filter((s) => s.enabled).length ? m.schedules.filter((s) => s.enabled).map((s) => <ScheduleText key={s.id} cron={s.cron} tz={s.timezone} next={s.nextRunAt} />) : <span className="text-slate-500">No schedule: runs when someone presses Run</span>}</div>
                 </div>
                 <div className="flex gap-2">
-                  {canEdit && <Btn data-testid="run-monitor" disabled={!m.enabled} onClick={() => void runNow(m)}><Icon name="play" /> Run now</Btn>}
-                  {canEdit && <Btn data-testid="edit-monitor" onClick={() => setEditing(m)}>Edit</Btn>}
-                  <Btn variant="ghost" onClick={() => setSelected(selected === m.id ? null : m.id)}>{selected === m.id ? 'All runs' : 'History'}</Btn>
+                  {canEdit && <Btn title="Run it once now" data-testid="run-monitor" disabled={!m.enabled} onClick={() => void runNow(m)}><Icon name="play" /> Run now</Btn>}
+                  {canEdit && <Btn title="Change what it does, when and who is told" data-testid="edit-monitor" onClick={() => setEditing(m)}>Edit</Btn>}
+                  <Btn title={selected === m.id ? 'Show runs of every monitor' : 'Show only runs of this monitor'} variant="ghost" onClick={() => setSelected(selected === m.id ? null : m.id)}>{selected === m.id ? 'All runs' : 'History'}</Btn>
                 </div>
                 {selected === m.id && <Trend workspace={workspace} monitorId={m.id} tick={tick} />}
               </div>
@@ -133,13 +133,13 @@ export function MonitorsPage({ workspace, tests, refreshKey, onAlerts }: { works
           <div className="card" data-testid="monitor-runs">
             <div className="px-3 py-2 border-b border-slate-100 text-sm font-medium flex items-center gap-2">
               {selected ? `Runs of ${monitors.find((m) => m.id === selected)?.name ?? 'monitor'}` : 'Recent runs'}
-              {selected && <button className="text-xs text-indigo-700 hover:underline" onClick={() => setSelected(null)}>show all</button>}
+              {selected && <button title="Show runs of every monitor" className="text-xs text-indigo-700 hover:underline" onClick={() => setSelected(null)}>show all</button>}
             </div>
             {runs.length === 0 && <p className="px-3 py-4 text-sm text-slate-500">No runs yet. Press Run now, or add a schedule.</p>}
             <div className="divide-y divide-slate-100">
               {runs.map((r) => (
                 <div key={r.id}>
-                  <button data-testid="monitor-run-row" className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={openRun === r.id} onClick={() => pickRun(openRun === r.id ? null : r.id)}>
+                  <button title="See times and errors of this run" data-testid="monitor-run-row" className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={openRun === r.id} onClick={() => pickRun(openRun === r.id ? null : r.id)}>
                     <span className="w-28"><Badge status={r.status} /></span>
                     <span className="flex-1 min-w-0">
                       <span className="text-sm font-medium">{r.monitorName}</span>
@@ -186,7 +186,7 @@ function Empty({ canEdit, onNew }: { canEdit: boolean; onNew: () => void }) {
         <li className="border border-slate-200 rounded-md p-3"><b>2. How many times.</b> For example 100 times, 10 at a time. Set a budget like "p95 under 800 ms" to fail the run when it is slow.</li>
         <li className="border border-slate-200 rounded-md p-3"><b>3. From where.</b> This server, plus agents you run in other regions. Schedule it and get alerts in Slack, Teams or email.</li>
       </ol>
-      {canEdit ? <div className="text-center"><Btn variant="primary" onClick={onNew}>+ Create your first monitor</Btn></div> : <p className="text-center text-sm text-slate-500">Ask an editor to add a monitor.</p>}
+      {canEdit ? <div className="text-center"><Btn title="Repeat one action on a schedule and time it" variant="primary" onClick={onNew}>+ Create your first monitor</Btn></div> : <p className="text-center text-sm text-slate-500">Ask an editor to add a monitor.</p>}
     </div>
   );
 }
@@ -208,9 +208,9 @@ function LocationCard({ l, owner, workspace, onToken, onChanged, onError }: { l:
       {l.agent && <div className="text-2xs text-slate-500 truncate" title={`${l.agent.hostname ?? ''} ${l.agent.platform ?? ''}`}>v{l.agent.version} · {l.agent.hostname}{l.agent.browser === false ? ' · no browser (HTTP only)' : ''}</div>}
       {owner && l.kind === 'agent' && (
         <div className="flex gap-1 pt-1">
-          <Btn onClick={() => void act(monitorsApi.updateLocation(workspace.id, l.id, { enabled: !l.enabled }))}>{l.enabled ? 'Pause' : 'Resume'}</Btn>
-          <Btn onClick={() => { if (confirm(`Replace the token of ${l.name}? The running agent stops working until you give it the new one.`)) void monitorsApi.rotateToken(workspace.id, l.id).then((r) => onToken(r.token)).catch((e) => onError(e.message)); }}>New token</Btn>
-          <Btn variant="ghost" className="text-red-700" onClick={() => { if (confirm(`Remove ${l.name}? Monitors stop running there.`)) void act(monitorsApi.removeLocation(workspace.id, l.id)); }}>Remove</Btn>
+          <Btn title={l.enabled ? 'Stop using this place for now' : 'Use this place again'} onClick={() => void act(monitorsApi.updateLocation(workspace.id, l.id, { enabled: !l.enabled }))}>{l.enabled ? 'Pause' : 'Resume'}</Btn>
+          <Btn title="Make a new key for the program that runs there" onClick={() => { if (confirm(`Replace the token of ${l.name}? The running agent stops working until you give it the new one.`)) void monitorsApi.rotateToken(workspace.id, l.id).then((r) => onToken(r.token)).catch((e) => onError(e.message)); }}>New token</Btn>
+          <Btn title="Stop running monitors there" variant="ghost" className="text-red-700" onClick={() => { if (confirm(`Remove ${l.name}? Monitors stop running there.`)) void act(monitorsApi.removeLocation(workspace.id, l.id)); }}>Remove</Btn>
         </div>
       )}
     </div>
@@ -228,11 +228,11 @@ function AddLocation({ workspace, onClose, onAdded }: { workspace: Workspace; on
     <Modal title="Add a location" onClose={onClose}>
       <p className="text-sm text-slate-600">A location is a small agent you run wherever you want numbers from: a VM in another cloud region, an office network, a customer's data centre. It only connects out to this studio, so no firewall changes are needed.</p>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Name"><input className="inp w-full" data-testid="location-name" value={name} placeholder="Frankfurt" onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Region or note (optional)"><input className="inp w-full" data-testid="location-region" value={region} placeholder="eu-central-1" onChange={(e) => setRegion(e.target.value)} /></Field>
+        <Field title="What your team calls this place" label="Name"><input className="inp w-full" data-testid="location-name" value={name} placeholder="Frankfurt" onChange={(e) => setName(e.target.value)} /></Field>
+        <Field title="The cloud region, if there is one" label="Region or note (optional)"><input className="inp w-full" data-testid="location-region" value={region} placeholder="eu-central-1" onChange={(e) => setRegion(e.target.value)} /></Field>
       </div>
       {err && <p className="text-sm text-red-700" role="alert"><Icon name="warn" /> {err}</p>}
-      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" data-testid="save-location" disabled={!name.trim()} onClick={() => void save()}>Add and show the token</Btn></div>
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn title="Add the place and get the command to start there" variant="primary" data-testid="save-location" disabled={!name.trim()} onClick={() => void save()}>Add and show the token</Btn></div>
     </Modal>
   );
 }
@@ -244,7 +244,7 @@ function TokenDialog({ name, token, onClose }: { name: string; token: string; on
   return (
     <Modal title={`Start the agent for ${name}`} onClose={onClose}>
       <p className="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-2 py-1">Copy the token now: it is shown only this once. Anyone with it can take this location's monitor runs.</p>
-      <Field label="Agent token"><input readOnly className="inp w-full font-mono text-xs" data-testid="agent-token" value={token} onFocus={(e) => e.target.select()} /></Field>
+      <Field title="Shown only once: copy it now" label="Agent token"><input readOnly className="inp w-full font-mono text-xs" data-testid="agent-token" value={token} onFocus={(e) => e.target.select()} /></Field>
       <Field label="On any machine with Node.js 20+ (in a healwright checkout)"><pre className="text-xs bg-code text-code-text rounded-md p-2 whitespace-pre-wrap break-all">{cli}</pre></Field>
       <Field label="Or with Docker (the healwright image)"><pre className="text-xs bg-code text-code-text rounded-md p-2 whitespace-pre-wrap break-all">{docker}</pre></Field>
       <p className="text-xs text-slate-500">Add <code>--max-concurrency 50</code> on a bigger machine to let it run more at once. The location shows Online here within a few seconds.</p>
@@ -328,40 +328,40 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
   return (
     <Modal title={monitor ? `Edit ${monitor.name}` : 'New monitor'} onClose={onClose}>
       <div className="space-y-3 text-sm" data-testid="monitor-editor">
-        <Field label="Name"><input className="inp w-full" data-testid="monitor-name" value={name} placeholder="Checkout API from every region" onChange={(e) => setName(e.target.value)} /></Field>
+        <Field title="What your team sees in the list and in alerts" label="Name"><input className="inp w-full" data-testid="monitor-name" value={name} placeholder="Checkout API from every region" onChange={(e) => setName(e.target.value)} /></Field>
         <fieldset className="space-y-2">
           <legend className="text-xs text-slate-600 mb-1">What to check</legend>
           <div className="flex gap-1" role="radiogroup">
             {(['http', 'page', 'test'] as const).map((k) => (
-              <button key={k} role="radio" aria-checked={kind === k} data-testid={`kind-${k}`} onClick={() => setKind(k)}
+              <button title="Choose what each check does" key={k} role="radio" aria-checked={kind === k} data-testid={`kind-${k}`} onClick={() => setKind(k)}
                 className={`text-xs px-2 py-1 rounded-md border ${kind === k ? 'bg-indigo-50 border-indigo-400 text-indigo-800' : 'border-slate-300 text-slate-700'}`}>{KIND_LABEL[k]}</button>
             ))}
           </div>
           <p className="text-xs text-slate-500">{kind === 'http' ? 'Load = time to first byte. Finish = whole response read.' : kind === 'page' ? 'A fresh browser each time (cold cache). Load = the page\'s load event. Finish = network quiet, or the element below shown.' : 'Load = the step you pick (default: the first page open). Finish = the whole test.'}</p>
           {kind !== 'test' && (
             <div className="flex gap-2">
-              {kind === 'http' && <select className="inp w-28 shrink-0" aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value)}>{['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((m) => <option key={m}>{m}</option>)}</select>}
-              <input className="inp flex-1" data-testid="monitor-url" value={url} placeholder={environmentId ? '/health  (or a full https:// address)' : 'https://example.com/health'} onChange={(e) => setUrl(e.target.value)} />
+              {kind === 'http' && <select title="What kind of call: GET reads, POST sends" className="inp w-28 shrink-0" aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value)}>{['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].map((m) => <option key={m}>{m}</option>)}</select>}
+              <input title="The address every place opens" className="inp flex-1" data-testid="monitor-url" value={url} placeholder={environmentId ? '/health  (or a full https:// address)' : 'https://example.com/health'} onChange={(e) => setUrl(e.target.value)} />
             </div>
           )}
-          {kind === 'http' && <div className="grid grid-cols-2 gap-2"><Field label="Expected status (empty = any 2xx/3xx)"><input className="inp w-full" value={expectStatus} placeholder="200" onChange={(e) => setExpectStatus(e.target.value)} /></Field><Field label="Response must contain (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
-          {kind === 'page' && <div className="grid grid-cols-2 gap-2"><Field label="Finish when shown (CSS selector, optional)"><input className="inp w-full" value={waitFor} placeholder="#dashboard" onChange={(e) => setWaitFor(e.target.value)} /></Field><Field label="Page must show (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
+          {kind === 'http' && <div className="grid grid-cols-2 gap-2"><Field title="The status a healthy answer has" label="Expected status (empty = any 2xx/3xx)"><input className="inp w-full" value={expectStatus} placeholder="200" onChange={(e) => setExpectStatus(e.target.value)} /></Field><Field title="The check fails when this text is missing" label="Response must contain (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
+          {kind === 'page' && <div className="grid grid-cols-2 gap-2"><Field title="The page counts as ready when this element shows" label="Finish when shown (CSS selector, optional)"><input className="inp w-full" value={waitFor} placeholder="#dashboard" onChange={(e) => setWaitFor(e.target.value)} /></Field><Field title="The check fails when this text is missing" label="Page must show (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
           {kind === 'test' && (
             <div className="grid grid-cols-3 gap-2">
-              <Field label="Test"><select className="inp w-full" data-testid="monitor-test" value={testId} onChange={(e) => setTestId(e.target.value)}>{!webTests.length && <option value="">No web tests yet</option>}{webTests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-              <Field label="Step that counts as load"><select className="inp w-full" value={actionStep} onChange={(e) => setActionStep(e.target.value)}><option value="">First page open</option>{steps.map((a, i) => <option key={a.id} value={String(i + 1)}>{i + 1}. {a.type}{a.target?.selectors?.[0] ? ` ${String(a.target.selectors[0].value).slice(0, 30)}` : ''}</option>)}</select></Field>
+              <Field title="The recorded test every place runs" label="Test"><select className="inp w-full" data-testid="monitor-test" value={testId} onChange={(e) => setTestId(e.target.value)}>{!webTests.length && <option value="">No web tests yet</option>}{webTests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+              <Field title="The step whose time you want to follow" label="Step that counts as load"><select className="inp w-full" value={actionStep} onChange={(e) => setActionStep(e.target.value)}><option value="">First page open</option>{steps.map((a, i) => <option key={a.id} value={String(i + 1)}>{i + 1}. {a.type}{a.target?.selectors?.[0] ? ` ${String(a.target.selectors[0].value).slice(0, 30)}` : ''}</option>)}</select></Field>
             </div>
           )}
-          <Field label="Environment (base URL, variables, secrets)"><select className="inp w-full" value={environmentId} onChange={(e) => setEnvironmentId(e.target.value)}><option value="">None</option>{envs.map((e) => <option key={e.id} value={e.id}>{e.name}{e.protected ? ' (protected)' : ''}{e.baseUrl ? ` (${e.baseUrl})` : ''}</option>)}</select></Field>
+          <Field title="Its address and values are used for the checks" label="Environment (base URL, variables, secrets)"><select className="inp w-full" value={environmentId} onChange={(e) => setEnvironmentId(e.target.value)}><option value="">None</option>{envs.map((e) => <option key={e.id} value={e.id}>{e.name}{e.protected ? ' (protected)' : ''}{e.baseUrl ? ` (${e.baseUrl})` : ''}</option>)}</select></Field>
         </fieldset>
 
         <fieldset className="space-y-2">
           <legend className="text-xs text-slate-600 mb-1">How many times</legend>
           <div className="grid grid-cols-4 gap-2">
-            <Field label={`Iterations (max ${limits.iterations})`}><input className="inp w-full" type="number" min={1} max={limits.iterations} data-testid="monitor-iterations" value={iterations} onChange={(e) => setIterations(e.target.value)} /></Field>
-            <Field label={`At once (max ${limits.concurrency})`}><input className="inp w-full" type="number" min={1} max={limits.concurrency} data-testid="monitor-concurrency" value={concurrency} onChange={(e) => setConcurrency(e.target.value)} /></Field>
-            <Field label="Pause between (ms)"><input className="inp w-full" type="number" min={0} value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} /></Field>
-            <Field label="Time limit each (ms)"><input className="inp w-full" type="number" min={1000} value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} /></Field>
+            <Field title="How many times each run repeats the action" label={`Iterations (max ${limits.iterations})`}><input className="inp w-full" type="number" min={1} max={limits.iterations} data-testid="monitor-iterations" value={iterations} onChange={(e) => setIterations(e.target.value)} /></Field>
+            <Field title="How many repeats run at the same moment" label={`At once (max ${limits.concurrency})`}><input className="inp w-full" type="number" min={1} max={limits.concurrency} data-testid="monitor-concurrency" value={concurrency} onChange={(e) => setConcurrency(e.target.value)} /></Field>
+            <Field title="Wait this long after each repeat" label="Pause between (ms)"><input className="inp w-full" type="number" min={0} value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} /></Field>
+            <Field title="A repeat that takes longer counts as failed" label="Time limit each (ms)"><input className="inp w-full" type="number" min={1000} value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} /></Field>
           </div>
           <p className="text-xs text-slate-600" data-testid="monitor-total">{Number.isInteger(n) && n > 0 ? <>Each location runs it <b>{n}</b> times, {Number.isInteger(c) && c > 0 ? c : 1} at a time: <b>{n * Math.max(1, locs.length)}</b> runs in total across {locs.length || 0} location{locs.length === 1 ? '' : 's'}, all starting together.</> : 'Enter how many times to run it.'}</p>
         </fieldset>
@@ -370,7 +370,7 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
           <legend className="text-xs text-slate-600 mb-1">From where</legend>
           <div className="grid grid-cols-2 gap-1">
             {locations.map((l) => (
-              <label key={l.id} className="flex items-center gap-2 text-sm">
+              <label title="Check from here" key={l.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" data-testid={`loc-${l.kind === 'local' ? 'local' : l.name}`} checked={locs.includes(l.id)} onChange={(e) => setLocs(e.target.checked ? [...locs, l.id] : locs.filter((x) => x !== l.id))} />
                 <span className={`w-2 h-2 rounded-full ${l.online && l.enabled ? 'bg-green-500' : 'bg-slate-300'}`} aria-hidden />
                 <span className="truncate">{l.name}{l.region ? <span className="text-slate-500"> · {l.region}</span> : null}</span>
@@ -384,37 +384,37 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
         <fieldset className="space-y-2">
           <legend className="text-xs text-slate-600 mb-1">Pass or fail (empty = not checked)</legend>
           <div className="grid grid-cols-3 gap-2">
-            <Field label="Load p95 under (ms)"><input className="inp w-full" type="number" data-testid="monitor-load-p95" value={loadP95} onChange={(e) => setLoadP95(e.target.value)} /></Field>
-            <Field label="Finish p95 under (ms)"><input className="inp w-full" type="number" data-testid="monitor-finish-p95" value={finishP95} onChange={(e) => setFinishP95(e.target.value)} /></Field>
-            <Field label="Failures allowed (%)"><input className="inp w-full" type="number" min={0} max={100} placeholder="0" value={maxFail} onChange={(e) => setMaxFail(e.target.value)} /></Field>
+            <Field title="Fail when the slowest 5 in 100 take longer than this to load" label="Load p95 under (ms)"><input className="inp w-full" type="number" data-testid="monitor-load-p95" value={loadP95} onChange={(e) => setLoadP95(e.target.value)} /></Field>
+            <Field title="Fail when the slowest 5 in 100 take longer than this to finish" label="Finish p95 under (ms)"><input className="inp w-full" type="number" data-testid="monitor-finish-p95" value={finishP95} onChange={(e) => setFinishP95(e.target.value)} /></Field>
+            <Field title="How many repeats may fail before the monitor fails" label="Failures allowed (%)"><input className="inp w-full" type="number" min={0} max={100} placeholder="0" value={maxFail} onChange={(e) => setMaxFail(e.target.value)} /></Field>
           </div>
         </fieldset>
 
         <fieldset className="space-y-2">
           <legend className="text-xs text-slate-600 mb-1">Schedule and alerts</legend>
           <div className="flex gap-2">
-            <select className="inp w-40 shrink-0" aria-label="Schedule preset" value={CRON_PRESETS.some((p) => p[1] === cron) ? cron : ''} onChange={(e) => setCron(e.target.value)}><option value="">{cron ? 'Custom' : 'No schedule'}</option>{CRON_PRESETS.map(([l, v]) => <option key={v} value={v}>{l}</option>)}</select>
-            <input className="inp flex-1 min-w-[12rem] font-mono" aria-label="Cron" value={cron} placeholder="cron, e.g. */5 * * * *" onChange={(e) => setCron(e.target.value)} />
-            <input className="inp w-40" aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)} />
+            <select title="Pick how often to check" className="inp w-40 shrink-0" aria-label="Schedule preset" value={CRON_PRESETS.some((p) => p[1] === cron) ? cron : ''} onChange={(e) => setCron(e.target.value)}><option value="">{cron ? 'Custom' : 'No schedule'}</option>{CRON_PRESETS.map(([l, v]) => <option key={v} value={v}>{l}</option>)}</select>
+            <input title="Minute, hour, day, month and weekday, as cron writes them" className="inp flex-1 min-w-[12rem] font-mono" aria-label="Cron" value={cron} placeholder="cron, e.g. */5 * * * *" onChange={(e) => setCron(e.target.value)} />
+            <input title="The clock the schedule follows, such as Europe/Paris" className="inp w-40" aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)} />
           </div>
           {usable.length ? usable.map((i) => {
             const on = notify.find((x) => x.integrationId === i.id);
             return (
               <label key={i.id} className="flex items-center gap-2">
-                <input type="checkbox" checked={!!on} onChange={(e) => setNotify(e.target.checked ? [...notify, { integrationId: i.id, when: 'failure' }] : notify.filter((x) => x.integrationId !== i.id))} />
+                <input title={`Send alerts to ${i.name}`} type="checkbox" checked={!!on} onChange={(e) => setNotify(e.target.checked ? [...notify, { integrationId: i.id, when: 'failure' }] : notify.filter((x) => x.integrationId !== i.id))} />
                 <span className="flex-1">{i.name} <span className="text-xs text-slate-500">({i.kind})</span></span>
-                {on && <select className="inp" value={on.when} onChange={(e) => setNotify(notify.map((x) => (x.integrationId === i.id ? { ...x, when: e.target.value as typeof x.when } : x)))}><option value="failure">When it fails (and recovers)</option><option value="change">When the result changes</option><option value="always">Every run</option></select>}
+                {on && <select title="When to send a message" className="inp" value={on.when} onChange={(e) => setNotify(notify.map((x) => (x.integrationId === i.id ? { ...x, when: e.target.value as typeof x.when } : x)))}><option value="failure">When it fails (and recovers)</option><option value="change">When the result changes</option><option value="always">Every run</option></select>}
               </label>
             );
-          }) : <p className="text-xs text-slate-500">No destinations yet. <button className="text-indigo-700 hover:underline" onClick={onAlerts}>Connect Slack, Teams or email</button></p>}
-          <label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Turned on</label>
+          }) : <p className="text-xs text-slate-500">No destinations yet. <button title="Go to Alerts to add a place for messages" className="text-indigo-700 hover:underline" onClick={onAlerts}>Connect Slack, Teams or email</button></p>}
+          <label title="Switch off to pause the checks and keep the results" className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Turned on</label>
         </fieldset>
 
         {err && <p className="text-sm text-red-700" role="alert" data-testid="monitor-error"><Icon name="warn" /> {err}</p>}
         <div className="flex gap-2 justify-end">
-          {monitor && <Btn variant="ghost" className="mr-auto text-red-700" onClick={() => { if (confirm(`Delete ${monitor.name} and its history?`)) void monitorsApi.remove(workspace.id, monitor.id).then(onDeleted).catch((e) => setErr(e.message)); }}>Delete</Btn>}
+          {monitor && <Btn title="The monitor and its history are gone for good" variant="ghost" className="mr-auto text-red-700" onClick={() => { if (confirm(`Delete ${monitor.name} and its history?`)) void monitorsApi.remove(workspace.id, monitor.id).then(onDeleted).catch((e) => setErr(e.message)); }}>Delete</Btn>}
           <Btn onClick={onClose}>Cancel</Btn>
-          <Btn variant="primary" data-testid="save-monitor" disabled={busy || !name.trim() || !locs.length} onClick={() => void save()}>{monitor ? 'Save' : 'Create'}</Btn>
+          <Btn title="Save the monitor" variant="primary" data-testid="save-monitor" disabled={busy || !name.trim() || !locs.length} onClick={() => void save()}>{monitor ? 'Save' : 'Create'}</Btn>
         </div>
       </div>
     </Modal>
@@ -435,7 +435,7 @@ function RunDetail({ workspace, id, canEdit, tick, onChanged }: { workspace: Wor
         <span>{run.load.iterations}× per location, {run.load.concurrency} at a time{run.load.intervalMs ? `, ${run.load.intervalMs} ms apart` : ''}</span>
         <span>Started together at {new Date(run.startAt).toLocaleTimeString()}</span>
         <span className="flex-1" />
-        {canEdit && active && <Btn variant="danger" data-testid="cancel-monitor-run" onClick={() => void monitorsApi.cancel(workspace.id, run.id).then(onChanged)}>Stop</Btn>}
+        {canEdit && active && <Btn title="Stop this run now" variant="danger" data-testid="cancel-monitor-run" onClick={() => void monitorsApi.cancel(workspace.id, run.id).then(onChanged)}>Stop</Btn>}
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full text-xs" data-testid="monitor-stats-table">

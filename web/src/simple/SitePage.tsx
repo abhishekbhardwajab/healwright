@@ -49,8 +49,8 @@ export function SitePage({ s, id }: { s: Shared; id: string }) {
         </Verdict>
         {s.canEdit && (
           <div className="flex flex-wrap gap-2">
-            {running ? <Btn onClick={stop} data-testid="site-stop">Stop</Btn> : <Btn variant="primary" onClick={() => void again()} data-testid="site-again">Check again</Btn>}
-            {!running && <Btn onClick={() => void remove()}>Delete this result</Btn>}
+            {running ? <Btn title="Stop looking" onClick={stop} data-testid="site-stop">Stop</Btn> : <Btn title="Look through the website once more" variant="primary" onClick={() => void again()} data-testid="site-again">Check again</Btn>}
+            {!running && <Btn title="Remove this list" onClick={() => void remove()}>Delete this result</Btn>}
           </div>
         )}
       </section>
@@ -76,8 +76,8 @@ export function SitePage({ s, id }: { s: Shared; id: string }) {
             <h2 className="text-sm font-semibold text-slate-900">Pages we looked at</h2>
             {c.pages.some((p) => p.phone) && (
               <div className="seg" role="group" aria-label="Screen size of the pictures">
-                <button type="button" aria-pressed={!phone} onClick={() => setPhone(false)}>Computer</button>
-                <button type="button" aria-pressed={phone} data-testid="pages-phone" onClick={() => setPhone(true)}>Phone</button>
+                <button title="How it looks on a computer" type="button" aria-pressed={!phone} onClick={() => setPhone(false)}>Computer</button>
+                <button title="How it looks on a phone" type="button" aria-pressed={phone} data-testid="pages-phone" onClick={() => setPhone(true)}>Phone</button>
               </div>
             )}
           </div>
@@ -87,7 +87,7 @@ export function SitePage({ s, id }: { s: Shared; id: string }) {
                 {phone && p.phone ? <div className="border-b border-slate-200 bg-slate-100 py-3"><img src={artifact(p.phone)} alt={`${p.title || plainUrl(p.url)} on a phone-sized screen`} loading="lazy" className="mx-auto aspect-[390/844] h-96 rounded-md border border-slate-200" /></div> : p.shot && <img src={artifact(p.shot)} alt="" loading="lazy" className="aspect-[16/10] w-full border-b border-slate-200 object-cover object-top" />}
                 <div className="space-y-0.5 p-3">
                   <p className="truncate text-xs font-medium text-slate-900">{p.title || 'No title'}</p>
-                  <a className="block truncate text-2xs text-slate-600 underline" href={p.url} target="_blank" rel="noreferrer">{plainUrl(p.url)}</a>
+                  <a title="Open this page in a new tab" className="block truncate text-2xs text-slate-600 underline" href={p.url} target="_blank" rel="noreferrer">{plainUrl(p.url)}</a>
                 </div>
               </li>
             ))}
@@ -118,13 +118,13 @@ function Weekly({ s, url }: { s: Shared; url: string }) {
           {watch?.problem && <p className="text-red-700">The last one did not start: {watch.problem}</p>}
           {watch?.recheckAt && <p className="text-amber-800">The website did not open. We try again in a few minutes to be sure.</p>}
         </div>
-        {watch ? s.canEdit && <Btn disabled={busy} data-testid="weekly-stop" onClick={() => void act(() => siteCheckApi.unwatch(s.ws, watch.id))}>Stop this</Btn>
-          : !open && <Btn disabled={busy} data-testid="weekly-start" onClick={() => (tell.places.length || tell.canEmail ? setOpen(true) : void act(() => siteCheckApi.watch(s.ws, url, [])))}>Check it every week</Btn>}
+        {watch ? s.canEdit && <Btn title="No longer check it by itself" disabled={busy} data-testid="weekly-stop" onClick={() => void act(() => siteCheckApi.unwatch(s.ws, watch.id))}>Stop this</Btn>
+          : !open && <Btn title="Let us look every week" disabled={busy} data-testid="weekly-start" onClick={() => (tell.places.length || tell.canEmail ? setOpen(true) : void act(() => siteCheckApi.watch(s.ws, url, [])))}>Check it every week</Btn>}
       </div>
       {open && !watch && (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void act(() => siteCheckApi.watch(s.ws, url, tell.picked)); }}>
           <TellWho s={s} tell={tell} legend="Send a message when something new is wrong:" />
-          <div className="flex gap-2"><Btn variant="primary" type="submit" data-testid="weekly-confirm" disabled={busy}>Check it every week</Btn><Btn type="button" onClick={() => setOpen(false)}>Cancel</Btn></div>
+          <div className="flex gap-2"><Btn title="Look at the same pages again once a week" variant="primary" type="submit" data-testid="weekly-confirm" disabled={busy}>Check it every week</Btn><Btn type="button" onClick={() => setOpen(false)}>Cancel</Btn></div>
         </form>
       )}
       {error && <Problem>{error}</Problem>}
@@ -153,12 +153,12 @@ function Finding({ f }: { f: SiteFinding }) {
       <p className="text-sm font-medium text-slate-900">{f.title}{f.count > 1 ? ` (${f.count})` : ''}</p>
       <p className="text-sm text-slate-600">{f.why} {f.next}</p>
       <details>
-        <summary className="text-xs text-indigo-700">Show where</summary>
+        <summary title="List the pages and places with this problem" className="text-xs text-indigo-700">Show where</summary>
         <ul className="mt-1.5 space-y-1.5 text-xs text-slate-600">
           {f.places.map((p, i) => (
             <li key={i} className="[overflow-wrap:anywhere]">
               {p.what && <span className="block text-slate-800">{p.what}</span>}
-              <span>on <a className="underline" href={p.page} target="_blank" rel="noreferrer">{plainUrl(p.page)}</a></span>
+              <span>on <a title="Open this page in a new tab" className="underline" href={p.page} target="_blank" rel="noreferrer">{plainUrl(p.page)}</a></span>
             </li>
           ))}
           {f.count > f.places.length && <li>and {f.count - f.places.length} more</li>}

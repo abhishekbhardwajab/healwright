@@ -31,7 +31,7 @@ export function Verdict({ tone, title, children }: { tone: Tone; title: string; 
 }
 
 export function BackLink({ children = 'Back to start' }: { children?: string }) {
-  return <a href="#/simple" className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900"><Icon name="back" /> {children}</a>;
+  return <a title="Leave this page and go to the first one" href="#/simple" className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-900"><Icon name="back" /> {children}</a>;
 }
 
 /** Text ready to paste into an email or chat. */
@@ -42,11 +42,11 @@ export function MessageBox({ text, title }: { text: string; title: string }) {
   };
   return (
     <details className="card p-4" data-testid="message-box" open={state === 'failed' || undefined}>
-      <summary className="text-sm font-medium text-slate-900">{title}</summary>
+      <summary title="Show a text you can paste into an email or chat" className="text-sm font-medium text-slate-900">{title}</summary>
       <div className="mt-3 space-y-3">
         <pre data-testid="message-text" className="max-h-80 overflow-auto rounded-md bg-slate-100 p-3 font-sans text-xs whitespace-pre-wrap text-slate-800 [overflow-wrap:anywhere]">{text}</pre>
         <div className="flex items-center gap-3">
-          <Btn onClick={() => void copy()} data-testid="copy-message"><Icon name="copy" /> {state === 'copied' ? 'Copied' : 'Copy the message'}</Btn>
+          <Btn title="Then paste it into an email or chat" onClick={() => void copy()} data-testid="copy-message"><Icon name="copy" /> {state === 'copied' ? 'Copied' : 'Copy the message'}</Btn>
           {state === 'failed' && <span className="text-xs text-slate-600">Your browser did not allow copying. Select the text and copy it yourself.</span>}
         </div>
       </div>

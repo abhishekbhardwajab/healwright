@@ -45,7 +45,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
   };
   const file = async (integrationId: string) => {
     setBusy(true); setError(null);
-    try { const r = await bugsApi.fileJira(runId!, integrationId, title); setNotice(r.url ? <>Filed <a className="underline" href={r.url} target="_blank" rel="noreferrer" data-testid="bug-issue">{r.key}</a>. Later failures of this test are added to it as comments.{r.linkedLogErrors ? ` The server error${r.linkedLogErrors > 1 ? 's' : ''} at the failing step now count${r.linkedLogErrors > 1 ? '' : 's'} as ${r.key} on later runs (review it on Server logs).` : ''}</> : 'Filed in Jira.'); }
+    try { const r = await bugsApi.fileJira(runId!, integrationId, title); setNotice(r.url ? <>Filed <a title="Open this issue in a new tab" className="underline" href={r.url} target="_blank" rel="noreferrer" data-testid="bug-issue">{r.key}</a>. Later failures of this test are added to it as comments.{r.linkedLogErrors ? ` The server error${r.linkedLogErrors > 1 ? 's' : ''} at the failing step now count${r.linkedLogErrors > 1 ? '' : 's'} as ${r.key} on later runs (review it on Server logs).` : ''}</> : 'Filed in Jira.'); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const writeDraft = async () => {
@@ -67,7 +67,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
         <div className="split">
           <div className="split-list w-72 space-y-1.5" data-testid="bug-list">
             {list?.map((c) => (
-              <button key={c.runId} data-testid="bug-row" onClick={() => setRunId(c.runId)}
+              <button title="Read the report for this failed run" key={c.runId} data-testid="bug-row" onClick={() => setRunId(c.runId)}
                 className={`w-full text-left border rounded-md p-2 bg-white text-xs ${runId === c.runId ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'}`}>
                 <div className="font-medium text-sm truncate">{c.testName}</div>
                 <div className="text-slate-500 truncate">{c.failedStep !== undefined ? `Step ${c.failedStep + 1}: ${c.stepName ?? ''}` : c.error}</div>
@@ -80,18 +80,18 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
             {draft && <DraftReview draft={draft.draft} jira={draft.jira} canEdit={canEdit} learned={draft.learned} onClose={() => setDraft(null)} />}
             {b && !draft && (
               <div className="card p-4 space-y-3 text-sm" data-testid="bug-report">
-                <input data-testid="bug-title" className="inp font-semibold !text-base" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Bug title" />
+                <input title="The title of the bug. Change it before you copy or file it" data-testid="bug-title" className="inp font-semibold !text-base" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Bug title" />
                 <div className="flex flex-wrap gap-2">
-                  {canEdit && on('defects') && <Btn data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}><Icon name="defects" /> Write in our team's style</Btn>}
-                  <Btn data-testid="bug-copy" variant={canEdit && on('defects') ? undefined : 'primary'} onClick={() => void copy()}>Copy as Markdown</Btn>
-                  <Btn data-testid="bug-download" onClick={download}>Download .md</Btn>
-                  {canEdit && data!.jira.map((j) => <Btn key={j.id} data-testid="bug-jira" disabled={busy} onClick={() => void file(j.id)}>File in {j.name}</Btn>)}
+                  {canEdit && on('defects') && <Btn title="Rewrite the report the way your team writes bugs" data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}><Icon name="defects" /> Write in our team's style</Btn>}
+                  <Btn title="Copy the report to paste into any bug tracker" data-testid="bug-copy" variant={canEdit && on('defects') ? undefined : 'primary'} onClick={() => void copy()}>Copy as Markdown</Btn>
+                  <Btn title="Save the report as a text file" data-testid="bug-download" onClick={download}>Download .md</Btn>
+                  {canEdit && data!.jira.map((j) => <Btn title="Create a Jira issue from this report" key={j.id} data-testid="bug-jira" disabled={busy} onClick={() => void file(j.id)}>File in {j.name}</Btn>)}
                   {canEdit && on('alerts') && !data!.jira.length && <span className="text-2xs text-slate-500 self-center">Add a Jira integration under Alerts to file issues from here.</span>}
                   <div className="flex-1" />
-                  <Btn onClick={() => onOpenTest(b.testId)}>Open the test</Btn>
+                  <Btn title="Open the test in the Recorder" onClick={() => onOpenTest(b.testId)}>Open the test</Btn>
                 </div>
                 <table className="text-xs"><tbody>
-                  {b.environment.map((e) => <tr key={e.label}><td className="pr-3 text-slate-500 align-top">{e.label}</td><td className="break-all">{/^https?:\/\//.test(e.value) ? <a className="text-indigo-700 underline" href={e.value} target="_blank" rel="noreferrer">{e.value}</a> : e.value}</td></tr>)}
+                  {b.environment.map((e) => <tr key={e.label}><td className="pr-3 text-slate-500 align-top">{e.label}</td><td className="break-all">{/^https?:\/\//.test(e.value) ? <a title="Open in a new tab" className="text-indigo-700 underline" href={e.value} target="_blank" rel="noreferrer">{e.value}</a> : e.value}</td></tr>)}
                 </tbody></table>
                 <div>
                   <div className="font-medium">Steps to reproduce</div>
@@ -109,7 +109,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
                 <Evidence label="Failed network requests" items={b.evidence.failedRequests} />
                 <Evidence label="Server logs" items={b.evidence.serverLogs ?? []} />
                 {b.history.length > 0 && <ul className="text-xs text-slate-600 list-disc pl-5" data-testid="bug-history">{b.history.map((h) => <li key={h}>{h}</li>)}</ul>}
-                {b.error && <details><summary className="text-xs text-slate-500 cursor-pointer">Error from the test run</summary><pre className="text-2xs bg-slate-50 p-2 rounded-md whitespace-pre-wrap">{b.error}</pre></details>}
+                {b.error && <details><summary title="The technical message, for developers" className="text-xs text-slate-500 cursor-pointer">Error from the test run</summary><pre className="text-2xs bg-slate-50 p-2 rounded-md whitespace-pre-wrap">{b.error}</pre></details>}
               </div>
             )}
             {!b && runId && !error && <div className="text-sm text-slate-500">Writing the report…</div>}

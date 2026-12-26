@@ -57,7 +57,7 @@ export function TargetPicker({ value, devices, disabled, onChange, onAppSettings
       </select>
       {value.device && !native && (
         <label className="flex items-center gap-1 text-xs whitespace-nowrap" title="Rotate the device">
-          <input data-testid="landscape" type="checkbox" disabled={disabled} checked={!!value.device.landscape} onChange={(e) => onChange({ ...value, device: { ...value.device!, landscape: e.target.checked || undefined } as DeviceSetting })} /> Landscape
+          <input title="Turn the phone on its side" data-testid="landscape" type="checkbox" disabled={disabled} checked={!!value.device.landscape} onChange={(e) => onChange({ ...value, device: { ...value.device!, landscape: e.target.checked || undefined } as DeviceSetting })} /> Landscape
         </label>
       )}
       {native && <Btn data-testid="app-settings" disabled={disabled} onClick={onAppSettings} title="Appium server and capabilities"><Icon name="settings" /> App</Btn>}
@@ -81,24 +81,24 @@ export function AppSettingsModal({ platform, app, servers, onSave, onClose }: {
   return (
     <Modal title={`${platform === 'ios' ? 'iOS' : 'Android'} app settings`} onClose={onClose}>
       <p className="text-xs text-slate-600">
-        Native apps are driven by <a className="underline" href="https://appium.io/docs/en/latest/quickstart/" target="_blank" rel="noreferrer">Appium</a> on
+        Native apps are driven by <a title="Open the Appium guide in a new tab" className="underline" href="https://appium.io/docs/en/latest/quickstart/" target="_blank" rel="noreferrer">Appium</a> on
         an emulator, simulator, real device or device cloud. Start Appium (<code>npx appium</code>), then record: click to tap, drag to swipe, type to enter text.
       </p>
-      <Field label="Appium server">
+      <Field title="The server that drives the phone or emulator" label="Appium server">
         <select data-testid="appium-server" className="inp" value={server} onChange={(e) => setServer(e.target.value)}>
           <option value="">Default ({servers[0] ?? 'APPIUM_URL'})</option>
           {servers.slice(1).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
       </Field>
       <p className="text-2xs text-slate-500 -mt-1">An admin adds servers (and device-cloud credentials) with APPIUM_URL / APPIUM_ALLOWED_URLS. Tests never store credentials.</p>
-      <Field label="Capabilities (JSON)">
+      <Field title="Which app and device Appium should start" label="Capabilities (JSON)">
         <textarea data-testid="app-caps" className="inp font-mono text-xs h-48" value={caps} onChange={(e) => setCaps(e.target.value)} spellCheck={false} />
       </Field>
       <p className="text-2xs text-slate-500 -mt-1">
         {platform === 'android' ? 'appPackage + appActivity start an installed app; "appium:app" installs an .apk.' : 'bundleId starts an installed app; "appium:app" installs an .app/.ipa.'} Keys without a prefix get "appium:".
       </p>
       {error && <p className="text-xs text-red-700">{error}</p>}
-      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn data-testid="app-save" variant="primary" onClick={save}>Save</Btn></div>
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn title="Use this phone and app for the test" data-testid="app-save" variant="primary" onClick={save}>Save</Btn></div>
     </Modal>
   );
 }
@@ -106,7 +106,7 @@ export function AppSettingsModal({ platform, app, servers, onSave, onClose }: {
 /** Run settings: run a web test on another device than its own. */
 export function RunDeviceField({ value, devices, onChange }: { value?: string; devices: DeviceInfo[]; onChange: (v?: string) => void }) {
   return (
-    <Field label="Run on device">
+    <Field title="Replay in the size of a phone or tablet" label="Run on device">
       <select data-testid="run-device" className="inp" value={value ?? ''} onChange={(e) => onChange(e.target.value || undefined)}>
         <option value="">the test's own setting</option>
         <option value="desktop">Desktop browser</option>

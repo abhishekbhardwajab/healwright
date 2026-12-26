@@ -69,22 +69,22 @@ npm run healwright -- run ./healwright-tests --base-url http://localhost:3000` }
         <ol className="space-y-3">
           <Step n={1} title="Get your tests into the repository">
             <p>Export tests as JSON from the Tests page (Export) and commit them in a <code>healwright-tests/</code> folder next to your app, or let CI read them from this studio with <code>--server</code>. Passwords are never exported: a password field is saved as a variable name such as <code>TEST_PASSWORD</code> that CI provides.</p>
-            {onExportAll && <Btn onClick={onExportAll}>Go to Tests</Btn>}
+            {onExportAll && <Btn title="Save your tests as files for your repository" onClick={onExportAll}>Go to Tests</Btn>}
           </Step>
           <Step n={2} title={team ? 'Create an API token for CI' : 'Give CI access'}>
             {team
-              ? <><p>A token acts as you, with your roles. Save it as a secret named <code>HEALWRIGHT_TOKEN</code> in your CI.</p><Btn data-testid="ci-tokens" onClick={onTokens}>Create a token</Btn></>
+              ? <><p>A token acts as you, with your roles. Save it as a secret named <code>HEALWRIGHT_TOKEN</code> in your CI.</p><Btn title="Make a key that lets CI send results here" data-testid="ci-tokens" onClick={onTokens}>Create a token</Btn></>
               : <p>This studio runs in single-user mode. Use the access token it was started with (<code>STUDIO_TOKEN</code>), or start it with <code>AUTH_MODE=local</code> for personal tokens.</p>}
           </Step>
           <Step n={3} title="Add the run to your pipeline">
             <div className="seg" role="tablist">
               {(Object.keys(snippets) as (typeof tab)[]).map((k) => (
-                <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{snippets[k].label}</button>
+                <button title={`Show the setup for ${snippets[k].label}`} key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{snippets[k].label}</button>
               ))}
             </div>
             <div className="relative">
               <pre data-testid="ci-snippet" className="bg-code text-code-text text-xs rounded-md p-3 overflow-auto">{snippets[tab].code}</pre>
-              <button onClick={copy} className="absolute top-2 right-2 text-2xs px-2 py-0.5 rounded-md bg-code-text/10 text-code-text hover:bg-code-text/20">{copied ? 'Copied' : 'Copy'}</button>
+              <button title="Copy it to paste into your project" onClick={copy} className="absolute top-2 right-2 text-2xs px-2 py-0.5 rounded-md bg-code-text/10 text-code-text hover:bg-code-text/20">{copied ? 'Copied' : 'Copy'}</button>
             </div>
             <p>Exit code 0 means everything passed, 1 that a test failed. <code>--retries 1</code> re-runs a failure once and reports a pass on retry as <b>flaky</b> instead of failing the build. Only failures a re-run can fix (environment problems, timeouts, elements that showed up late) are re-run; product bugs and failed checks fail at once. Use <code>--retry-on any</code> to re-run everything, <code>--retry-delay 5</code> to wait between attempts, and <code>--fail-on-flaky</code> to be strict. Quarantined tests (Dashboard or Tests page) still run but never fail the build.</p>
           </Step>

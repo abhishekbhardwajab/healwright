@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { TestListItem } from '@model/testList';
 import { insightsApi, integrationsApi, teamApi, type Me, type RunCounts, type Workspace } from '../api';
 import { Btn } from '../panels';
-import { PageHeader, type Page } from '../nav';
+import { PAGE_INFO, PageHeader, type Page } from '../nav';
 import type { FeatureId } from '@features/catalog';
 import { PAGE_FEATURE, useFeatures, type FeatureCheck } from '../features';
 
@@ -81,7 +81,7 @@ export function GetStartedPage({ steps, ai, go, onTour }: { steps: SetupStep[]; 
   return (
     <div className="page" data-testid="start-page">
       <div className="page-body">
-        <PageHeader page="start" title="Welcome to healwright">{onTour && <Btn data-testid="start-tour" onClick={onTour}><Icon name="tour" /> Take the tour</Btn>}</PageHeader>
+        <PageHeader page="start" title="Welcome to healwright">{onTour && <Btn title="See what each tool is for, one at a time" data-testid="start-tour" onClick={onTour}><Icon name="tour" /> Take the tour</Btn>}</PageHeader>
 
         <section className="card p-4 space-y-3" aria-labelledby="setup-h">
           <div className="flex items-center gap-3">
@@ -97,7 +97,7 @@ export function GetStartedPage({ steps, ai, go, onTour }: { steps: SetupStep[]; 
                   <div className="font-medium text-sm">{s.title}{s.optional && <span className="ml-2 text-3xs uppercase text-slate-500">optional</span>}{s.done && <span className="sr-only"> (done)</span>}</div>
                   <p className="text-xs text-slate-600 mt-0.5">{s.why}</p>
                 </div>
-                {s.action && !s.done && <Btn variant={s === next ? 'primary' : undefined} onClick={s.action.run}>{s.action.label}</Btn>}
+                {s.action && !s.done && <Btn title={s.title} variant={s === next ? 'primary' : undefined} onClick={s.action.run}>{s.action.label}</Btn>}
               </li>
             ))}
           </ol>
@@ -110,7 +110,7 @@ export function GetStartedPage({ steps, ai, go, onTour }: { steps: SetupStep[]; 
               <div key={p.problem} className="card p-4 space-y-1">
                 <div className="font-medium text-sm">{p.problem}</div>
                 <p className="text-xs text-slate-600">{p.answer}</p>
-                <button className="text-xs text-indigo-700 hover:underline" onClick={() => go(p.page)}>{p.cta} →</button>
+                <button title={PAGE_INFO[p.page].blurb} className="text-xs text-indigo-700 hover:underline" onClick={() => go(p.page)}>{p.cta} →</button>
               </div>
             ))}
           </div>
@@ -126,7 +126,7 @@ export function GetStartedPage({ steps, ai, go, onTour }: { steps: SetupStep[]; 
             {pageOn('ci') && <><dt className="font-medium"><Icon name="ci" /> Run in CI</dt><dd className="text-slate-600">Copy-paste setup for GitHub Actions, Jenkins and GitLab, and API tokens.</dd></>}
             <dt className="font-medium"><Icon name="features" /> Features</dt><dd className="text-slate-600">Every tool healwright has, with a switch for each. Workspace owners choose what the team sees.</dd>
           </dl>
-          {!ai && on('ai') && <p className="text-xs text-slate-500">Tip: AI features are off. Choose a provider and model on the <a className="underline" href="#/ai">AI model</a> page to turn on AI healing and "edit with a prompt".</p>}
+          {!ai && on('ai') && <p className="text-xs text-slate-500">Tip: AI features are off. Choose a provider and model on the <a title="Choose which AI model this workspace uses" className="underline" href="#/ai">AI model</a> page to turn on AI healing and "edit with a prompt".</p>}
         </section>
       </div>
     </div>

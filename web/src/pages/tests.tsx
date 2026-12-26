@@ -19,6 +19,9 @@ export const dur = (n: number) => (n >= 60_000 ? `${(n / 60_000).toFixed(1)} min
 const PAGE = 100;
 
 type Filter = 'all' | 'failed' | 'flaky' | 'passed' | 'never';
+const FILTER_HINT: Record<Filter, string> = {
+  all: 'Every test in this workspace', failed: 'Tests whose last run failed', flaky: 'Tests that only passed on a second try', passed: 'Tests whose last run passed', never: 'Tests nobody has run yet',
+};
 
 /**
  * The test library: every test in the workspace with its latest result, so a
@@ -68,14 +71,14 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
       <div className="page-body">
         <PageHeader page="tests">
           {canEdit && <label className="btn btn-plain cursor-pointer" title="Import a test exported as JSON">Import JSON<input type="file" accept=".json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onImport(f); }} /></label>}
-          {canEdit && <Btn variant="primary" data-testid="new-test" onClick={onNew}><Icon name="record" /> Record a new test</Btn>}
+          {canEdit && <Btn title="Open the Recorder with an empty test" variant="primary" data-testid="new-test" onClick={onNew}><Icon name="record" /> Record a new test</Btn>}
         </PageHeader>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <input className="inp !w-64" placeholder="Search tests" aria-label="Search tests" value={q} onChange={(e) => setQ(e.target.value)} />
+          <input title="Find a test by its name" className="inp !w-64" placeholder="Search tests" aria-label="Search tests" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="seg" role="group" aria-label="Filter by last result">
             {([['all', `All (${tests.length})`], ['failed', `Failing (${count('failed')})`], ['flaky', `Flaky (${count('flaky')})`], ['passed', `Passing (${count('passed')})`], ['never', `Never run (${count('never')})`]] as const).map(([f, label]) => (
-              <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{label}</button>
+              <button title={FILTER_HINT[f]} key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>{label}</button>
             ))}
           </div>
         </div>
@@ -85,7 +88,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
             <div className="empty-icon"><Icon name="tests" size={20} /></div>
             <p className="font-medium">No tests in {workspace.name} yet</p>
             <p className="text-sm text-slate-500">Record one in the browser, import a JSON export, or use the Chrome extension.</p>
-            {canEdit && <Btn variant="primary" onClick={onNew}><Icon name="record" /> Record your first test</Btn>}
+            {canEdit && <Btn title="Open the Recorder with an empty test" variant="primary" onClick={onNew}><Icon name="record" /> Record your first test</Btn>}
           </div>
         ) : (
           <div className="card overflow-hidden">
@@ -99,7 +102,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                   const running = started[t.id] && (!l || l.last.startedAt < started[t.id]);
                   return (
                     <tr key={t.id} className="hover:bg-slate-50" data-testid="test-row">
-                      <td className="px-3 py-2"><button className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
+                      <td className="px-3 py-2"><button title="Open this test" className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{running ? <StatusBadge status="running" /> : l ? <><StatusBadge status={l.last.outcome} /> <span className="text-xs text-slate-500">{ago(l.last.startedAt)} · {l.last.source === 'ci' ? 'CI' : 'studio'}</span></> : <span className="text-xs text-slate-500">never run</span>}</td>
                       <td className="px-3 py-2"><RunStrip runs={l?.recent ?? []} /></td>
                       <td className="px-3 py-2 text-slate-600">{t.stepCount}</td>
@@ -108,12 +111,12 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                         <div className="flex gap-1 justify-end">
                           {confirm === t.id && <>
                             <span className="text-xs text-red-700 self-center">Delete this test?</span>
-                            <Btn variant="danger" data-testid="row-delete-confirm" onClick={() => { setConfirm(null); void onDelete(t.id).catch((e) => onError(e.message)); }}>Delete</Btn>
+                            <Btn title="Remove the test for everyone in this workspace" variant="danger" data-testid="row-delete-confirm" onClick={() => { setConfirm(null); void onDelete(t.id).catch((e) => onError(e.message)); }}>Delete</Btn>
                             <Btn onClick={() => setConfirm(null)}>Keep</Btn>
                           </>}
-                          <Btn onClick={() => onOpen(t.id)}>Open</Btn>
-                          {canEdit && <Btn data-testid="row-run" disabled={!!running || !t.stepCount} onClick={() => void run(t.id)}><Icon name="play" /> Run</Btn>}
-                          <MenuButton label="More" icon="more" testid="row-more">{(close) => <>
+                          <Btn title="See and edit its steps in the Recorder" onClick={() => onOpen(t.id)}>Open</Btn>
+                          {canEdit && <Btn title="Run this test now" data-testid="row-run" disabled={!!running || !t.stepCount} onClick={() => void run(t.id)}><Icon name="play" /> Run</Btn>}
+                          <MenuButton title="Copy, export or delete this test" label="More" icon="more" testid="row-more">{(close) => <>
                             <MenuItem disabled={!canEdit} onClick={() => { close(); void onClone(t.id).catch((e) => onError(e.message)); }}>Clone</MenuItem>
                             <MenuItem onClick={() => { close(); window.open(`/api/tests/${t.id}/export?format=json`); }}>Export JSON</MenuItem>
                             {on('export') && t.kind !== 'flow' && t.platform !== 'windows' && <MenuItem testid="row-export-project" onClick={() => { close(); onExport(t.id); }}>Export as a code project…</MenuItem>}
@@ -141,7 +144,7 @@ export function MoreRows({ shown, total, what, busy, onMore }: { shown: number; 
   return (
     <div className="flex items-center justify-center gap-3 border-t border-slate-100 px-3 py-2.5 text-xs text-slate-500">
       <span>{total === undefined ? `The newest ${shown} ${what}` : `${shown} of ${total} ${what}`}</span>
-      <Btn data-testid="show-more" disabled={busy} onClick={onMore}>{busy ? 'Loading…' : 'Show more'}</Btn>
+      <Btn title="Load more of the list" data-testid="show-more" disabled={busy} onClick={onMore}>{busy ? 'Loading…' : 'Show more'}</Btn>
     </div>
   );
 }

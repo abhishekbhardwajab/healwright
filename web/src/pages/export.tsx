@@ -85,7 +85,7 @@ export function ExportPage({ workspace, tests, picked }: { workspace: Workspace;
     <div className="page" data-testid="export-page">
       <div className="page-body">
         <PageHeader page="export">
-          <Btn variant="primary" data-testid="export-download" disabled={busy || !view} onClick={() => void download()}><Icon name="download" /> {busy ? 'Preparing…' : 'Download project'}</Btn>
+          <Btn title="Get the whole project as a zip file" variant="primary" data-testid="export-download" disabled={busy || !view} onClick={() => void download()}><Icon name="download" /> {busy ? 'Preparing…' : 'Download project'}</Btn>
         </PageHeader>
 
         <section className="card grid gap-4 p-4 @2xl:grid-cols-2 @5xl:grid-cols-3" aria-label="Project choices">
@@ -94,9 +94,9 @@ export function ExportPage({ workspace, tests, picked }: { workspace: Workspace;
             hint={framework === 'appium' ? 'Android and iOS apps, and websites in a phone browser' : 'Websites in a desktop browser'} />
           <Choice label="Files" value={layout} onPick={pick<ProjectLayout>('layout', setLayout)} options={PROJECT_CHOICES.layouts}
             hint={layout === 'split' ? 'A feature per test, and steps and locators per page' : 'One feature file, one steps file and one locators file'} />
-          <label className="block space-y-1 text-xs font-medium text-slate-700">Project name
+          <label title="The name of the folder and the project" className="block space-y-1 text-xs font-medium text-slate-700">Project name
             <input className="inp font-normal" data-testid="export-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
-          {language === 'java' && <label className="block space-y-1 text-xs font-medium text-slate-700">Java package
+          {language === 'java' && <label title="Where the Java classes go, such as com.example.shop" className="block space-y-1 text-xs font-medium text-slate-700">Java package
             <input className="inp font-mono font-normal" data-testid="export-package" value={pkg} maxLength={120} spellCheck={false} onChange={(e) => setPkg(e.target.value)} /></label>}
         </section>
 
@@ -106,14 +106,14 @@ export function ExportPage({ workspace, tests, picked }: { workspace: Workspace;
           <section className="split-list card w-72 p-3 space-y-2" aria-label="Tests to export">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">Tests</h2>
-              <Btn data-testid="export-all" onClick={() => setLeft(ids.length === available.length ? new Set(available.map((t) => t.id)) : new Set())}>{ids.length === available.length ? 'Clear all' : 'Select all'}</Btn>
+              <Btn title="Pick every test, or none" data-testid="export-all" onClick={() => setLeft(ids.length === available.length ? new Set(available.map((t) => t.id)) : new Set())}>{ids.length === available.length ? 'Clear all' : 'Select all'}</Btn>
             </div>
             <p className="text-2xs text-slate-500" data-testid="export-count">{ids.length} of {available.length} selected</p>
-            {available.length > 8 && <input className="inp" placeholder="Search tests" aria-label="Search tests" value={q} onChange={(e) => setQ(e.target.value)} />}
+            {available.length > 8 && <input title="Find a test by its name" className="inp" placeholder="Search tests" aria-label="Search tests" value={q} onChange={(e) => setQ(e.target.value)} />}
             <ul className="@3xl:max-h-[30rem] @3xl:overflow-y-auto">
               {shown.map((t) => (
                 <li key={t.id}><label className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1.5 text-xs hover:bg-slate-100" title={t.name}>
-                  <input type="checkbox" data-testid="export-test" checked={!left.has(t.id)} onChange={() => toggle(t.id)} />
+                  <input title="Include this test in the project" type="checkbox" data-testid="export-test" checked={!left.has(t.id)} onChange={() => toggle(t.id)} />
                   <span className="min-w-0 flex-1 truncate">{t.name}</span>
                   {(t.platform === 'android' || t.platform === 'ios') && <span className="text-3xs text-slate-500">{t.platform === 'ios' ? 'iOS' : 'Android'}</span>}
                 </label></li>
@@ -130,7 +130,7 @@ export function ExportPage({ workspace, tests, picked }: { workspace: Workspace;
               </p>
               {view.warnings.length > 0 && (
                 <details className="card border-amber-200 bg-amber-50 text-xs text-amber-900" data-testid="export-warnings" open={gaps > 0}>
-                  <summary className="cursor-pointer px-3 py-2 font-medium"><Icon name="warn" /> {view.warnings.length} {view.warnings.length === 1 ? 'thing' : 'things'} to know{gaps > 0 && `, ${gaps} where the exported test checks less than the recorded one`}</summary>
+                  <summary title="Show what the exported project does differently" className="cursor-pointer px-3 py-2 font-medium"><Icon name="warn" /> {view.warnings.length} {view.warnings.length === 1 ? 'thing' : 'things'} to know{gaps > 0 && `, ${gaps} where the exported test checks less than the recorded one`}</summary>
                   <ul className="max-h-40 list-disc space-y-0.5 overflow-y-auto px-3 pb-2 pl-7">{view.warnings.map((w, i) => <li key={i}>{w.test && <b>{w.test}: </b>}{w.message}</li>)}</ul>
                 </details>
               )}
@@ -176,7 +176,7 @@ function Choice<T extends string>({ label, value, options, onPick, hint }: { lab
     <div className="space-y-1">
       <p className="text-xs font-medium text-slate-700">{label}</p>
       <div className="seg" role="group" aria-label={label}>
-        {options.map((o) => <button key={o.id} data-testid={`export-${o.id}`} aria-pressed={value === o.id} onClick={() => onPick(o.id)}>{o.label}</button>)}
+        {options.map((o) => <button title={`${label}: ${o.label}`} key={o.id} data-testid={`export-${o.id}`} aria-pressed={value === o.id} onClick={() => onPick(o.id)}>{o.label}</button>)}
       </div>
       <p className="text-2xs text-slate-500">{hint}</p>
     </div>

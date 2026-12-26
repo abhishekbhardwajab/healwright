@@ -59,11 +59,11 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
       <div className="page-body">
         <PageHeader page="runs" />
         <div className="flex items-center gap-2 flex-wrap">
-          <input className="inp !w-64" placeholder="Search by test name" aria-label="Search runs" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="inp !w-36" aria-label="Run source" value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
+          <input title="Find runs by the name of the test" className="inp !w-64" placeholder="Search by test name" aria-label="Search runs" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select title="Runs from the studio, from CI, or both" className="inp !w-36" aria-label="Run source" value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
             <option value="all">Studio and CI</option><option value="studio">Studio only</option><option value="ci">CI only</option>
           </select>
-          <select className="inp !w-36" aria-label="Outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as typeof outcome)}>
+          <select title="Only passed, failed or flaky runs" className="inp !w-36" aria-label="Outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as typeof outcome)}>
             <option value="all">Any result</option><option value="failed">Failed</option><option value="flaky">Flaky</option><option value="passed">Passed</option>
           </select>
         </div>
@@ -80,7 +80,7 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
           <div className="card divide-y divide-slate-100" data-testid="runs-list">
             {rows.map((r) => (
               <div key={r.id} data-testid="run-row">
-                <button className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
+                <button title={open === r.id ? 'Close the details' : 'See the details of this run'} className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                   <span className="w-16"><StatusBadge status={r.outcome} /></span>
                   <span className="flex-1 min-w-0">
                     <span className="font-medium text-sm">{r.testName}</span>
@@ -105,8 +105,8 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
                       ))}
                     </ol>
                     <div className="flex gap-2">
-                      <Btn onClick={() => onOpenTest(r.testId)}>Open test</Btn>
-                      {r.ci?.runUrl && /^https?:\/\//.test(r.ci.runUrl) && <a className="btn btn-plain" href={r.ci.runUrl} target="_blank" rel="noreferrer noopener">Open CI run ↗</a>}
+                      <Btn title="Open the test in the Recorder" onClick={() => onOpenTest(r.testId)}>Open test</Btn>
+                      {r.ci?.runUrl && /^https?:\/\//.test(r.ci.runUrl) && <a title="Open this run in your CI system" className="btn btn-plain" href={r.ci.runUrl} target="_blank" rel="noreferrer noopener">Open CI run ↗</a>}
                     </div>
                   </div>
                 )}
@@ -124,7 +124,7 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
 /** "In the last 24 hours" counts, each a shortcut to that filter. */
 function Last24h({ counts, onPick }: { counts: RunCounts; onPick: (o: 'failed' | 'flaky' | 'passed') => void }) {
   const tile = (o: 'failed' | 'flaky' | 'passed', label: string, cls: string) => (
-    <button onClick={() => onPick(o)} className={`flex-1 text-left bg-white border rounded-lg px-3 py-2 hover:shadow-sm ${cls}`} data-testid={`last24-${o}`}>
+    <button title="Show only these runs" onClick={() => onPick(o)} className={`flex-1 text-left bg-white border rounded-lg px-3 py-2 hover:shadow-sm ${cls}`} data-testid={`last24-${o}`}>
       <div className="text-xl font-semibold">{counts[o]}</div><div className="text-xs text-slate-600">{label}</div>
     </button>
   );

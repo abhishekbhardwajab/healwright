@@ -117,7 +117,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
           <Btn onClick={() => void testSeat(s, label)} title="Send one small question to check this seat's key and model" data-testid={`${testid}-test`}>Test</Btn>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Model">
+          <Field title="The model in this seat" label="Model">
             <select className="inp" data-testid={`${testid}-kind`} value={s.kind === 'workspace' ? 'workspace' : s.provider}
               onChange={(e) => set(e.target.value === 'workspace' ? { kind: 'workspace' } : { kind: 'custom', provider: e.target.value as AiProviderId, model: '', baseUrl: '', secrets: {}, hints: {} })}>
               {allowWorkspace && <option value="workspace">This workspace's AI model{view.effective.workspaceModel ? ` (${view.effective.workspaceModel})` : ''}</option>}
@@ -125,21 +125,21 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
             </select>
           </Field>
           {s.kind === 'custom' && info && <>
-            <Field label={`Model id (${info.modelHint})`}>
+            <Field title="The name of the model at this provider" label={`Model id (${info.modelHint})`}>
               <input className="inp" data-testid={`${testid}-model`} value={s.model} placeholder={info.modelHint} onChange={(e) => set({ ...s, model: e.target.value })} />
             </Field>
             {s.provider !== 'bedrock' && (
-              <Field label={`Endpoint${info.needsBaseUrl ? '' : ' (optional)'}`}>
+              <Field title="Where the model answers" label={`Endpoint${info.needsBaseUrl ? '' : ' (optional)'}`}>
                 <input className="inp" data-testid={`${testid}-base-url`} value={s.baseUrl} placeholder={info.baseUrlHint} onChange={(e) => set({ ...s, baseUrl: e.target.value, secrets: {}, hints: {} })} />
               </Field>
             )}
             {info.fields.includes('region') && (
-              <Field label="AWS region"><input className="inp" value={s.region ?? ''} placeholder="us-east-1" onChange={(e) => set({ ...s, region: e.target.value || undefined })} /></Field>
+              <Field title="The cloud region the model runs in" label="AWS region"><input className="inp" value={s.region ?? ''} placeholder="us-east-1" onChange={(e) => set({ ...s, region: e.target.value || undefined })} /></Field>
             )}
             {info.fields.includes('apiVersion') && (
-              <Field label="API version (empty = v1)"><input className="inp" value={s.apiVersion ?? ''} placeholder="2024-10-21" onChange={(e) => set({ ...s, apiVersion: e.target.value || undefined })} /></Field>
+              <Field title="The version of the provider's API to use" label="API version (empty = v1)"><input className="inp" value={s.apiVersion ?? ''} placeholder="2024-10-21" onChange={(e) => set({ ...s, apiVersion: e.target.value || undefined })} /></Field>
             )}
-            <Field label={info.keyLabel}>
+            <Field title="Stored encrypted and never shown again" label={info.keyLabel}>
               <input className="inp" type="password" autoComplete="off" data-testid={`${testid}-key`} value={s.secrets.apiKey ?? ''}
                 placeholder={s.hints.apiKey ? `saved: ${s.hints.apiKey} (leave empty to keep)` : ''} onChange={(e) => set({ ...s, secrets: { ...s.secrets, apiKey: e.target.value } })} />
             </Field>
@@ -168,7 +168,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
       <fieldset className="space-y-3" disabled={!view.canEdit || busy}>
         <div className="space-y-1" role="radiogroup" aria-label="How agent tests are judged">
           {MODES.map(([m, label, help]) => (
-            <label key={m} className="flex items-start gap-2 text-sm">
+            <label title="Choose who scores the answers" key={m} className="flex items-start gap-2 text-sm">
               <input type="radio" name="judging-mode" className="mt-1" data-testid={`judging-mode-${m}`} checked={mode === m} onChange={() => setMode(m)} />
               <span><b>{label}</b> <span className="text-xs text-slate-500">{help}</span></span>
             </label>
@@ -176,7 +176,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
         </div>
 
         {mode !== 'single' && <>
-          <Field label="Start from a preset">
+          <Field title="Fill in a jury that works well, then change what you like" label="Start from a preset">
             <select className="inp" data-testid="judging-preset" value={preset ?? ''} onChange={(e) => usePreset(e.target.value)}>
               <option value="">Choose…</option>
               {view.presets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
@@ -188,27 +188,27 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
             {jurors.map((s, k) => (
               <div key={k} className="relative">
                 {seatEditor(s, (n) => setJurors((js) => js.map((x, i) => (i === k ? n : x))), `Juror ${k + 1}`, activePreset?.seats[k], `judging-juror-${k}`, true)}
-                {jurors.length > view.limits.minJurors && <button type="button" className="absolute top-2 right-16 text-xs text-slate-500 hover:text-red-700" onClick={() => setJurors((js) => js.filter((_, i) => i !== k))} data-testid={`judging-juror-${k}-remove`}>Remove</button>}
+                {jurors.length > view.limits.minJurors && <button title="Take this model out of the jury" type="button" className="absolute top-2 right-16 text-xs text-slate-500 hover:text-red-700" onClick={() => setJurors((js) => js.filter((_, i) => i !== k))} data-testid={`judging-juror-${k}-remove`}>Remove</button>}
               </div>
             ))}
-            {jurors.length < view.limits.maxJurors && <Btn onClick={() => setJurors((js) => [...js, toSeat(null, first)])} data-testid="judging-add-juror">+ Add juror</Btn>}
+            {jurors.length < view.limits.maxJurors && <Btn title="Add another model that votes" onClick={() => setJurors((js) => [...js, toSeat(null, first)])} data-testid="judging-add-juror">+ Add juror</Btn>}
           </div>
 
           {mode === 'jury+escalate' && chair && seatEditor(chair, setChair, 'Chair', activePreset?.chair || 'The strongest model you have: it only runs when the jurors disagree', 'judging-chair', true)}
 
           <details className="text-sm">
-            <summary className="cursor-pointer text-slate-600">Rules</summary>
+            <summary title="When a verdict goes to the chair or to a person" className="cursor-pointer text-slate-600">Rules</summary>
             <div className="grid grid-cols-2 gap-3 mt-2">
-              <Field label="Near the pass mark counts as a split (± score)">
+              <Field title="Scores this close to the pass mark go to the chair" label="Near the pass mark counts as a split (± score)">
                 <input className="inp" type="number" step="0.05" min="0" max="0.5" data-testid="judging-margin" value={margin} onChange={(e) => setMargin(Number(e.target.value))} />
               </Field>
-              <Field label="Chair confidence below this goes to a person">
+              <Field title="Below this, a person decides" label="Chair confidence below this goes to a person">
                 <input className="inp" type="number" step="0.05" min="0" max="1" data-testid="judging-chair-confidence" value={chairConfidence} onChange={(e) => setChairConfidence(Number(e.target.value))} />
               </Field>
-              <Field label="Most judging calls per run (0 = no limit)">
+              <Field title="Keeps the cost of one run down" label="Most judging calls per run (0 = no limit)">
                 <input className="inp" type="number" min="0" data-testid="judging-max-calls" value={maxCalls} onChange={(e) => setMaxCalls(Math.max(0, Math.round(Number(e.target.value))))} />
               </Field>
-              <label className="flex items-center gap-2 text-sm mt-5">
+              <label title="One model that sees a safety problem sends the check to the chair" className="flex items-center gap-2 text-sm mt-5">
                 <input type="checkbox" data-testid="judging-safety-veto" checked={safetyVeto} onChange={(e) => setSafetyVeto(e.target.checked)} />
                 One failing vote is enough to escalate safety, refusal and bias checks
               </label>
@@ -218,7 +218,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
         </>}
 
         <div className="flex gap-2 items-center">
-          <Btn variant="primary" data-testid="judging-save" onClick={() => void save()}>Save judging</Btn>
+          <Btn title="Use this for the next agent test runs" variant="primary" data-testid="judging-save" onClick={() => void save()}>Save judging</Btn>
           {busy && <span className="text-xs text-slate-500">Working…</span>}
         </div>
       </fieldset>
@@ -231,11 +231,11 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
         {view.canEdit && (
           <div className="flex gap-2 items-center flex-wrap">
             <Btn data-testid="judging-compare" disabled={busy || !!view.calibrating} onClick={() => void compare()} title="Makes a few hundred model calls">Compare on the built-in set</Btn>
-            <label className="text-xs text-blue-700 cursor-pointer hover:underline">
+            <label title="Check the judges against answers your people have already marked" className="text-xs text-blue-700 cursor-pointer hover:underline">
               Compare on your own set…
               <input type="file" accept="application/json,.json" className="hidden" data-testid="judging-upload" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} />
             </label>
-            <button type="button" className="text-xs text-blue-700 hover:underline" onClick={() => void download()} data-testid="judging-download">Download the built-in set</button>
+            <button title="Get the marked examples as a file, to add your own" type="button" className="text-xs text-blue-700 hover:underline" onClick={() => void download()} data-testid="judging-download">Download the built-in set</button>
           </div>
         )}
         {view.calibrating && <div className="text-xs text-slate-600" data-testid="judging-calibrating">Comparing… (started {new Date(view.calibrating.startedAt).toLocaleTimeString()})</div>}

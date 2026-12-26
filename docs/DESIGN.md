@@ -88,6 +88,19 @@ themes (WCAG AA).
 | `Modal`, `MenuButton`, `StatusBadge`, `StepAction` | Dialogs, menus, results, step buttons |
 | `Icon` in `icons.tsx` | Icons by meaning (`name="delete"`). No emoji in the interface |
 
+## Say what every control does
+
+1. Every button, field, link and switch has a `title`: one short sentence in
+   plain words on what it does ("Run the selected tests one after another"), not
+   its name again. On a field, put it on the `label` or `Field`, so pointing at
+   the words works too. Cancel, Close and Keep need none.
+2. Only write the `title`. `Tooltips` in `web/src/tooltip.tsx` shows it after a
+   third of a second, also when somebody gets there with Tab. Do not build
+   another tooltip.
+3. A control that is switched off says why in its `title`.
+
+`tests/ui-hints.spec.ts` fails when a control has no explanation.
+
 ## Rules for layout
 
 1. Pages answer to **their own width**, not the window's: use `@3xl:` and the

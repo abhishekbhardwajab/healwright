@@ -156,7 +156,7 @@ export function PageHeader({ page, children, title }: { page: Page; children?: R
 }
 
 /** A small dropdown menu of secondary actions ("More"). */
-export function MenuButton({ label, icon, children, testid, disabled }: { label: string; /** Show only this icon; the label is read out and shown on hover. */ icon?: IconName; children: (close: () => void) => React.ReactNode; testid?: string; disabled?: boolean }) {
+export function MenuButton({ label, title, icon, children, testid, disabled }: { label: string; /** What it does, shown on hover. */ title?: string; /** Show only this icon; the label is read out and shown on hover. */ icon?: IconName; children: (close: () => void) => React.ReactNode; testid?: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -200,7 +200,7 @@ export function MenuButton({ label, icon, children, testid, disabled }: { label:
   return (
     <div className="relative">
       <button ref={btn} data-testid={testid} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
-        className={`btn btn-plain ${icon ? 'btn-icon' : ''}`} aria-label={icon ? label : undefined} title={icon ? label : undefined}>{icon ? <Icon name={icon} size={16} /> : <>{label}<Icon name="chevron" className="-mr-1 text-slate-500" /></>}</button>
+        className={`btn btn-plain ${icon ? 'btn-icon' : ''}`} aria-label={icon ? label : undefined} title={title ?? (icon ? label : undefined)}>{icon ? <Icon name={icon} size={16} /> : <>{label}<Icon name="chevron" className="-mr-1 text-slate-500" /></>}</button>
       {open && createPortal(
         <div ref={menu} role="menu" data-testid={testid ? `${testid}-menu` : undefined}
           className="fixed min-w-48 max-w-[calc(100vw-16px)] overflow-auto bg-white rounded-lg shadow-float z-50 p-1"
@@ -212,9 +212,9 @@ export function MenuButton({ label, icon, children, testid, disabled }: { label:
   );
 }
 
-export function MenuItem({ onClick, children, disabled, danger, testid }: { onClick: () => void; children: React.ReactNode; disabled?: boolean; danger?: boolean; testid?: string }) {
+export function MenuItem({ onClick, children, title, disabled, danger, testid }: { /** What it does, shown on hover, when the words do not say it all. */ title?: string; onClick: () => void; children: React.ReactNode; disabled?: boolean; danger?: boolean; testid?: string }) {
   return (
-    <button role="menuitem" data-testid={testid} disabled={disabled} onClick={onClick}
+    <button role="menuitem" title={title} data-testid={testid} disabled={disabled} onClick={onClick}
       className={`block w-full rounded-md text-left px-2.5 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent ${danger ? 'text-red-700' : ''}`}>{children}</button>
   );
 }

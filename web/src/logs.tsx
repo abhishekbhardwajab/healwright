@@ -38,8 +38,8 @@ function DecideButtons({ ws, fp, current, suggestion, onDone, onError, compact }
       )}
       {linking ? (
         <span className="flex items-center gap-1">
-          <input data-testid="log-issue-key" className="inp !w-28 !py-0.5 text-xs" placeholder="SHOP-123" value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} />
-          <Btn data-testid="log-link-save" variant="primary" disabled={!key} onClick={() => void go('link', key)}>Link</Btn>
+          <input title="The issue this error belongs to" data-testid="log-issue-key" className="inp !w-28 !py-0.5 text-xs" placeholder="SHOP-123" value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} />
+          <Btn title="This error is a known bug. Later runs link to it" data-testid="log-link-save" variant="primary" disabled={!key} onClick={() => void go('link', key)}>Link</Btn>
           <Btn data-testid="log-jira-search" title="Search open Jira issues for this error's words" onClick={() => logsApi.jiraSearch(ws, fp).then((r) => setFound(r.issues), (e: Error) => onError(e.message))}>Find in Jira</Btn>
           <Btn onClick={() => { setLinking(false); setFound(null); }}>Cancel</Btn>
         </span>
@@ -56,7 +56,7 @@ function DecideButtons({ ws, fp, current, suggestion, onDone, onError, compact }
           {!found.length && <li className="text-slate-500">No open issue mentions this error. Type a key, or file a bug from the run.</li>}
           {found.map((i) => (
             <li key={i.key} className="flex items-center gap-2">
-              <button className="underline text-indigo-700" onClick={() => void go('link', i.key)}>{i.key}</button>
+              <button title={`This error belongs to ${i.key}`} className="underline text-indigo-700" onClick={() => void go('link', i.key)}>{i.key}</button>
               <span className="truncate">{i.summary}</span><span className="text-slate-500">{i.status}</span>
             </li>
           ))}
@@ -88,7 +88,7 @@ export function ServerLogsCard({ execution, stepNames }: { execution: Execution;
           {findings.length ? `${findings.length} error${findings.length === 1 ? '' : 's'}${fresh ? `, ${fresh} new` : ''}` : 'No errors'}
           {logs.ignored ? `, ${logs.ignored} ignored` : ''} · {logs.sources.map((s) => s.name).join(', ')} · {new Date(logs.window.from).toLocaleTimeString()}–{new Date(logs.window.to).toLocaleTimeString()}
         </span>
-        <a className="ml-auto text-xs underline text-indigo-700" href="#/logs">All known errors</a>
+        <a title="See every error and what was decided" className="ml-auto text-xs underline text-indigo-700" href="#/logs">All known errors</a>
       </div>
       {failedSources.map((s) => <div key={s.id} className="text-xs text-amber-800 bg-amber-50 rounded-md px-2 py-1"><Icon name="warn" /> {s.name}: {s.detail}</div>)}
       {error && <div className="text-xs text-red-700" role="alert">{error}</div>}
@@ -102,8 +102,8 @@ export function ServerLogsCard({ execution, stepNames }: { execution: Execution;
               <span className={LEVEL_STYLE[f.level]}>{f.level.toUpperCase()}</span>
               {f.service && <code className="text-slate-600">{f.service}</code>}
               {f.count > 1 && <span className="text-slate-500">×{f.count}</span>}
-              {f.issueUrl && <a className="underline text-violet-700" href={f.issueUrl} target="_blank" rel="noreferrer">{f.issueKey}</a>}
-              {ws && <button className="ml-auto text-indigo-700 underline" onClick={() => setOpen(open === f.fingerprint ? null : f.fingerprint)}>{open === f.fingerprint ? 'Close' : 'Decide'}</button>}
+              {f.issueUrl && <a title="Open this issue in a new tab" className="underline text-violet-700" href={f.issueUrl} target="_blank" rel="noreferrer">{f.issueKey}</a>}
+              {ws && <button title={open === f.fingerprint ? 'Close' : 'Say whether this is a known bug, noise or expected'} className="ml-auto text-indigo-700 underline" onClick={() => setOpen(open === f.fingerprint ? null : f.fingerprint)}>{open === f.fingerprint ? 'Close' : 'Decide'}</button>}
             </div>
             <pre className="whitespace-pre-wrap break-words text-2xs text-slate-800 bg-slate-50 rounded-md p-1 mt-0.5 max-h-32 overflow-auto">{f.message}</pre>
             <div className="text-2xs text-slate-500">{new Date(f.ts).toLocaleTimeString()} · {f.sourceName}{f.host ? ` · ${f.host}` : ''}{f.traceId ? ` · trace ${f.traceId}` : ''}</div>
@@ -120,8 +120,13 @@ export function ServerLogsCard({ execution, stepNames }: { execution: Execution;
   );
 }
 
-const FILTERS: Array<{ id: LogStatusFilter; label: string }> = [
-  { id: 'new', label: 'New' }, { id: 'review', label: 'To review' }, { id: 'link', label: 'Known bugs' }, { id: 'ignore', label: 'Ignored' }, { id: 'pass', label: 'Passed through' }, { id: 'all', label: 'All' },
+const FILTERS: Array<{ id: LogStatusFilter; label: string; hint: string }> = [
+  { id: 'new', label: 'New', hint: 'Errors nobody has decided about yet' },
+  { id: 'review', label: 'To review', hint: 'Decided by healwright, waiting for a person to agree' },
+  { id: 'link', label: 'Known bugs', hint: 'Errors that belong to a Jira issue' },
+  { id: 'ignore', label: 'Ignored', hint: 'Errors that do not matter' },
+  { id: 'pass', label: 'Passed through', hint: 'Errors that are expected' },
+  { id: 'all', label: 'All', hint: 'Every error seen so far' },
 ];
 
 /**
@@ -136,8 +141,8 @@ export function LogsPage({ workspace, refreshKey }: { workspace: { id: string; n
       <div className="page-body">
       <PageHeader page="logs">
         <div className="seg" role="tablist">
-          <button role="tab" aria-selected={tab === 'errors'} data-testid="logs-tab-errors" onClick={() => setTab('errors')}>Known errors</button>
-          {canEdit && <button role="tab" aria-selected={tab === 'sources'} data-testid="logs-tab-sources" onClick={() => setTab('sources')}>Log sources</button>}
+          <button title="Errors your servers logged, and what the team decided" role="tab" aria-selected={tab === 'errors'} data-testid="logs-tab-errors" onClick={() => setTab('errors')}>Known errors</button>
+          {canEdit && <button title="Where healwright reads your server logs" role="tab" aria-selected={tab === 'sources'} data-testid="logs-tab-sources" onClick={() => setTab('sources')}>Log sources</button>}
         </div>
       </PageHeader>
       {tab === 'errors' ? <KnownErrors ws={workspace.id} canEdit={canEdit} refreshKey={refreshKey} onSources={() => setTab('sources')} /> : <Sources ws={workspace.id} isOwner={workspace.role === 'owner'} />}
@@ -168,18 +173,18 @@ function KnownErrors({ ws, canEdit, refreshKey, onSources }: { ws: string; canEd
       <div className="flex items-center gap-1 flex-wrap">
         <div className="seg" role="group" aria-label="Which errors to show">
           {FILTERS.map((f) => (
-            <button key={f.id} data-testid={`logs-filter-${f.id}`} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
+            <button title={f.hint} key={f.id} data-testid={`logs-filter-${f.id}`} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
               {f.label}{data ? ` (${data.counts[f.id] ?? 0})` : ''}
             </button>
           ))}
         </div>
-        <input className="inp !w-56 ml-2" placeholder="Search message, service or issue" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search known errors" />
+        <input title="Find an error by its text, service or issue" className="inp !w-56 ml-2" placeholder="Search message, service or issue" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search known errors" />
         <Btn className="ml-auto" onClick={() => void download()} title="The decided errors as healwright.logs.json's known list, so CLI runs follow the same decisions"><Icon name="download" /> Decisions for the CLI</Btn>
       </div>
       {error && <div className="text-xs text-red-700" role="alert">{error}</div>}
       {data && !data.counts.all && (
         <div className="text-sm text-slate-600 border border-dashed rounded-md p-4" data-testid="logs-empty">
-          No server errors seen yet. {canEdit ? <>Connect <button className="underline text-indigo-700" onClick={onSources}>a log source</button> (Splunk, Grafana Loki, Datadog, Elasticsearch or any JSON API) and run a test.</> : 'An editor can connect a log source.'}
+          No server errors seen yet. {canEdit ? <>Connect <button title="Connect the tool your server logs are in" className="underline text-indigo-700" onClick={onSources}>a log source</button> (Splunk, Grafana Loki, Datadog, Elasticsearch or any JSON API) and run a test.</> : 'An editor can connect a log source.'}
         </div>
       )}
       <ul className="space-y-2">
@@ -193,7 +198,7 @@ function KnownErrors({ ws, canEdit, refreshKey, onSources }: { ws: string; canEd
               <span className={LEVEL_STYLE[k.level]}>{k.level.toUpperCase()}</span>
               {k.service && <code>{k.service}</code>}
               <span className="text-slate-500">seen in {k.failedRuns} failed and {k.passedRuns} passed run{k.failedRuns + k.passedRuns === 1 ? '' : 's'}, last {ago(k.lastSeen)}</span>
-              {k.decision?.issueUrl && <a className="underline text-violet-700" href={k.decision.issueUrl} target="_blank" rel="noreferrer">{k.decision.issueKey}</a>}
+              {k.decision?.issueUrl && <a title="Open this issue in a new tab" className="underline text-violet-700" href={k.decision.issueUrl} target="_blank" rel="noreferrer">{k.decision.issueKey}</a>}
             </div>
             <pre className="whitespace-pre-wrap break-words bg-slate-50 rounded-md p-1 text-2xs">{k.sample}</pre>
             <div className="text-2xs text-slate-500">Pattern: <code>{k.pattern}</code></div>
@@ -202,12 +207,12 @@ function KnownErrors({ ws, canEdit, refreshKey, onSources }: { ws: string; canEd
             {canEdit && (
               <div className="flex items-center gap-1 flex-wrap">
                 <DecideButtons ws={ws} fp={k.fingerprint} current={k.decision?.action} onDone={() => void load()} onError={setError} />
-                {k.decision && !k.decision.reviewed && <Btn data-testid="log-confirm" variant="primary" onClick={() => logsApi.confirm(ws, k.fingerprint).then(load, (e: Error) => setError(e.message))}>✓ Looks right</Btn>}
+                {k.decision && !k.decision.reviewed && <Btn title="Agree with this decision so it stays" data-testid="log-confirm" variant="primary" onClick={() => logsApi.confirm(ws, k.fingerprint).then(load, (e: Error) => setError(e.message))}>✓ Looks right</Btn>}
                 <Btn className="ml-auto" title="Remove it from this list (it comes back if it happens again)" onClick={() => logsApi.forget(ws, k.fingerprint).then(load, (e: Error) => setError(e.message))}>Forget</Btn>
               </div>
             )}
             {k.history.length > 0 && (
-              <details className="text-2xs text-slate-500"><summary className="cursor-pointer">Earlier decisions ({k.history.length})</summary>
+              <details className="text-2xs text-slate-500"><summary title="Show who decided what, and when" className="cursor-pointer">Earlier decisions ({k.history.length})</summary>
                 <ul className="pl-4 list-disc">{k.history.map((h, i) => <li key={i}>{new Date(h.at).toLocaleString()}: {h.action}{h.issueKey ? ` ${h.issueKey}` : ''} ({ORIGIN[h.origin]})</li>)}</ul>
               </details>
             )}
@@ -242,9 +247,9 @@ function Sources({ ws, isOwner }: { ws: string; isOwner: boolean }) {
               {s.lastCheck && <span className={s.lastCheck.ok ? 'text-emerald-700' : 'text-red-700'} title={new Date(s.lastCheck.at).toLocaleString()}>{s.lastCheck.ok ? '✓' : '✗'} {s.lastCheck.detail}</span>}
               {isOwner && (
                 <span className="ml-auto flex gap-1">
-                  <Btn data-testid="log-source-test" onClick={() => logsApi.testSource(ws, s.id).then((r) => { setTested((t) => ({ ...t, [s.id]: r })); void load(); }, (e: Error) => setError(e.message))}>Test</Btn>
-                  <Btn onClick={() => setEditing(s)}>Edit</Btn>
-                  <Btn variant="remove" onClick={() => logsApi.removeSource(ws, s.id).then(load, (e: Error) => setError(e.message))}>Remove</Btn>
+                  <Btn title="Check that healwright can read from it" data-testid="log-source-test" onClick={() => logsApi.testSource(ws, s.id).then((r) => { setTested((t) => ({ ...t, [s.id]: r })); void load(); }, (e: Error) => setError(e.message))}>Test</Btn>
+                  <Btn title="Change the connection" onClick={() => setEditing(s)}>Edit</Btn>
+                  <Btn title="Stop reading from it" variant="remove" onClick={() => logsApi.removeSource(ws, s.id).then(load, (e: Error) => setError(e.message))}>Remove</Btn>
                 </span>
               )}
             </div>
@@ -295,31 +300,31 @@ function SourceForm({ ws, connector, levels, source, onClose, onSaved }: { ws: s
     <div className="border border-indigo-200 bg-indigo-50/40 rounded-md p-3 space-y-2 text-xs" data-testid="log-source-form">
       <div className="font-medium text-sm">{source ? `Edit ${source.name}` : `Add ${connector.label}`}</div>
       <p className="text-slate-600">{connector.description}</p>
-      <label className="block">Name <input className="inp" value={name} onChange={(e) => setName(e.target.value)} data-testid="log-source-name" /></label>
+      <label title="What your team calls this log system" className="block">Name <input className="inp" value={name} onChange={(e) => setName(e.target.value)} data-testid="log-source-name" /></label>
       {connector.fields.map((f) => (
         <label key={f.key} className="block">{f.label}{f.required ? ' *' : ''}
           {f.secret ? (
-            <input className="inp" type="password" autoComplete="off" data-testid={`log-field-${f.key}`} placeholder={source?.secretHints[f.key] ? `saved (${source.secretHints[f.key]}); type to replace` : ''} value={secrets[f.key] ?? ''} onChange={(e) => setSecrets({ ...secrets, [f.key]: e.target.value })} />
+            <input title="Stored encrypted and never shown again" className="inp" type="password" autoComplete="off" data-testid={`log-field-${f.key}`} placeholder={source?.secretHints[f.key] ? `saved (${source.secretHints[f.key]}); type to replace` : ''} value={secrets[f.key] ?? ''} onChange={(e) => setSecrets({ ...secrets, [f.key]: e.target.value })} />
           ) : f.type === 'select' ? (
-            <select className="inp" data-testid={`log-field-${f.key}`} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}>{f.options!.map((o) => <option key={o}>{o}</option>)}</select>
+            <select title={`Choose: ${f.label}`} className="inp" data-testid={`log-field-${f.key}`} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })}>{f.options!.map((o) => <option key={o}>{o}</option>)}</select>
           ) : (
-            <input className="inp" data-testid={`log-field-${f.key}`} placeholder={f.placeholder} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} />
+            <input title={`Fill in: ${f.label}`} className="inp" data-testid={`log-field-${f.key}`} placeholder={f.placeholder} value={config[f.key] ?? ''} onChange={(e) => setConfig({ ...config, [f.key]: e.target.value })} />
           )}
           {f.help && <span className="block text-2xs text-slate-500">{f.help}</span>}
         </label>
       ))}
-      <label className="block">Query <input className="inp font-mono" data-testid="log-source-query" placeholder={connector.queryPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
+      <label title="Which log lines belong to the system you test" className="block">Query <input className="inp font-mono" data-testid="log-source-query" placeholder={connector.queryPlaceholder} value={query} onChange={(e) => setQuery(e.target.value)} />
         <span className="block text-2xs text-slate-500">{connector.queryHelp}</span></label>
       <div className="flex gap-3 flex-wrap">
-        <label>Lowest level <select className="inp !w-24" value={minLevel} onChange={(e) => setMinLevel(e.target.value as LogLevel)}>{levels.map((l) => <option key={l}>{l}</option>)}</select></label>
-        <label>Only environments <input className="inp !w-40" placeholder="staging, qa (empty = all)" value={envs} onChange={(e) => setEnvs(e.target.value)} /></label>
-        <label>Read from (s before run) <input className="inp !w-16" type="number" min={0} max={600} value={pad.before} onChange={(e) => setPad({ ...pad, before: Number(e.target.value) })} /></label>
-        <label>to (s after run) <input className="inp !w-16" type="number" min={0} max={600} value={pad.after} onChange={(e) => setPad({ ...pad, after: Number(e.target.value) })} /></label>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On</label>
+        <label title="Anything less serious is left out">Lowest level <select className="inp !w-24" value={minLevel} onChange={(e) => setMinLevel(e.target.value as LogLevel)}>{levels.map((l) => <option key={l}>{l}</option>)}</select></label>
+        <label title="Only read logs for runs in these environments">Only environments <input className="inp !w-40" placeholder="staging, qa (empty = all)" value={envs} onChange={(e) => setEnvs(e.target.value)} /></label>
+        <label title="Also read logs from just before a run">Read from (s before run) <input className="inp !w-16" type="number" min={0} max={600} value={pad.before} onChange={(e) => setPad({ ...pad, before: Number(e.target.value) })} /></label>
+        <label title="Also read logs from just after a run">to (s after run) <input className="inp !w-16" type="number" min={0} max={600} value={pad.after} onChange={(e) => setPad({ ...pad, after: Number(e.target.value) })} /></label>
+        <label title="Switch off to stop reading these logs" className="flex items-center gap-1"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On</label>
       </div>
       <p className="text-2xs text-slate-500">Secrets are encrypted and never shown again. Changing the address of a source means entering its secrets again.</p>
       {error && <div className="text-red-700" role="alert">{error}</div>}
-      <div className="flex gap-1"><Btn variant="primary" data-testid="log-source-save" onClick={() => void save()}>Save</Btn><Btn onClick={onClose}>Cancel</Btn></div>
+      <div className="flex gap-1"><Btn title="Save the connection" variant="primary" data-testid="log-source-save" onClick={() => void save()}>Save</Btn><Btn onClick={onClose}>Cancel</Btn></div>
     </div>
   );
 }

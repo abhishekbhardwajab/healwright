@@ -46,7 +46,7 @@ function SsoButtons({ me }: { me: Me }) {
     <div className="space-y-2" data-testid="sso-buttons">
       {me.sso.map((p) => (
         // A plain link: the browser goes to the identity provider and comes back signed in.
-        <a key={p.id} data-testid={`sso-${p.id}`} className="flex items-center justify-center gap-2 w-full border border-slate-300 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        <a title={`Use your ${p.label} account; no password for this studio`} key={p.id} data-testid={`sso-${p.id}`} className="flex items-center justify-center gap-2 w-full border border-slate-300 rounded-md px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           href={`/api/auth/sso/${encodeURIComponent(p.id)}/start?return=${encodeURIComponent(back)}`}>
           Sign in with {p.label}
         </a>
@@ -127,7 +127,7 @@ function Centered({ title, children }: { title: string; children: React.ReactNod
 export function WorkspaceSwitcher({ workspaces, current, onChange, onCreate }: { workspaces: Workspace[]; current?: Workspace; onChange: (id: string) => void; onCreate: (name: string) => void }) {
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-      <select data-testid="workspace-select" className="inp flex-1 font-medium" value={current?.id ?? ''} onChange={(e) => {
+      <select title="Switch to another workspace, or create one" data-testid="workspace-select" className="inp flex-1 font-medium" value={current?.id ?? ''} onChange={(e) => {
         if (e.target.value === '__new') { const n = prompt('Name of the new workspace'); if (n?.trim()) onCreate(n.trim()); return; }
         onChange(e.target.value);
       }} aria-label="Workspace">
@@ -142,18 +142,18 @@ export function WorkspaceSwitcher({ workspaces, current, onChange, onCreate }: {
 export function UserMenu({ me, onOpen, onSimple, onSignOut }: { me: Me; /** Left out in the simple view, which has no team settings. */ onOpen?: (what: 'team' | 'people' | 'tokens') => void; onSimple?: () => void; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   if (!me.user) return null;
-  const item = (label: string, fn: () => void, testid?: string) => <button data-testid={testid} className="block w-full rounded-md text-left px-2.5 py-1.5 text-xs hover:bg-slate-100" onClick={() => { setOpen(false); fn(); }}>{label}</button>;
+  const item = (label: string, title: string, fn: () => void, testid?: string) => <button title={title} data-testid={testid} className="block w-full rounded-md text-left px-2.5 py-1.5 text-xs hover:bg-slate-100" onClick={() => { setOpen(false); fn(); }}>{label}</button>;
   return (
     <div className="relative">
-      <button data-testid="user-menu" className="btn btn-sm max-w-48 text-slate-700 hover:bg-slate-200/50" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-3xs font-medium text-white">{me.user.name.trim().charAt(0).toUpperCase()}</span><span className="truncate">{me.user.name}</span><Icon name="chevron" className="text-slate-500" /></button>
+      <button title="Your account, your tokens and the simple view" data-testid="user-menu" className="btn btn-sm max-w-48 text-slate-700 hover:bg-slate-200/50" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-3xs font-medium text-white">{me.user.name.trim().charAt(0).toUpperCase()}</span><span className="truncate">{me.user.name}</span><Icon name="chevron" className="text-slate-500" /></button>
       {open && (
         <div className="absolute right-0 mt-1 w-52 bg-white rounded-lg shadow-float z-40 p-1">
-          {onSimple && item('Use the simple view', onSimple, 'menu-simple')}
-          {onOpen && me.mode !== 'none' && item('Workspace members', () => onOpen('team'), 'menu-team')}
-          {onOpen && me.mode !== 'none' && me.user.admin && item('People (admin)', () => onOpen('people'), 'menu-people')}
-          {onOpen && me.mode !== 'none' && item('API tokens for CI', () => onOpen('tokens'), 'menu-tokens')}
+          {onSimple && item('Use the simple view', 'Plain words and big buttons, for people who do not build tests', onSimple, 'menu-simple')}
+          {onOpen && me.mode !== 'none' && item('Workspace members', 'Who can use this workspace, and what they may do', () => onOpen('team'), 'menu-team')}
+          {onOpen && me.mode !== 'none' && me.user.admin && item('People (admin)', 'Invite people to this studio or switch off their access', () => onOpen('people'), 'menu-people')}
+          {onOpen && me.mode !== 'none' && item('API tokens for CI', 'Keys that let your build system send results here', () => onOpen('tokens'), 'menu-tokens')}
           {me.mode === 'none' && <p className="px-3 py-1.5 text-2xs text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local (accounts) or AUTH_MODE=sso (Google, Microsoft, OIDC) to work as a team.</p>}
-          {(me.mode === 'local' || me.mode === 'sso') && item('Sign out', onSignOut, 'menu-signout')}
+          {(me.mode === 'local' || me.mode === 'sso') && item('Sign out', 'Leave the studio on this computer', onSignOut, 'menu-signout')}
         </div>
       )}
     </div>
@@ -177,8 +177,8 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
     <Modal title={`Members of ${workspace.name}`} onClose={onClose}>
       {owner && (
         <div className="flex gap-2 items-end">
-          <Field label="Workspace name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Btn disabled={name.trim() === workspace.name || !name.trim()} onClick={act(() => teamApi.renameWorkspace(workspace.id, name.trim()))}>Rename</Btn>
+          <Field title="What your team sees in the workspace list" label="Workspace name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Btn title="Change the name for everyone" disabled={name.trim() === workspace.name || !name.trim()} onClick={act(() => teamApi.renameWorkspace(workspace.id, name.trim()))}>Rename</Btn>
         </div>
       )}
       <table className="w-full text-sm" data-testid="members">
@@ -188,13 +188,13 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
               <td className="py-1.5">{m.user.name}{m.userId === me.user?.id ? ' (you)' : ''}<div className="text-2xs text-slate-500">{m.user.email}</div></td>
               <td>
                 {owner ? (
-                  <select className="inp w-28" value={m.role} aria-label={`Role of ${m.user.name}`} onChange={(e) => act(() => teamApi.setRole(workspace.id, m.userId, e.target.value as Role))()}>
+                  <select title="Viewers read and comment, editors record and run, owners manage people and tools" className="inp w-28" value={m.role} aria-label={`Role of ${m.user.name}`} onChange={(e) => act(() => teamApi.setRole(workspace.id, m.userId, e.target.value as Role))()}>
                     <option value="owner">owner</option><option value="editor">editor</option><option value="viewer">viewer</option>
                   </select>
                 ) : <span className="text-xs">{m.role}</span>}
               </td>
               <td className="text-right">
-                {(owner || m.userId === me.user?.id) && <Btn onClick={act(() => teamApi.removeMember(workspace.id, m.userId))}>{m.userId === me.user?.id ? 'Leave' : 'Remove'}</Btn>}
+                {(owner || m.userId === me.user?.id) && <Btn title={m.userId === me.user?.id ? 'Give up your access to this workspace' : 'Take away access to this workspace'} onClick={act(() => teamApi.removeMember(workspace.id, m.userId))}>{m.userId === me.user?.id ? 'Leave' : 'Remove'}</Btn>}
               </td>
             </tr>
           ))}
@@ -203,15 +203,15 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
       </table>
       {owner && (
         <form className="flex gap-2 items-end" onSubmit={(e) => { e.preventDefault(); void act(async () => { await teamApi.addMember(workspace.id, email, role); setEmail(''); })(); }}>
-          <Field label="Add by email"><input data-testid="member-email" className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-          <Field label="Role"><select data-testid="member-role" className="inp" value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="viewer">viewer</option><option value="editor">editor</option><option value="owner">owner</option></select></Field>
-          <Btn variant="primary" type="submit" data-testid="member-add">Add</Btn>
+          <Field title="The address this person signs in with" label="Add by email"><input data-testid="member-email" className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+          <Field title="Viewers read and comment, editors record and run, owners manage people and tools" label="Role"><select data-testid="member-role" className="inp" value={role} onChange={(e) => setRole(e.target.value as Role)}><option value="viewer">viewer</option><option value="editor">editor</option><option value="owner">owner</option></select></Field>
+          <Btn title="Give this person access to the workspace" variant="primary" type="submit" data-testid="member-add">Add</Btn>
         </form>
       )}
       <p className="text-2xs text-slate-500"><b>Viewers</b> see tests, runs and comments, and can comment. <b>Editors</b> also record, edit, run and share tests. <b>Owners</b> also manage members.</p>
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-between">
-        {owner && workspace.id !== 'default' ? <Btn variant="remove" onClick={act(async () => { await teamApi.deleteWorkspace(workspace.id); onClose(); })}>Delete workspace</Btn> : <span />}
+        {owner && workspace.id !== 'default' ? <Btn title="Delete this workspace" variant="remove" onClick={act(async () => { await teamApi.deleteWorkspace(workspace.id); onClose(); })}>Delete workspace</Btn> : <span />}
         <Btn onClick={onClose}>Close</Btn>
       </div>
     </Modal>
@@ -240,23 +240,23 @@ export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
             <tr key={u.id} className="border-t border-slate-100">
               <td className="py-1.5">{u.name}{u.admin ? ' · admin' : ''}{u.disabled ? ' · disabled' : ''}{u.sso ? ' · SSO' : ''}<div className="text-2xs text-slate-500">{u.email}</div></td>
               <td className="text-right space-x-1">
-                {me.mode === 'local' && !u.disabled && <Btn onClick={act(async () => showLink((await teamApi.reinvite(u.id)).invitePath))}>{u.hasPassword ? 'Reset link' : 'Invite link'}</Btn>}
-                {u.id !== me.user?.id && <Btn onClick={act(() => teamApi.updateUser(u.id, { disabled: !u.disabled }))}>{u.disabled ? 'Enable' : 'Disable'}</Btn>}
+                {me.mode === 'local' && !u.disabled && <Btn title={u.hasPassword ? 'Make a link to choose a new password' : 'Make a link to join the studio'} onClick={act(async () => showLink((await teamApi.reinvite(u.id)).invitePath))}>{u.hasPassword ? 'Reset link' : 'Invite link'}</Btn>}
+                {u.id !== me.user?.id && <Btn title={u.disabled ? 'Let this person sign in again' : 'Stop this person from signing in'} onClick={act(() => teamApi.updateUser(u.id, { disabled: !u.disabled }))}>{u.disabled ? 'Enable' : 'Disable'}</Btn>}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
       <form className="grid grid-cols-[1fr_1fr_auto_auto] gap-2 items-end" onSubmit={(e) => { e.preventDefault(); void act(async () => { const r = await teamApi.addUser(name || email.split('@')[0], email, admin); showLink(r.invitePath); setName(''); setEmail(''); setAdmin(false); })(); }}>
-        <Field label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Email"><input data-testid="person-email" className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <label className="text-xs flex items-center gap-1 pb-1.5"><input type="checkbox" checked={admin} onChange={(e) => setAdmin(e.target.checked)} /> admin</label>
-        <Btn variant="primary" type="submit" data-testid="person-add">Add person</Btn>
+        <Field title="How this person appears next to tests and comments" label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field title="They sign in with this address" label="Email"><input data-testid="person-email" className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <label title="Admins manage everybody who can sign in" className="text-xs flex items-center gap-1 pb-1.5"><input type="checkbox" checked={admin} onChange={(e) => setAdmin(e.target.checked)} /> admin</label>
+        <Btn title="Create an account and get a link to send to this person" variant="primary" type="submit" data-testid="person-add">Add person</Btn>
       </form>
       {link && (
         <div className="bg-amber-50 border border-amber-200 rounded-md p-2 text-xs space-y-1">
           <div>Send this one-time link to them (valid 7 days). It is shown only now.</div>
-          <input data-testid="invite-link" readOnly className="inp font-mono text-2xs" value={link} onFocus={(e) => e.target.select()} />
+          <input title="Send this link to the person yourself" data-testid="invite-link" readOnly className="inp font-mono text-2xs" value={link} onFocus={(e) => e.target.select()} />
         </div>
       )}
       {me.mode === 'sso' && <p className="text-2xs text-slate-500">People sign in with {me.sso?.map((p) => p.label).join(' or ') || 'single sign-on'}. Add someone by their work email to let them in (and give them workspace roles) before they arrive; people from your allowed domains get an account on their first sign-in.</p>}
@@ -285,15 +285,15 @@ export function TokensModal({ onClose }: { onClose: () => void }) {
         {tokens.map((t) => (
           <li key={t.id} className="flex items-center gap-2 py-1.5">
             <span className="flex-1">{t.name}<span className="text-2xs text-slate-500"> · created {ago(t.createdAt)}{t.lastUsedAt ? ` · used ${ago(t.lastUsedAt)}` : ' · never used'}</span></span>
-            <Btn onClick={act(() => teamApi.revokeToken(t.id))}>Revoke</Btn>
+            <Btn title="Stop this token from working" onClick={act(() => teamApi.revokeToken(t.id))}>Revoke</Btn>
           </li>
         ))}
       </ul>
       <form className="flex gap-2 items-end" onSubmit={(e) => { e.preventDefault(); void act(async () => setFresh((await teamApi.createToken(name)).token))(); }}>
-        <Field label="Token name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Btn variant="primary" type="submit">Create token</Btn>
+        <Field title="So you can tell your tokens apart later" label="Token name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Btn title="Make a key that lets CI or a script act as you" variant="primary" type="submit">Create token</Btn>
       </form>
-      {fresh && <div className="bg-amber-50 border border-amber-200 rounded-md p-2 text-xs space-y-1"><div>Copy it now; it will not be shown again.</div><input readOnly className="inp font-mono text-2xs" value={fresh} onFocus={(e) => e.target.select()} /></div>}
+      {fresh && <div className="bg-amber-50 border border-amber-200 rounded-md p-2 text-xs space-y-1"><div>Copy it now; it will not be shown again.</div><input title="Shown only once: copy it now" readOnly className="inp font-mono text-2xs" value={fresh} onFocus={(e) => e.target.select()} /></div>}
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-end"><Btn onClick={onClose}>Close</Btn></div>
     </Modal>
@@ -312,15 +312,15 @@ export function ShareModal({ testName, workspaces, currentId, onShare, onClose }
     <Modal title={`Share "${testName}"`} onClose={onClose}>
       {!targets.length ? <p className="text-sm text-slate-600">You can edit no other workspace. Create one, or ask its owner to make you an editor.</p> : (
         <>
-          <Field label="Workspace"><select data-testid="share-target" className="inp" value={ws} onChange={(e) => setWs(e.target.value)}>{targets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
-          <label className="flex gap-2 text-sm"><input type="radio" checked={mode === 'copy'} onChange={() => setMode('copy')} /> Copy: both workspaces get their own version (recorded passwords are not copied)</label>
-          <label className="flex gap-2 text-sm"><input type="radio" checked={mode === 'move'} onChange={() => setMode('move')} /> Move: the test, its comments and run history go to the other workspace</label>
+          <Field title="Where the test should go" label="Workspace"><select data-testid="share-target" className="inp" value={ws} onChange={(e) => setWs(e.target.value)}>{targets.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></Field>
+          <label title="Both workspaces get their own test" className="flex gap-2 text-sm"><input type="radio" checked={mode === 'copy'} onChange={() => setMode('copy')} /> Copy: both workspaces get their own version (recorded passwords are not copied)</label>
+          <label title="The test leaves this workspace" className="flex gap-2 text-sm"><input type="radio" checked={mode === 'move'} onChange={() => setMode('move')} /> Move: the test, its comments and run history go to the other workspace</label>
         </>
       )}
       {error && <p className="text-xs text-red-700" role="alert">{error}</p>}
       <div className="flex justify-end gap-2">
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn data-testid="share-confirm" variant="primary" disabled={!ws} onClick={() => onShare(ws, mode).then(onClose, (e) => setError(e.message))}>{mode === 'copy' ? 'Copy' : 'Move'}</Btn>
+        <Btn title={mode === 'copy' ? 'Put a copy in the other workspace' : 'Move the test to the other workspace'} data-testid="share-confirm" variant="primary" disabled={!ws} onClick={() => onShare(ws, mode).then(onClose, (e) => setError(e.message))}>{mode === 'copy' ? 'Copy' : 'Move'}</Btn>
       </div>
     </Modal>
   );
@@ -348,32 +348,32 @@ export function CommentsPanel({ testId, actions, comments, me, role, focusStep, 
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-slate-100 text-xs">
-        <select data-testid="comment-step" className="inp w-64" value={focusStep ?? ''} onChange={(e) => onFocusStep(e.target.value || null)} aria-label="Comment on">
+        <select title="Comment on the whole test or on one step" data-testid="comment-step" className="inp w-64" value={focusStep ?? ''} onChange={(e) => onFocusStep(e.target.value || null)} aria-label="Comment on">
           <option value="">Whole test (all comments)</option>
           {actions.map((a, i) => <option key={a.id} value={a.id}>Step {i + 1}: {(a.name || describeAction(a)).slice(0, 60)}</option>)}
         </select>
-        <label className="flex items-center gap-1"><input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> show resolved</label>
+        <label title="Also list comments that are done" className="flex items-center gap-1"><input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} /> show resolved</label>
       </div>
       <ul className="flex-1 overflow-auto divide-y divide-slate-100" data-testid="comments">
         {visible.map((c) => (
           <li key={c.id} data-testid="comment" className={`px-3 py-2 text-sm ${c.resolved ? 'opacity-60' : ''}`}>
             <div className="flex items-center gap-2 text-2xs text-slate-500">
               <b className="text-slate-700">{c.author.name}</b><span>{ago(c.createdAt)}{c.editedAt ? ' (edited)' : ''}</span>
-              <button className="truncate text-indigo-700 hover:underline" onClick={() => onFocusStep(c.stepId ?? null)}>{stepLabel(c.stepId)}</button>
+              <button title="Reply about this step" className="truncate text-indigo-700 hover:underline" onClick={() => onFocusStep(c.stepId ?? null)}>{stepLabel(c.stepId)}</button>
               {c.resolved && <span className="px-1 rounded-md bg-emerald-100 text-emerald-800">resolved</span>}
             </div>
             <p className="whitespace-pre-wrap mt-0.5" data-testid="comment-body">{c.body}</p>
             <div className="flex gap-1 mt-1">
-              {canResolve(c) && <Btn onClick={() => run(teamApi.updateComment(c.id, { resolved: !c.resolved }))}>{c.resolved ? 'Reopen' : 'Resolve'}</Btn>}
-              {canDelete(c) && <Btn onClick={() => run(teamApi.deleteComment(c.id))}>Delete</Btn>}
+              {canResolve(c) && <Btn title={c.resolved ? 'Open this comment again' : 'Mark this comment as done'} onClick={() => run(teamApi.updateComment(c.id, { resolved: !c.resolved }))}>{c.resolved ? 'Reopen' : 'Resolve'}</Btn>}
+              {canDelete(c) && <Btn title="Delete this comment" onClick={() => run(teamApi.deleteComment(c.id))}>Delete</Btn>}
             </div>
           </li>
         ))}
         {!visible.length && <li className="px-3 py-4 text-sm text-slate-500">No comments{focusStep ? ' on this step' : ''} yet.</li>}
       </ul>
       <form className="p-3 border-t border-slate-100 space-y-2" onSubmit={(e) => { e.preventDefault(); if (!body.trim()) return; run(teamApi.addComment(testId, body.trim(), focusStep ?? undefined).then(() => setBody(''))); }}>
-        <textarea data-testid="comment-input" className="inp h-16 text-sm" placeholder={focusStep ? `Comment on ${stepLabel(focusStep).toLowerCase()}…` : 'Comment on this test…'} value={body} onChange={(e) => setBody(e.target.value)} maxLength={4000} />
-        <Btn data-testid="comment-send" variant="primary" type="submit" disabled={!body.trim()}>Comment</Btn>
+        <textarea title="Your team sees this next to the test" data-testid="comment-input" className="inp h-16 text-sm" placeholder={focusStep ? `Comment on ${stepLabel(focusStep).toLowerCase()}…` : 'Comment on this test…'} value={body} onChange={(e) => setBody(e.target.value)} maxLength={4000} />
+        <Btn title="Post it for everyone in this workspace" data-testid="comment-send" variant="primary" type="submit" disabled={!body.trim()}>Comment</Btn>
       </form>
     </div>
   );
@@ -422,8 +422,8 @@ export function ActivityPanel({ events, scope, onScope, hasTest }: { events: Act
   return (
     <div className="flex flex-col h-full">
       <div className="flex gap-2 px-3 py-2 border-b border-slate-100 text-xs">
-        <label className="flex items-center gap-1"><input type="radio" checked={scope === 'workspace'} onChange={() => onScope('workspace')} /> Whole workspace</label>
-        <label className={`flex items-center gap-1 ${hasTest ? '' : 'text-slate-500'}`}><input type="radio" disabled={!hasTest} checked={scope === 'test'} onChange={() => onScope('test')} /> This test</label>
+        <label title="Everything people changed in this workspace" className="flex items-center gap-1"><input type="radio" checked={scope === 'workspace'} onChange={() => onScope('workspace')} /> Whole workspace</label>
+        <label title="Only changes to the open test" className={`flex items-center gap-1 ${hasTest ? '' : 'text-slate-500'}`}><input type="radio" disabled={!hasTest} checked={scope === 'test'} onChange={() => onScope('test')} /> This test</label>
       </div>
       <ul className="flex-1 overflow-auto divide-y divide-slate-100" data-testid="activity">
         {events.map((e) => (

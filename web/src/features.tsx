@@ -58,8 +58,8 @@ export function FeatureOff({ id, view, workspace, onChanged, onFeatures }: {
           : view?.canChange ? 'Turn it on for everyone in this workspace, or see all features.' : 'A workspace owner can turn it on.'}</p>
         {error && <p role="alert" className="text-red-700">{error}</p>}
         <div className="flex gap-2">
-          {view?.canChange && !s?.unavailable && <Btn variant="primary" data-testid="feature-off-enable" onClick={() => featuresApi.set(workspace.id, { [id]: true }).then(onChanged, (e) => setError(e.message))}>Turn it on</Btn>}
-          <Btn onClick={onFeatures}>All features</Btn>
+          {view?.canChange && !s?.unavailable && <Btn title="Turn it on for everyone in this workspace" variant="primary" data-testid="feature-off-enable" onClick={() => featuresApi.set(workspace.id, { [id]: true }).then(onChanged, (e) => setError(e.message))}>Turn it on</Btn>}
+          <Btn title="See every feature and whether it is on" onClick={onFeatures}>All features</Btn>
         </div>
       </div>
     </div>
@@ -86,8 +86,8 @@ export function FeaturesPage({ workspace, view, onChanged }: { workspace: Worksp
         <PageHeader page="features">
           {view && <span className="text-xs text-slate-500" data-testid="features-count">{count} of {view.features.length} on</span>}
           {view?.canChange && !isDefault && (confirmReset
-            ? <span className="flex items-center gap-2 text-xs">Undo every change?<Btn variant="danger" data-testid="features-reset-confirm" disabled={busy} onClick={() => { setConfirmReset(false); void save(featuresApi.reset(workspace.id)); }}>Use defaults</Btn><Btn onClick={() => setConfirmReset(false)}>Cancel</Btn></span>
-            : <Btn data-testid="features-reset" disabled={busy} onClick={() => setConfirmReset(true)}>Back to defaults</Btn>)}
+            ? <span className="flex items-center gap-2 text-xs">Undo every change?<Btn title="Your choices are replaced by the suggested ones" variant="danger" data-testid="features-reset-confirm" disabled={busy} onClick={() => { setConfirmReset(false); void save(featuresApi.reset(workspace.id)); }}>Use defaults</Btn><Btn onClick={() => setConfirmReset(false)}>Cancel</Btn></span>
+            : <Btn title="Undo every change on this page" data-testid="features-reset" disabled={busy} onClick={() => setConfirmReset(true)}>Back to defaults</Btn>)}
         </PageHeader>
         <p className="text-sm text-slate-600">
           {view && !view.canChange ? 'These are the features this workspace uses. Only a workspace owner can change them.'
@@ -125,7 +125,7 @@ function FeatureRow({ id, state, canChange, busy, onSwitch }: { id: FeatureId; s
         {!state.chosen && !fixed && f.whenOff && <p className="text-xs text-slate-500">While off: {f.whenOff}</p>}
       </div>
       {fixed ? <span className="text-xs text-slate-500 whitespace-nowrap pt-0.5">{fixed}</span> : (
-        <button role="switch" aria-checked={checked} aria-labelledby={`feature-${id}-label`} data-testid={`switch-${id}`} disabled={!canChange || busy} onClick={() => onSwitch(!checked)}
+        <button title={`${checked ? 'Turn off' : 'Turn on'} for everyone in this workspace`} role="switch" aria-checked={checked} aria-labelledby={`feature-${id}-label`} data-testid={`switch-${id}`} disabled={!canChange || busy} onClick={() => onSwitch(!checked)}
           className={`relative mt-0.5 w-9 h-5 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed ${canChange ? '' : 'opacity-60'} ${checked ? 'bg-slate-900' : 'bg-slate-300'}`}>
           <span aria-hidden className={`absolute top-0.5 left-0.5 w-4 h-4 shadow-sm rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : ''}`} />
         </button>

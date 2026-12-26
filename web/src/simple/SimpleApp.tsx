@@ -93,14 +93,14 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
   return (
     <div className="flex h-full flex-col text-slate-800" data-testid="simple-view">
       <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-200 px-4 py-1.5">
-        <a href="#/simple" className="flex items-center gap-2 text-sm font-semibold tracking-tight text-slate-900" aria-label="healwright, start"><Logo /> healwright</a>
+        <a title="Back to the first page" href="#/simple" className="flex items-center gap-2 text-sm font-semibold tracking-tight text-slate-900" aria-label="healwright, start"><Logo /> healwright</a>
         {me.workspaces.length > 1 && (
-          <select className="inp !w-44" aria-label="Workspace" data-testid="simple-workspace" value={ws} disabled={wide} onChange={(e) => { setPicked(e.target.value); location.hash = '/simple'; }}>
+          <select title="Switch to another team's checks" className="inp !w-44" aria-label="Workspace" data-testid="simple-workspace" value={ws} disabled={wide} onChange={(e) => { setPicked(e.target.value); location.hash = '/simple'; }}>
             {me.workspaces.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
           </select>
         )}
         <div className="flex-1" />
-        {tourOn && !wide && <Btn data-testid="simple-tour" onClick={startTour}>Show me around</Btn>}
+        {tourOn && !wide && <Btn title="A short tour of this page" data-testid="simple-tour" onClick={startTour}>Show me around</Btn>}
         <Btn data-testid="show-all-tools" onClick={() => setView('full')} title="The full studio, for people who build and maintain tests">Show all tools</Btn>
         <ThemeMenu />
         {me.mode !== 'none' && <UserMenu me={me} onSignOut={() => void teamApi.logout().then(refreshMe)} />}
@@ -111,7 +111,7 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
           {!shared && <p className="text-sm text-slate-600">You are not in a workspace yet. Ask the person who set up healwright to add you.</p>}
           {shared && !loaded && <p className="text-sm text-slate-500">Loading…</p>}
           {shared && loaded && !on('simple') && (
-            <div className="space-y-3"><p className="text-sm text-slate-600">The simple view is switched off in this workspace.</p><Btn variant="primary" onClick={() => setView('full')}>Show all tools</Btn></div>
+            <div className="space-y-3"><p className="text-sm text-slate-600">The simple view is switched off in this workspace.</p><Btn title="You can come back with the switch in the top bar" variant="primary" onClick={() => setView('full')}>Show all tools</Btn></div>
           )}
           {shared && loaded && on('simple') && (
             route?.at === 'new' ? <RecordPage key={`${ws}-new`} s={shared} />

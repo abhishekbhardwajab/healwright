@@ -31,7 +31,7 @@ export function DoctorPanel({ findings, score, actions, canEdit, busy, onFix, on
           <div className="font-medium text-slate-800">Test health</div>
           {findings.length ? `${findings.length} thing${findings.length > 1 ? 's' : ''} to look at${fixable.length ? `, ${fixable.length} with an automatic fix` : ''}.` : 'Nothing to improve. Nice.'}
         </div>
-        {canEdit && fixable.length > 1 && <Btn data-testid="doctor-fix-all" variant="primary" disabled={busy || !actions.length} onClick={() => onFix()}>Fix all ({fixable.length})</Btn>}
+        {canEdit && fixable.length > 1 && <Btn title="Apply every fix that can be done automatically" data-testid="doctor-fix-all" variant="primary" disabled={busy || !actions.length} onClick={() => onFix()}>Fix all ({fixable.length})</Btn>}
       </div>
       <ul className="space-y-2">
         {findings.map((f) => (
@@ -44,8 +44,8 @@ export function DoctorPanel({ findings, score, actions, canEdit, busy, onFix, on
                 {f.fix && <div className="text-xs text-indigo-700 mt-0.5">Fix: {f.fix}</div>}
               </div>
               <div className="flex flex-col gap-1">
-                {f.step !== undefined && <Btn onClick={() => onFocusStep(f.step!)}>Step {f.step + 1}</Btn>}
-                {canEdit && f.fix && <Btn data-testid="doctor-fix" disabled={busy} onClick={() => onFix([f.id])}>Fix</Btn>}
+                {f.step !== undefined && <Btn title="Show this step in the list" onClick={() => onFocusStep(f.step!)}>Step {f.step + 1}</Btn>}
+                {canEdit && f.fix && <Btn title="Change the step for you" data-testid="doctor-fix" disabled={busy} onClick={() => onFix([f.id])}>Fix</Btn>}
               </div>
             </div>
           </li>
