@@ -144,7 +144,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - if: matrix.language == 'python'
