@@ -1,3 +1,4 @@
+import type { TestListItem } from '@model/testList';
 import { Icon } from './icons';
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
@@ -19,7 +20,7 @@ const newRule = (r: Partial<NetworkRule> = {}): NetworkRule => ({ id: `rule-${Da
  */
 export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTest }: {
   workspace: { id: string; name: string; role: Role };
-  tests: TestCase[];
+  tests: TestListItem[];
   currentTestId?: string;
   onSaved: (t: TestCase) => void;
   onOpenTest: (id: string) => void;

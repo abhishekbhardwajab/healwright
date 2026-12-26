@@ -5,7 +5,7 @@ import { ServerLogsCard } from './logs';
 import { McpFields, McpResults } from './mcp';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import Editor, { DiffEditor } from '@monaco-editor/react';
+import { DiffEditor, Editor } from './CodeView';
 import { useTheme } from './theme';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
 import type { CodegenResult, EditProposal, ExportFormat } from './api';

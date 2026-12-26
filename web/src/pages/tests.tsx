@@ -1,7 +1,7 @@
 import { Icon } from '../icons';
-import { useEffect, useMemo, useState } from 'react';
-import type { TestCase } from '@model/actions';
-import { api, insightsApi, type RunRecord, type Workspace } from '../api';
+import { useEffect, useState } from 'react';
+import type { TestListItem } from '@model/testList';
+import { api, insightsApi, type TestStatus, type Workspace } from '../api';
 import { Btn, StatusBadge } from '../panels';
 import { MenuButton, MenuItem, PageHeader } from '../nav';
 import { useFeatures } from '../features';
@@ -16,6 +16,8 @@ export const ago = (ts: number) => {
 };
 export const dur = (n: number) => (n >= 60_000 ? `${(n / 60_000).toFixed(1)} min` : n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
 
+const PAGE = 100;
+
 type Filter = 'all' | 'failed' | 'flaky' | 'passed' | 'never';
 
 /**
@@ -25,7 +27,7 @@ type Filter = 'all' | 'failed' | 'flaky' | 'passed' | 'never';
  */
 export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew, onExport, onImport, onClone, onDelete, onError }: {
   workspace: Workspace;
-  tests: TestCase[];
+  tests: TestListItem[];
   canEdit: boolean;
   refreshKey: number;
   onOpen: (id: string) => void;
@@ -37,21 +39,15 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
   onError: (m: string) => void;
 }) {
   const on = useFeatures();
-  const [runs, setRuns] = useState<RunRecord[]>([]);
+  const [latest, setLatest] = useState<Record<string, TestStatus>>({});
+  const [shown, setShown] = useState(PAGE);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [started, setStarted] = useState<Record<string, number>>({});
   const [confirm, setConfirm] = useState<string | null>(null);
-  useEffect(() => { insightsApi.runs(workspace.id, { limit: 1000 }).then(setRuns).catch(() => setRuns([])); }, [workspace.id, refreshKey]);
+  useEffect(() => { insightsApi.testStatus(workspace.id).then(setLatest).catch(() => setLatest({})); }, [workspace.id, refreshKey]);
 
-  const latest = useMemo(() => {
-    const out: Record<string, { last: RunRecord; recent: RunRecord[] }> = {};
-    for (const r of runs) {
-      const e = (out[r.testId] ??= { last: r, recent: [] });
-      if (e.recent.length < 10) e.recent.push(r);
-    }
-    return out;
-  }, [runs]);
+  useEffect(() => setShown(PAGE), [workspace.id, q, filter]);
 
   const rows = tests
     .filter((t) => t.name.toLowerCase().includes(q.trim().toLowerCase()))
@@ -98,7 +94,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                 <tr><th className="px-3 py-2 font-medium">Test</th><th className="px-3 py-2 font-medium">Last result</th><th className="px-3 py-2 font-medium">Last 10 runs</th><th className="px-3 py-2 font-medium">Steps</th><th className="px-3 py-2 font-medium">Updated</th><th className="px-3 py-2" /></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rows.map((t) => {
+                {rows.slice(0, shown).map((t) => {
                   const l = latest[t.id];
                   const running = started[t.id] && (!l || l.last.startedAt < started[t.id]);
                   return (
@@ -106,7 +102,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                       <td className="px-3 py-2"><button className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{running ? <StatusBadge status="running" /> : l ? <><StatusBadge status={l.last.outcome} /> <span className="text-xs text-slate-500">{ago(l.last.startedAt)} · {l.last.source === 'ci' ? 'CI' : 'studio'}</span></> : <span className="text-xs text-slate-500">never run</span>}</td>
                       <td className="px-3 py-2"><RunStrip runs={l?.recent ?? []} /></td>
-                      <td className="px-3 py-2 text-slate-600">{t.actions.length}</td>
+                      <td className="px-3 py-2 text-slate-600">{t.stepCount}</td>
                       <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">{ago(t.updatedAt)}</td>
                       <td className="px-3 py-2">
                         <div className="flex gap-1 justify-end">
@@ -116,7 +112,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                             <Btn onClick={() => setConfirm(null)}>Keep</Btn>
                           </>}
                           <Btn onClick={() => onOpen(t.id)}>Open</Btn>
-                          {canEdit && <Btn data-testid="row-run" disabled={!!running || !t.actions.length} onClick={() => void run(t.id)}><Icon name="play" /> Run</Btn>}
+                          {canEdit && <Btn data-testid="row-run" disabled={!!running || !t.stepCount} onClick={() => void run(t.id)}><Icon name="play" /> Run</Btn>}
                           <MenuButton label="More" icon="more" testid="row-more">{(close) => <>
                             <MenuItem disabled={!canEdit} onClick={() => { close(); void onClone(t.id).catch((e) => onError(e.message)); }}>Clone</MenuItem>
                             <MenuItem onClick={() => { close(); window.open(`/api/tests/${t.id}/export?format=json`); }}>Export JSON</MenuItem>
@@ -132,6 +128,7 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                 {rows.length === 0 && <tr><td colSpan={6} className="px-3 py-6 text-center text-sm text-slate-500">No tests match.</td></tr>}
               </tbody>
             </table>
+            {rows.length > shown && <MoreRows shown={shown} total={rows.length} what="tests" onMore={() => setShown(shown + PAGE)} />}
           </div>
         )}
       </div>
@@ -139,9 +136,19 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
   );
 }
 
+/** The end of a list that shows only its first rows. */
+export function MoreRows({ shown, total, what, busy, onMore }: { shown: number; total?: number; what: string; busy?: boolean; onMore: () => void }) {
+  return (
+    <div className="flex items-center justify-center gap-3 border-t border-slate-100 px-3 py-2.5 text-xs text-slate-500">
+      <span>{total === undefined ? `The newest ${shown} ${what}` : `${shown} of ${total} ${what}`}</span>
+      <Btn data-testid="show-more" disabled={busy} onClick={onMore}>{busy ? 'Loading…' : 'Show more'}</Btn>
+    </div>
+  );
+}
+
 const DOT: Record<string, string> = { passed: 'bg-emerald-500', failed: 'bg-red-500', flaky: 'bg-amber-400' };
 /** Oldest to newest, left to right. Colour is backed by a tooltip with the word. */
-export function RunStrip({ runs }: { runs: RunRecord[] }) {
+export function RunStrip({ runs }: { runs: TestStatus['recent'] }) {
   if (!runs.length) return <span className="text-xs text-slate-300">–</span>;
   return (
     <div className="flex gap-0.5" aria-label={`Last ${runs.length} runs: ${[...runs].reverse().map((r) => r.outcome).join(', ')}`}>

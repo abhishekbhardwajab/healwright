@@ -4,8 +4,10 @@ import {
   envApi, integrationsApi, monitorsApi, scriptsApi,
   type Environment, type Integration, type Monitor, type MonitorInput, type MonitorLocationInfo, type MonitorLocationRun, type MonitorRun, type MonitorRunSummary,
   type MonitorStats, type MonitorTarget, type Percentiles, type Workspace,
+  api,
 } from '../api';
-import type { TestCase } from '@model/actions';
+import type { Action } from '@model/actions';
+import type { TestListItem } from '@model/testList';
 import { Btn, Field, Modal } from '../panels';
 import { PageHeader } from '../nav';
 import { ago } from './tests';
@@ -27,7 +29,7 @@ function Badge({ status }: { status: string }) {
 }
 
 export const msText = (n?: number) => (n === undefined ? '–' : n < 1000 ? `${Math.round(n)} ms` : n < 60_000 ? `${(n / 1000).toFixed(n < 10_000 ? 2 : 1)} s` : `${Math.floor(n / 60_000)} min ${Math.round((n % 60_000) / 1000)} s`);
-const targetText = (t: MonitorTarget, tests: TestCase[]) => (t.kind === 'http' ? `${t.method ?? 'GET'} ${t.url}` : t.kind === 'page' ? `Open ${t.url}` : `Test: ${tests.find((x) => x.id === t.testId)?.name ?? 'deleted test'}`);
+const targetText = (t: MonitorTarget, tests: TestListItem[]) => (t.kind === 'http' ? `${t.method ?? 'GET'} ${t.url}` : t.kind === 'page' ? `Open ${t.url}` : `Test: ${tests.find((x) => x.id === t.testId)?.name ?? 'deleted test'}`);
 const KIND_LABEL: Record<MonitorTarget['kind'], string> = { http: 'HTTP ping', page: 'Page load', test: 'Recorded test' };
 const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
 
@@ -37,7 +39,7 @@ const localZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().t
  * agents at the same moment, with status, load and finish times per
  * iteration and min / average / p95 / max per location.
  */
-export function MonitorsPage({ workspace, tests, refreshKey, onAlerts }: { workspace: Workspace; tests: TestCase[]; refreshKey: number; onAlerts: () => void }) {
+export function MonitorsPage({ workspace, tests, refreshKey, onAlerts }: { workspace: Workspace; tests: TestListItem[]; refreshKey: number; onAlerts: () => void }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [monitors, setMonitors] = useState<Monitor[] | null>(null);
   const [locations, setLocations] = useState<MonitorLocationInfo[]>([]);
@@ -256,7 +258,7 @@ function TokenDialog({ name, token, onClose }: { name: string; token: string; on
 const CRON_PRESETS: Array<[string, string]> = [['Every 5 minutes', '*/5 * * * *'], ['Every 15 minutes', '*/15 * * * *'], ['Every hour', '0 * * * *'], ['Every weekday 07:00', '0 7 * * 1-5']];
 
 function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integrations, onAlerts, onClose, onSaved, onDeleted }: {
-  workspace: Workspace; info: Info; monitor?: Monitor; tests: TestCase[]; envs: Environment[]; locations: MonitorLocationInfo[]; integrations: Integration[];
+  workspace: Workspace; info: Info; monitor?: Monitor; tests: TestListItem[]; envs: Environment[]; locations: MonitorLocationInfo[]; integrations: Integration[];
   onAlerts: () => void; onClose: () => void; onSaved: (m: Monitor) => void; onDeleted: () => void;
 }) {
   const t0 = monitor?.target;
@@ -286,7 +288,13 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
   const [busy, setBusy] = useState(false);
   const usable = integrations.filter((i) => i.enabled);
   const webTests = tests.filter((t) => !t.platform || t.platform === 'web');
-  const test = webTests.find((t) => t.id === testId);
+  const [steps, setSteps] = useState<Action[]>([]);
+  useEffect(() => {
+    let current = true;
+    setSteps([]);
+    if (kind === 'test' && testId) api.test(testId).then((t) => { if (current) setSteps(t.actions); }).catch((e) => { if (current) setErr((e as Error).message); });
+    return () => { current = false; };
+  }, [kind, testId]);
 
   const n = Number(iterations), c = Number(concurrency);
   const limits = info.limits;
@@ -341,7 +349,7 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
           {kind === 'test' && (
             <div className="grid grid-cols-3 gap-2">
               <Field label="Test"><select className="inp w-full" data-testid="monitor-test" value={testId} onChange={(e) => setTestId(e.target.value)}>{!webTests.length && <option value="">No web tests yet</option>}{webTests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-              <Field label="Step that counts as load"><select className="inp w-full" value={actionStep} onChange={(e) => setActionStep(e.target.value)}><option value="">First page open</option>{test?.actions.map((a, i) => <option key={a.id} value={String(i + 1)}>{i + 1}. {a.type}{a.target?.selectors?.[0] ? ` ${String(a.target.selectors[0].value).slice(0, 30)}` : ''}</option>)}</select></Field>
+              <Field label="Step that counts as load"><select className="inp w-full" value={actionStep} onChange={(e) => setActionStep(e.target.value)}><option value="">First page open</option>{steps.map((a, i) => <option key={a.id} value={String(i + 1)}>{i + 1}. {a.type}{a.target?.selectors?.[0] ? ` ${String(a.target.selectors[0].value).slice(0, 30)}` : ''}</option>)}</select></Field>
             </div>
           )}
           <Field label="Environment (base URL, variables, secrets)"><select className="inp w-full" value={environmentId} onChange={(e) => setEnvironmentId(e.target.value)}><option value="">None</option>{envs.map((e) => <option key={e.id} value={e.id}>{e.name}{e.protected ? ' (protected)' : ''}{e.baseUrl ? ` (${e.baseUrl})` : ''}</option>)}</select></Field>

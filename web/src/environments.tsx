@@ -2,7 +2,7 @@ import { Icon } from './icons';
 import { PageHeader } from './nav';
 import { useEffect, useState } from 'react';
 import { envApi, type EnvColor, type EnvPreview, type Environment, type EnvironmentInput, type Role } from './api';
-import type { TestCase } from '@model/actions';
+import type { TestListItem } from '@model/testList';
 import { Btn, Field } from './panels';
 
 const COLORS: Record<EnvColor, string> = {
@@ -27,7 +27,7 @@ const fromLines = (t: string) => Object.fromEntries(t.split('\n').map((l) => l.t
  * URL replaces the site it was recorded on, variables fill ${name}, secrets
  * fill masked steps such as passwords.
  */
-export function EnvironmentsPage({ workspace, tests }: { workspace: { id: string; name: string; role: Role }; tests: TestCase[] }) {
+export function EnvironmentsPage({ workspace, tests }: { workspace: { id: string; name: string; role: Role }; tests: TestListItem[] }) {
   const canEdit = workspace.role !== 'viewer';
   const owner = workspace.role === 'owner';
   const [items, setItems] = useState<Environment[]>([]);
@@ -174,7 +174,7 @@ function EnvForm({ workspaceId, existing, owner, readOnly, first, onSaved, onErr
 }
 
 /** "What changes if I run test X here?": URLs, variables, missing secrets. */
-function PreviewBox({ env, tests }: { env: Environment; tests: TestCase[] }) {
+function PreviewBox({ env, tests }: { env: Environment; tests: TestListItem[] }) {
   const [testId, setTestId] = useState('');
   const [p, setP] = useState<EnvPreview | null>(null);
   const [err, setErr] = useState<string | null>(null);

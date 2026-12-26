@@ -153,7 +153,7 @@ All endpoints are JSON and need a signed-in caller unless noted.
 | `GET/POST /api/users`, `PATCH /api/users/:id`, `POST /api/users/:id/invite` | admin | People |
 | `GET/POST /api/workspaces`, `PATCH/DELETE /api/workspaces/:id` | member / anyone / owner | Workspaces |
 | `GET/POST /api/workspaces/:id/members`, `PATCH/DELETE .../members/:userId` | viewer / owner | Members (anyone may remove themselves) |
-| `GET /api/tests?workspaceId=` | viewer | Tests you can see (all workspaces without the parameter) |
+| `GET /api/tests?workspaceId=` | viewer | Tests you can see (all workspaces without the parameter). `&view=list` leaves out steps and data; `&limit=` returns pages, with the next page's `cursor` in the `X-Next-Cursor` header |
 | `POST /api/tests/:id/share` `{ workspaceId, mode: "copy" \| "move" }` | editor in both | Share |
 | `GET/POST /api/tests/:id/comments`, `PATCH/DELETE /api/comments/:id` | viewer | Comments |
 | `GET /api/workspaces/:id/activity`, `GET /api/tests/:id/activity` | viewer | Activity (`?before=<ms>&limit=` to page) |

@@ -85,7 +85,9 @@ its workspace.
 | Method and path | Role | |
 |---|---|---|
 | `GET /api/workspaces/:id/insights?days=30&source=all\|studio\|ci&browser=all\|chromium\|firefox\|webkit&minutesPerHeal=15&tz=<minutes east of UTC>` | viewer | Everything the dashboard shows, as JSON |
-| `GET /api/workspaces/:id/runs?testId=&source=&browser=&limit=100` | viewer | Run records, newest first |
+| `GET /api/workspaces/:id/runs?testId=&source=&browser=&outcome=&q=&limit=100&cursor=` | viewer | Run records, newest first. `q` searches test names. When there are more, the `X-Next-Cursor` response header holds the `cursor` of the next page |
+| `GET /api/workspaces/:id/runs/counts?since=<ms>&source=` | viewer | `{ total, passed, failed, flaky, ci }` |
+| `GET /api/workspaces/:id/test-status` | viewer | The latest run and up to 10 recent results of every test, by test id |
 | `GET /api/tests/:id/runs` | viewer | One test's history |
 | `POST /api/workspaces/:id/runs` (body: results.json) | editor | Add a CI run; answers `{ runs, duplicate }` |
 

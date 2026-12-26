@@ -1,9 +1,11 @@
 import { Icon } from '../icons';
-import { useEffect, useState } from 'react';
-import { insightsApi, type RunRecord, type Workspace } from '../api';
+import { useEffect, useRef, useState } from 'react';
+import { insightsApi, type RunCounts, type RunRecord, type Workspace } from '../api';
 import { Btn, StatusBadge } from '../panels';
 import { PageHeader } from '../nav';
-import { ago, dur } from './tests';
+import { ago, dur, MoreRows } from './tests';
+
+const PAGE = 100;
 
 /**
  * Every recent run in the workspace, from the studio and from CI, newest first.
@@ -17,11 +19,41 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
   const [outcome, setOutcome] = useState<'all' | 'failed' | 'flaky' | 'passed'>('all');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [next, setNext] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [day, setDay] = useState<RunCounts | null>(null);
+  const [any, setAny] = useState<boolean | null>(null);
+  const from = source === 'all' ? undefined : source;
+  const query = { source: from, outcome: outcome === 'all' ? undefined : outcome, q: q.trim() || undefined };
+  // Which list is on screen: an answer for another one (typed on, switched filter) is dropped.
+  const list = useRef(0);
+  const pages = useRef(1);
+  useEffect(() => { pages.current = 1; }, [workspace.id, source, outcome, q]);
   useEffect(() => {
-    insightsApi.runs(workspace.id, { limit: 300, source: source === 'all' ? undefined : source }).then((r) => { setRuns(r); setError(null); }).catch((e) => setError(e.message));
+    const mine = ++list.current;
+    // When new runs arrive, as many rows as were on screen are loaded again.
+    const t = setTimeout(() => {
+      insightsApi.runs(workspace.id, { ...query, limit: Math.min(1000, PAGE * pages.current) })
+        .then((r) => { if (mine === list.current) { setRuns(r.json); setNext(r.next); setBusy(false); setError(null); } })
+        .catch((e) => { if (mine === list.current) { setBusy(false); setError(e.message); } });
+    }, q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [workspace.id, source, outcome, q, refreshKey]);
+  useEffect(() => {
+    let current = true;
+    Promise.all([insightsApi.runCounts(workspace.id, { source: from, since: Date.now() - 86_400_000 }), insightsApi.runCounts(workspace.id)])
+      .then(([d, all]) => { if (current) { setDay(d); setAny(all.total > 0); } }).catch((e) => { if (current) setError(e.message); });
+    return () => { current = false; };
   }, [workspace.id, source, refreshKey]);
-
-  const rows = (runs ?? []).filter((r) => (outcome === 'all' || r.outcome === outcome) && r.testName.toLowerCase().includes(q.trim().toLowerCase()));
+  const more = () => {
+    const mine = list.current;
+    setBusy(true);
+    insightsApi.runs(workspace.id, { ...query, limit: PAGE, cursor: next })
+      .then((r) => { if (mine === list.current) { pages.current++; setRuns((x) => [...(x ?? []), ...r.json]); setNext(r.next); } })
+      .catch((e) => { if (mine === list.current) setError(e.message); })
+      .finally(() => { if (mine === list.current) setBusy(false); });
+  };
+  const rows = runs ?? [];
   return (
     <div className="page" data-testid="runs-page">
       <div className="page-body">
@@ -34,18 +66,17 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
           <select className="inp !w-36" aria-label="Outcome" value={outcome} onChange={(e) => setOutcome(e.target.value as typeof outcome)}>
             <option value="all">Any result</option><option value="failed">Failed</option><option value="flaky">Flaky</option><option value="passed">Passed</option>
           </select>
-          {runs && <span className="text-xs text-slate-500">{rows.length} of {runs.length} runs</span>}
         </div>
-        {runs && runs.length > 0 && <Last24h runs={runs} onPick={setOutcome} />}
+        {any && day && <Last24h counts={day} onPick={setOutcome} />}
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"><Icon name="warn" /> {error}</div>}
-        {runs && runs.length === 0 && (
+        {any === false && (
           <div className="empty" data-testid="runs-empty">
             <div className="empty-icon"><Icon name="runs" size={20} /></div>
             <p className="font-medium">No runs yet</p>
             <p className="text-sm text-slate-500">Run a test from the Tests page or the recorder, or send CI results here (see Run in CI).</p>
           </div>
         )}
-        {runs && runs.length > 0 && (
+        {any && runs && (
           <div className="card divide-y divide-slate-100" data-testid="runs-list">
             {rows.map((r) => (
               <div key={r.id} data-testid="run-row">
@@ -81,6 +112,7 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
                 )}
               </div>
             ))}
+            {next && <MoreRows shown={rows.length} what="runs" busy={busy} onMore={more} />}
             {rows.length === 0 && <div className="px-3 py-6 text-center text-sm text-slate-500">No runs match.</div>}
           </div>
         )}
@@ -90,18 +122,15 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
 }
 
 /** "In the last 24 hours" counts, each a shortcut to that filter. */
-function Last24h({ runs, onPick }: { runs: RunRecord[]; onPick: (o: 'failed' | 'flaky' | 'passed') => void }) {
-  const since = Date.now() - 86_400_000;
-  const recent = runs.filter((r) => r.startedAt >= since);
-  const n = (o: string) => recent.filter((r) => r.outcome === o).length;
+function Last24h({ counts, onPick }: { counts: RunCounts; onPick: (o: 'failed' | 'flaky' | 'passed') => void }) {
   const tile = (o: 'failed' | 'flaky' | 'passed', label: string, cls: string) => (
     <button onClick={() => onPick(o)} className={`flex-1 text-left bg-white border rounded-lg px-3 py-2 hover:shadow-sm ${cls}`} data-testid={`last24-${o}`}>
-      <div className="text-xl font-semibold">{n(o)}</div><div className="text-xs text-slate-600">{label}</div>
+      <div className="text-xl font-semibold">{counts[o]}</div><div className="text-xs text-slate-600">{label}</div>
     </button>
   );
   return (
     <div className="space-y-1">
-      <div className="text-xs text-slate-500">Last 24 hours · {recent.length} runs</div>
+      <div className="text-xs text-slate-500">Last 24 hours · {counts.total} runs</div>
       <div className="flex gap-2">
         {tile('failed', 'failed: look at these first', 'border-red-200')}
         {tile('flaky', 'flaky: passed only on a retry', 'border-amber-200')}

@@ -47,6 +47,6 @@ Rate limits (defaults): one client flooding `/api/auth/me` got 349 answers and 8
 ## Remaining limits (not fixed)
 
 - **Whole-file store.** At the 50,000-run cap `db.json` is ~47 MB encrypted and one write takes ~450 ms, which is the remaining ~770 ms event-loop spike. The real fix is the Postgres store from `docs/schema.sql` (or SQLite for single-node), which the `Store` port already allows.
-- **list-tests / run-history** return full objects (all steps) and sort in memory: ~500 req/s. Add paging and a summary projection before workspaces reach thousands of tests.
+- **list-tests / run-history** sort in memory. Since 2026-12-26 both can be read in pages (`?limit=`, then `?cursor=` with the `X-Next-Cursor` of the page before), the studio asks for tests without their steps (`?view=list`), and responses are compressed. The numbers above are from before that.
 - **Replays have no queue.** Extra runs are refused, not queued; CI must retry. A small job queue (and `maxExecutions` sized to CPU, ~1 per core) would smooth bursts.
 - **Single process.** Rate limiter, SSO state and sessions are in memory; running more than one instance needs the pluggable shared stores (`BucketStore`, `SsoStateStore`).

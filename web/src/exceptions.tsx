@@ -1,3 +1,4 @@
+import type { TestListItem } from '@model/testList';
 import { Icon } from './icons';
 import { useEffect, useMemo, useState } from 'react';
 import { describeAction, type Action, type ActionType, type Execution, type StepResult, type TestCase } from '@model/actions';
@@ -46,7 +47,7 @@ const TEMPLATES: Array<{ id: string; label: string; rule: Omit<ExceptionRule, 'i
  */
 export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpenTest }: {
   workspace: { id: string; name: string; role: Role };
-  tests: TestCase[];
+  tests: TestListItem[];
   currentTestId?: string;
   onSaved: (t: TestCase) => void;
   onOpenTest: (id: string) => void;
@@ -66,7 +67,13 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
 
   useEffect(() => { exceptionsApi.catalog().then(setCatalog).catch((e) => setError((e as Error).message)); }, []);
   useEffect(() => { exceptionsApi.get(workspace.id).then((p) => { setPolicy(p); setDirty(false); }).catch((e) => setError((e as Error).message)); }, [workspace.id]);
-  useEffect(() => { setTestDraft(test ? structuredClone(test) : null); setStepIdx(''); setDirty(false); }, [testId, test?.updatedAt]);
+  useEffect(() => {
+    let current = true;
+    setStepIdx(''); setDirty(false);
+    if (!test) setTestDraft(null);
+    else api.test(testId).then((t) => { if (current) setTestDraft(t); }).catch((e) => { if (current) setError((e as Error).message); });
+    return () => { current = false; };
+  }, [testId, test?.updatedAt]);
   useEffect(() => { setNotice(null); setError(null); }, [scope, testId]);
 
   const saveWorkspace = async () => {
@@ -176,7 +183,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
               <span className="text-sm">Test</span>
               <select data-testid="exc-test" className="inp !w-72" value={testId} onChange={(e) => setTestId(e.target.value)}>
                 <option value="">choose a test…</option>
-                {tests.map((t) => <option key={t.id} value={t.id}>{t.kind === 'flow' ? 'Shared steps: ' : ''}{t.name}{t.exceptions?.length || t.actions.some((a) => a.onError?.length) ? ' (has rules)' : ''}</option>)}
+                {tests.map((t) => <option key={t.id} value={t.id}>{t.kind === 'flow' ? 'Shared steps: ' : ''}{t.name}{t.exceptions?.length || t.hasStepRules ? ' (has rules)' : ''}</option>)}
               </select>
               {testDraft && (
                 <>
@@ -212,7 +219,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
 
 /** Editable list of rules for one level. */
 function RuleList({ rules, onChange, canEdit, catalog, flows, allowFlowScope }: {
-  rules: ExceptionRule[]; onChange: (r: ExceptionRule[]) => void; canEdit: boolean; catalog: ExceptionCatalog; flows: TestCase[]; allowFlowScope?: boolean;
+  rules: ExceptionRule[]; onChange: (r: ExceptionRule[]) => void; canEdit: boolean; catalog: ExceptionCatalog; flows: TestListItem[]; allowFlowScope?: boolean;
 }) {
   const edit = (i: number, patch: Partial<ExceptionRule>) => onChange(rules.map((r, k) => (k === i ? { ...r, ...patch } : r)));
   const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= rules.length) return; const next = [...rules]; [next[i], next[j]] = [next[j], next[i]]; onChange(next); };
@@ -234,7 +241,7 @@ function RuleList({ rules, onChange, canEdit, catalog, flows, allowFlowScope }: 
 }
 
 function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowScope, onChange, onRemove, onMove }: {
-  rule: ExceptionRule; index: number; count: number; canEdit: boolean; catalog: ExceptionCatalog; flows: TestCase[]; allowFlowScope?: boolean;
+  rule: ExceptionRule; index: number; count: number; canEdit: boolean; catalog: ExceptionCatalog; flows: TestListItem[]; allowFlowScope?: boolean;
   onChange: (p: Partial<ExceptionRule>) => void; onRemove: () => void; onMove: (d: number) => void;
 }) {
   const m = r.match;

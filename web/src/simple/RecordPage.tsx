@@ -49,8 +49,13 @@ export function RecordPage({ s, testId }: { s: Shared; testId?: string }) {
   const [chooser, setChooser] = useState<{ id: string; multiple: boolean } | null>(null);
   useEffect(() => {
     if (!old || url) return;
-    const nav = old.actions.find((a) => a.type === 'navigate');
-    setUrl(nav?.type === 'navigate' ? nav.url : old.startUrl ?? ''); setName(old.name); setRecipe(RECIPES.at(-1)!);
+    setName(old.name); setRecipe(RECIPES.at(-1)!);
+    let current = true;
+    api.test(old.id).then((t) => {
+      const nav = t.actions.find((a) => a.type === 'navigate');
+      if (current) setUrl((typed) => typed || (nav?.type === 'navigate' ? nav.url : t.startUrl ?? ''));
+    }).catch((e) => { if (current) setError((e as Error).message); });
+    return () => { current = false; };
   }, [old?.id]);
 
   const sid = useRef<string | null>(null);

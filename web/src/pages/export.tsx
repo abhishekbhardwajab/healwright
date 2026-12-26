@@ -1,8 +1,8 @@
-import Editor from '@monaco-editor/react';
+import { Editor } from '../CodeView';
 import { useEffect, useMemo, useState } from 'react';
 import { PROJECT_CHOICES } from '@codeproject/choices';
 import type { ProjectFramework, ProjectLanguage, ProjectLayout } from '@codeproject/types';
-import type { TestCase } from '@model/actions';
+import type { TestListItem } from '@model/testList';
 import { api, type CodeProjectChoice, type CodeProjectView, type Workspace } from '../api';
 import { Icon } from '../icons';
 import { PageHeader } from '../nav';
@@ -26,7 +26,7 @@ const groupOf = (file: string) => GROUPS.find((g) => g.has.test(file))?.label ??
 const read = <T extends string>(key: string, all: Array<{ id: T }>, fallback: T): T => all.find((x) => x.id === localStorage.getItem(key))?.id ?? fallback;
 
 /** Recorded tests as a complete code project: choose, look at the files, download. */
-export function ExportPage({ workspace, tests, picked }: { workspace: Workspace; tests: TestCase[]; picked: string[] }) {
+export function ExportPage({ workspace, tests, picked }: { workspace: Workspace; tests: TestListItem[]; picked: string[] }) {
   const { dark } = useTheme();
   const available = useMemo(() => tests.filter((t) => t.kind !== 'flow' && t.platform !== 'windows'), [tests]);
   // Tests that are left out, so a test recorded while this page is open joins in.

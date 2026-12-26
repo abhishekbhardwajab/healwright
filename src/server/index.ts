@@ -6,6 +6,7 @@ import { mountFeatureRoutes } from './features.js';
 import os from 'node:os';
 import { applyFixes, healthScore, lintSuite, lintTest } from '../lint/doctor.js';
 import { normalizeRows } from '../data/csv.js';
+import compression from 'compression';
 import express from 'express';
 import { createServer, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -28,6 +29,8 @@ import { appiumServersForDisplay, isNativeMobile } from '../mobile/appium.js';
 import { allowedWebDriverUrls, checkStudioWebDriverTarget, resolveWebDriverUrl, webDriverServersForDisplay } from '../replay/webdriverTarget.js';
 import { sanitizeTargetFields } from '../mobile/settings.js';
 import { JsonFileStore } from '../store/Store.js';
+import { newestFirst, pageOf } from '../store/page.js';
+import { testListItem } from '../model/testList.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
 import { LocalKeyProvider, type KeyProvider } from '../store/crypto.js';
 import { RateLimiter, isExpensive, type RateLimitConfig } from './rateLimit.js';
@@ -61,7 +64,7 @@ import { mountSsoRoutes } from './sso.js';
 import type { Role } from '../team/types.js';
 import { mountTeamRoutes } from './team.js';
 import { DEFAULT_EXTENSION_ORIGINS, mountRecordingRoutes } from './recordings.js';
-import { DEFAULT_MINUTES_PER_HEAL, mountInsightsRoutes } from './insights.js';
+import { cursorParam, DEFAULT_MINUTES_PER_HEAL, intParam, mountInsightsRoutes, NEXT_CURSOR } from './insights.js';
 import { LogService } from '../logs/service.js';
 import { connectorRegistry } from '../logs/connectors/index.js';
 import type { LogConnector } from '../logs/types.js';
@@ -602,6 +605,10 @@ export async function startServer(cfg: ServerConfig) {
   const gateway = gridHub ? new PlaywrightGateway({ hub: gridHub, servers: new PlaywrightServers({ ...playwrightServersFromEnv(), ...(cfg.grid ? cfg.grid.playwrightServers ?? {} : {}) }), network }) : undefined;
   if (gridHub && gateway) gridHub.playwrightVersions = () => gateway.versions();
 
+  // Responses from here on (API and the studio's own files) are sent compressed when the client accepts it.
+  // The grid above is left alone: its clients are drivers, usually next to it.
+  app.use(compression());
+
   // Request bodies: small by default; only file uploads (base64 in JSON) get a large allowance.
   const smallJson = express.json({ limit: '2mb' });
   const uploadJson = express.json({ limit: '15mb' });
@@ -947,11 +954,22 @@ export async function startServer(cfg: ServerConfig) {
 
   // --- tests --------------------------------------------------------------------------
   // Lists the tests in every workspace the caller can see (CI's ServerSource relies on this), or one workspace.
-  app.get('/api/tests', wrap((req) => {
+  // All of them unless ?limit= asks for pages (X-Next-Cursor then holds the `cursor` of the next one); ?view=list leaves out steps and data.
+  app.get('/api/tests', wrap((req, res) => {
     const p = who(req);
     const only = req.query.workspaceId ? String(req.query.workspaceId) : undefined;
-    if (only) { access.require(p, only, 'viewer'); return store.listTests(only); }
-    return store.listTests().filter((t) => access.can(p, t.projectId, 'viewer'));
+    const view = req.query.view === undefined || req.query.view === 'full' ? undefined : req.query.view;
+    if (view !== undefined && view !== 'list') throw new HttpError(400, 'view must be list or full');
+    if (only) access.require(p, only, 'viewer');
+    let tests = only ? store.listTests(only) : store.listTests().filter((t) => access.can(p, t.projectId, 'viewer'));
+    const after = cursorParam(req.query.cursor);
+    if (req.query.limit !== undefined || after) {
+      const key = (t: TestCase) => ({ at: t.updatedAt, id: t.id });
+      const { items, next } = pageOf([...tests].sort((a, b) => newestFirst(key(a), key(b))), key, intParam(req.query.limit, 1, 1000, 100), after);
+      if (next) res.setHeader(NEXT_CURSOR, encodeURIComponent(next));
+      tests = items;
+    }
+    return view ? tests.map(testListItem) : tests;
   }));
   app.get('/api/tests/:id', wrap((req) => test(req, req.params.id, 'viewer')));
   app.post('/api/tests', wrap((req) => {
@@ -1597,6 +1615,9 @@ export async function startServer(cfg: ServerConfig) {
   app.use('/fixtures', express.static(path.join(ROOT, 'fixtures/site')));
   const web = path.join(ROOT, 'web/dist');
   if (existsSync(web)) {
+    // Built files carry a hash of their content in the name, so a browser may keep them for good;
+    // a missing one is gone (the studio was updated), never the start page.
+    app.use('/assets', express.static(path.join(web, 'assets'), { immutable: true, maxAge: '1y' }), (_req, res) => { res.status(404).end(); });
     app.use(express.static(web));
     app.get('*', (_req, res) => res.sendFile(path.join(web, 'index.html')));
   }
