@@ -399,7 +399,16 @@ export interface JsonFileStoreOptions {
   keys?: KeyProvider | null;
   /** Key scope, i.e. the tenant this store holds data for. Local installs use "default". */
   scope?: string;
+  /** Studio runs kept in full, newest first; the last run of every test is always kept. Default DEFAULT_KEEP_EXECUTIONS; Infinity keeps all. */
+  keepExecutions?: number;
+  /** Called with the ids of runs that were cleaned up (their screenshots can go too). */
+  onExecutionsRemoved?: (ids: string[]) => void;
 }
+
+/** Studio runs kept in full (every step, log line and screenshot). Run history (MAX_RUN_RECORDS) is kept separately. */
+export const DEFAULT_KEEP_EXECUTIONS = 5000;
+/** After a failed save, how long until the next try. */
+const SAVE_RETRY_MS = 10_000;
 
 export class JsonFileStore implements Store {
   private db: Db = emptyDb();
@@ -407,6 +416,11 @@ export class JsonFileStore implements Store {
   private timer?: NodeJS.Timeout;
   private runCount?: number;
   private lastWriteMs = 0;
+  private executionCount = 0;
+  private keepExecutions: number;
+  private onExecutionsRemoved?: (ids: string[]) => void;
+  /** Why the last save failed; undefined while saving works. The changes stay in memory and are tried again. */
+  saveError?: string;
   private keys?: KeyProvider;
   private scope: string;
   /** True when the file on disk is (or, after the first write, will be) encrypted. */
@@ -418,6 +432,8 @@ export class JsonFileStore implements Store {
     this.keys = opts.keys ?? undefined;
     this.scope = opts.scope ?? 'default';
     this.encrypted = !!this.keys;
+    this.keepExecutions = opts.keepExecutions ?? DEFAULT_KEEP_EXECUTIONS;
+    this.onExecutionsRemoved = opts.onExecutionsRemoved;
     if (existsSync(this.file)) {
       const raw = JSON.parse(readFileSync(this.file, 'utf8'));
       if (isSealed(raw)) {
@@ -431,14 +447,17 @@ export class JsonFileStore implements Store {
       let repaired = 0;
       for (const t of Object.values(this.db.tests ?? {})) if (t && typeof t === 'object') repaired += repairStoredTest(t as unknown as Record<string, unknown>);
       for (const [id, t] of Object.entries(this.db.tests ?? {})) if (!t || typeof t !== 'object') { delete this.db.tests[id]; repaired++; }
-      if (repaired) this.flush();
+      this.executionCount = Object.keys(this.db.executions).length;
+      if (this.trimExecutions() || repaired) this.flush();
     }
   }
 
   private serialize(): string {
     // Pretty-printed only when people may read the file; ciphertext gains nothing from it.
-    const json = this.keys ? JSON.stringify(this.db) : JSON.stringify(this.db, null, 2);
-    return this.keys ? JSON.stringify(seal(json, this.keys, this.scope)) : json;
+    if (!this.keys) return JSON.stringify(this.db, null, 2);
+    // `data` is base64, which JSON never escapes: adding it as is saves a scan of the whole file.
+    const { data, ...head } = seal(JSON.stringify(this.db), this.keys, this.scope);
+    return `${JSON.stringify(head).slice(0, -1)},"data":"${data}"}`;
   }
 
   private writeNow() {
@@ -448,6 +467,16 @@ export class JsonFileStore implements Store {
     try { chmodSync(tmp, 0o600); } catch { /* not supported on this filesystem */ }
     renameAtomic(tmp, this.file);
     this.lastWriteMs = performance.now() - t0;
+    if (this.saveError) { this.saveError = undefined; console.log('Saving works again.'); }
+  }
+
+  /** A save nobody waits for: when it fails (a full disk), the studio keeps running and tries again. */
+  private writeOrRetry() {
+    try { this.writeNow(); } catch (e) {
+      if (!this.saveError) console.error(`The studio could not save its data, trying again every ${SAVE_RETRY_MS / 1000} s:`, (e as Error).message);
+      this.saveError = (e as Error).message;
+      this.timer = setTimeout(() => { this.timer = undefined; this.writeOrRetry(); }, SAVE_RETRY_MS);
+    }
   }
 
   /**
@@ -459,7 +488,7 @@ export class JsonFileStore implements Store {
     if (this.timer) return;
     // Each write rewrites the whole file and blocks the event loop while it does. Waiting 4x as
     // long as the last write took keeps writing under ~20% of the server's time as the file grows.
-    this.timer = setTimeout(() => { this.timer = undefined; this.writeNow(); }, Math.max(50, Math.min(5000, 4 * this.lastWriteMs)));
+    this.timer = setTimeout(() => { this.timer = undefined; this.writeOrRetry(); }, Math.max(50, Math.min(5000, 4 * this.lastWriteMs)));
   }
 
   /** Write pending changes immediately (on shutdown). */
@@ -486,7 +515,28 @@ export class JsonFileStore implements Store {
     c.id = newId('test'); c.name = `${t.name} (copy)`; c.createdAt = Date.now();
     return this.saveTest(c);
   }
-  saveExecution(e: Execution) { this.db.executions[e.id] = e; this.flush(); }
+  saveExecution(e: Execution) {
+    if (!this.db.executions[e.id]) this.executionCount++;
+    this.db.executions[e.id] = e;
+    this.trimExecutions();
+    this.flush();
+  }
+  /** Drops the oldest runs past the limit, to 95% of it in one go so the sort is rare. The last run of every test stays. */
+  private trimExecutions(): number {
+    if (this.executionCount <= this.keepExecutions) return 0;
+    const newest = Object.values(this.db.executions).sort((a, b) => b.startedAt - a.startedAt);
+    const seen = new Set<string>();
+    const target = Math.floor(this.keepExecutions * 0.95);
+    const removed: string[] = [];
+    newest.forEach((e, i) => {
+      const lastOfTest = !seen.has(e.testId) && !!this.db.tests[e.testId];
+      seen.add(e.testId);
+      if (i >= target && !lastOfTest) { delete this.db.executions[e.id]; removed.push(e.id); }
+    });
+    this.executionCount -= removed.length;
+    if (removed.length) this.onExecutionsRemoved?.(removed);
+    return removed.length;
+  }
   listExecutions(testId: string) { return Object.values(this.db.executions).filter((e) => e.testId === testId).sort((a, b) => b.startedAt - a.startedAt); }
   getExecution(id: string) { return this.db.executions[id]; }
 

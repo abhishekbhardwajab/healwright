@@ -90,8 +90,8 @@ test('studio API: runs in a chosen browser, refuses unknown or missing engines',
     expect(ex.browser).toBe(b);
   }
   // Run history keeps the browser of each studio run.
-  const runs: RunRecord[] = await (await request.get(`${api}/tests/${created.id}/runs`)).json();
-  expect(new Set(runs.map((r) => r.browser))).toEqual(new Set(['chromium', ...others]));
+  // It is written a moment after the run reads as passed.
+  await expect.poll(async () => new Set(((await (await request.get(`${api}/tests/${created.id}/runs`)).json()) as RunRecord[]).map((r) => r.browser))).toEqual(new Set(['chromium', ...others]));
   if (others.length) {
     const only: RunRecord[] = await (await request.get(`${api}/workspaces/default/runs?browser=${others[0]}`)).json();
     expect(only.length).toBe(1);

@@ -187,13 +187,21 @@ export const api = {
 export function connectWs(onMessage: (m: any) => void): { send: (m: unknown) => void; close: () => void } {
   let ws: WebSocket;
   let closed = false;
+  let opened = 0;
+  let wait = 500;
   const queue: string[] = [];
   const open = () => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}/ws${token ? `?token=${encodeURIComponent(token)}` : ''}`);
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
-    ws.onopen = () => { while (queue.length) ws.send(queue.shift()!); };
-    ws.onclose = () => { if (!closed) setTimeout(open, 1000); };
+    ws.onopen = () => { opened = Date.now(); while (queue.length) ws.send(queue.shift()!); };
+    ws.onclose = () => {
+      if (closed) return;
+      // Back at once after a blip; when the server keeps refusing, ask less and less often (up to every 30 s).
+      wait = opened && Date.now() - opened > 10_000 ? 1000 : Math.min(30_000, wait * 2);
+      opened = 0;
+      setTimeout(open, wait);
+    };
   };
   open();
   return {

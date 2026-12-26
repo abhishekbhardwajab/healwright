@@ -581,7 +581,9 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `DATA_KEY_PREVIOUS` | unset | Comma-separated old keys, so data written before a key change can still be read |
 | `HEAL_MINUTES_SAVED` | `15` | Dashboard: minutes of manual work one accepted locator fix saves |
 | `MAX_EXECUTIONS` | 2 per CPU core, at least 4 | Studio runs at once. Further runs wait in a queue (`MAX_QUEUED_EXECUTIONS`, default 200, 50 per workspace). See [docs/PARALLEL.md](docs/PARALLEL.md). |
-| `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting |
+| `MAX_RECORDINGS` | 2 per CPU core, at least 4 | Recordings open at once |
+| `STUDIO_RUNS_KEEP` | `5000` | Studio runs kept in full (steps, log, screenshots), newest first; `all` never cleans up. The last run of every test always stays, and results stay in the run history. See [docs/LOAD_TEST.md](docs/LOAD_TEST.md) |
+| `RATE_LIMIT` | on | `off` disables API/WebSocket rate limiting. Limits count per signed-in person; callers who are not signed in count per address |
 | `PUBLIC_URL` | unset | The studio's public address: SSO redirect URLs and "Open dashboard" links in alerts |
 | `SCRIPTS` | `local` on localhost without sign-in, else `off` | Script suites: `docker` (a locked-down container per run, for shared studios), `local` or `off`. More `SCRIPTS_*` settings in docs/SCRIPTS.md. |
 | `FEATURES_DEFAULT` | `recommended` | Which features a workspace starts with: `recommended`, or `all` for everything on. Owners change them on the Features page. See [docs/FEATURES.md](docs/FEATURES.md). |
