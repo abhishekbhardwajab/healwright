@@ -38,7 +38,7 @@ export function A11yPanel({ report, aiEnabled, canExplain, onExplain }: {
         {report.failed && <span className="text-xs font-medium text-red-700" data-testid="a11y-gate">Run failed: violations at or above {report.failOn}</span>}
         <div className="flex-1" />
         {!!t.nodes && (
-          <label className="text-xs text-slate-600">Show <select data-testid="a11y-filter" className="inp !w-auto !py-0" value={min} onChange={(e) => setMin(e.target.value as A11yImpact)}>
+          <label className="text-xs text-slate-600">Show <select title="Hide problems that are less serious than this" data-testid="a11y-filter" className="inp !w-auto !py-0" value={min} onChange={(e) => setMin(e.target.value as A11yImpact)}>
             {IMPACTS.map((i) => <option key={i} value={i}>{i === 'minor' ? 'all' : `${i}+`}</option>)}
           </select></label>
         )}
@@ -56,7 +56,7 @@ export function A11yPanel({ report, aiEnabled, canExplain, onExplain }: {
       )}
       <p className="text-2xs text-slate-500">
         Automated checks catch roughly a third of WCAG problems.{' '}
-        <button className="underline" onClick={() => setShowManual(!showManual)} data-testid="a11y-manual-toggle">{showManual ? 'Hide' : 'Show'} the manual checklist</button>
+        <button title="Checks a computer cannot do for you" className="underline" onClick={() => setShowManual(!showManual)} data-testid="a11y-manual-toggle">{showManual ? 'Hide' : 'Show'} the manual checklist</button>
       </p>
       {showManual && (
         <ul className="text-2xs text-slate-700 list-disc pl-4 max-h-56 overflow-auto" data-testid="a11y-manual">
@@ -80,11 +80,11 @@ function ViolationCard({ v, busy, canExplain, onExplain }: { v: A11yViolation; b
       <div className="text-slate-600">
         <code>{v.id}</code>{v.engine === 'healwright' ? ' · healwright interaction check' : ''}
         {crits.map((x) => <span key={x!.id}> · WCAG {x!.id} {x!.name} ({x!.level})</span>)}
-        {v.helpUrl && /^https:\/\//.test(v.helpUrl) && <> · <a className="underline" href={v.helpUrl} target="_blank" rel="noreferrer">rule help</a></>}
+        {v.helpUrl && /^https:\/\//.test(v.helpUrl) && <> · <a title="Read what the rule means and how to fix it" className="underline" href={v.helpUrl} target="_blank" rel="noreferrer">rule help</a></>}
       </div>
       {c && <div className="text-slate-700"><b>Who it blocks:</b> {c.affects} <b>Fix:</b> {c.fix}</div>}
       <details>
-        <summary className="cursor-pointer text-slate-600">Failing elements</summary>
+        <summary title="The parts of the page that break this rule" className="cursor-pointer text-slate-600">Failing elements</summary>
         <ul className="space-y-1 mt-1">
           {v.nodes.map((n, i) => (
             <li key={i} className="border-l-2 border-slate-200 pl-2">
@@ -106,7 +106,7 @@ function ViolationCard({ v, busy, canExplain, onExplain }: { v: A11yViolation; b
           {v.ai.falsePositive && <div className="italic text-amber-800">Possible false positive: {v.ai.falsePositive}</div>}
         </div>
       ) : canExplain && (
-        <button className="text-violet-700 underline disabled:opacity-50" disabled={busy} onClick={onExplain} data-testid="a11y-explain">{busy ? 'Asking…' : 'Explain and suggest a fix (AI)'}</button>
+        <button title="Ask AI what the problem means for users and how to fix it" className="text-violet-700 underline disabled:opacity-50" disabled={busy} onClick={onExplain} data-testid="a11y-explain">{busy ? 'Asking…' : 'Explain and suggest a fix (AI)'}</button>
       )}
     </div>
   );
@@ -117,14 +117,14 @@ export function A11ySettings({ value, onChange }: { value?: { mode?: string; fai
   const mode = value?.mode && value.mode !== 'off' ? value.mode : 'off';
   return (
     <>
-      <label className="block text-xs"><span className="text-slate-600">Accessibility (WCAG 2.2 AA)</span>
+      <label title="Check pages against the WCAG rules while the test runs" className="block text-xs"><span className="text-slate-600">Accessibility (WCAG 2.2 AA)</span>
         <select data-testid="a11y-mode" className="inp" value={mode} onChange={(e) => onChange(e.target.value === 'off' ? undefined : { mode: e.target.value as 'pages' | 'every-step', ...(value?.failOn ? { failOn: value.failOn as A11yImpact } : {}) })}>
           <option value="off">off</option>
           <option value="pages">check each page</option>
           <option value="every-step">check after every step</option>
         </select>
       </label>
-      <label className={`block text-xs ${mode === 'off' ? 'opacity-50' : ''}`}><span className="text-slate-600">Fail the run on</span>
+      <label title="How serious a problem must be to fail the run" className={`block text-xs ${mode === 'off' ? 'opacity-50' : ''}`}><span className="text-slate-600">Fail the run on</span>
         <select data-testid="a11y-fail-on" className="inp" disabled={mode === 'off'} value={value?.failOn ?? ''} onChange={(e) => onChange({ mode: mode as 'pages' | 'every-step', ...(e.target.value ? { failOn: e.target.value as A11yImpact } : {}) })}>
           <option value="">nothing (report only)</option>
           {IMPACTS.map((i) => <option key={i} value={i}>{i} or worse</option>)}

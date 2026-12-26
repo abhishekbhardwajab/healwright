@@ -62,9 +62,9 @@ export function TourIntro({ full, short, onStart, onClose }: { full: TourStop[];
         <h2 id="tour-intro-h" className="text-xl font-semibold tracking-tight text-slate-900">Shall we show you around?</h2>
         <p>The tour opens each tool that is switched on in your workspace and says what it is for. Nothing is changed or run, and you can stop at any point.</p>
         <div className="flex flex-wrap gap-2">
-          <Btn autoFocus variant="primary" data-testid="tour-full" onClick={() => onStart(full)}>Show me everything ({full.length} stops)</Btn>
-          <Btn data-testid="tour-short" onClick={() => onStart(short)}>Only the basics ({short.length} stops)</Btn>
-          <Btn data-testid="tour-later" onClick={onClose}>Not now</Btn>
+          <Btn title="Go through every tool that is switched on" autoFocus variant="primary" data-testid="tour-full" onClick={() => onStart(full)}>Show me everything ({full.length} stops)</Btn>
+          <Btn title="Only what you need for a first test" data-testid="tour-short" onClick={() => onStart(short)}>Only the basics ({short.length} stops)</Btn>
+          <Btn title="Close this. The tour stays under Settings" data-testid="tour-later" onClick={onClose}>Not now</Btn>
         </div>
         <p className="text-xs text-slate-500">You can play it later from <b>Guided tour</b> under Settings.</p>
       </div>
@@ -161,7 +161,7 @@ function TourCard({ run, stop, move, show, onClose, onFinish }: { run: TourRun; 
         className="absolute max-h-[calc(100vh-24px)] w-[380px] max-w-[calc(100vw-24px)] space-y-3 overflow-auto rounded-xl bg-white p-4 text-slate-700 shadow-dialog">
         <div className="flex items-center gap-2 text-2xs text-slate-500">
           {chapters.length > 1
-            ? <select aria-label="Chapter" data-testid="tour-chapter" className="inp !h-7 !w-auto" value={stop.chapter} onChange={(e) => move(run.stops.findIndex((s) => s.chapter === e.target.value))}>
+            ? <select title="Jump to another chapter" aria-label="Chapter" data-testid="tour-chapter" className="inp !h-7 !w-auto" value={stop.chapter} onChange={(e) => move(run.stops.findIndex((s) => s.chapter === e.target.value))}>
                 {chapters.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             : <span>{stop.page === 'simple' ? 'Tour' : chapter.label}</span>}
@@ -173,9 +173,9 @@ function TourCard({ run, stop, move, show, onClose, onFinish }: { run: TourRun; 
           <p id="tour-p" className="text-sm">{stop.text}</p>
         </div>
         <div className="flex items-center gap-2">
-          <Btn data-testid="tour-back" disabled={run.at === 0} onClick={back}>Back</Btn>
+          <Btn title="Go to the stop before this one" data-testid="tour-back" disabled={run.at === 0} onClick={back}>Back</Btn>
           <span className="flex-1" />
-          <Btn autoFocus variant="primary" data-testid="tour-next" onClick={next}>{last ? 'Finish' : 'Next'}</Btn>
+          <Btn title={last ? 'Close the tour' : 'Go to the next stop'} autoFocus variant="primary" data-testid="tour-next" onClick={next}>{last ? 'Finish' : 'Next'}</Btn>
         </div>
       </div>
     </div>,
@@ -195,14 +195,14 @@ export function TourPage({ stops, tour, onFeatures }: { stops: TourStop[]; tour:
       <div className="page-body">
         <PageHeader page="tour">
           <span className="text-xs text-slate-500" data-testid="tour-seen">{stops.length - left.length} of {stops.length} seen</span>
-          {left.length > 0 && left.length < stops.length && <Btn data-testid="tour-rest" onClick={() => play(left)}>Only what I have not seen ({left.length})</Btn>}
-          <Btn variant="primary" data-testid="tour-replay" onClick={() => play(stops)}><Icon name="play" /> Play the whole tour</Btn>
+          {left.length > 0 && left.length < stops.length && <Btn title="Skip the stops you know already" data-testid="tour-rest" onClick={() => play(left)}>Only what I have not seen ({left.length})</Btn>}
+          <Btn title="Start from the first stop" variant="primary" data-testid="tour-replay" onClick={() => play(stops)}><Icon name="play" /> Play the whole tour</Btn>
         </PageHeader>
         {TOUR_CHAPTERS.filter((c) => of(c.id).length).map((c) => (
           <section key={c.id} aria-labelledby={`tour-${c.id}`} className="card">
             <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-2">
               <h2 id={`tour-${c.id}`} className="flex-1 text-sm font-semibold">{c.label}</h2>
-              {of(c.id).length > 1 && <Btn className="btn-sm" data-testid={`tour-chapter-${c.id}`} aria-label={`Play the chapter ${c.label}`} onClick={() => play(of(c.id))}>Play {of(c.id).length} stops</Btn>}
+              {of(c.id).length > 1 && <Btn title="Show only the stops of this chapter" className="btn-sm" data-testid={`tour-chapter-${c.id}`} aria-label={`Play the chapter ${c.label}`} onClick={() => play(of(c.id))}>Play {of(c.id).length} stops</Btn>}
             </div>
             <ul className="divide-y divide-slate-100">
               {of(c.id).map((s) => (
@@ -212,7 +212,7 @@ export function TourPage({ stops, tour, onFeatures }: { stops: TourStop[]; tour:
                     <p className="text-xs text-slate-600">{s.text}</p>
                   </div>
                   <span className="flex h-7 items-center gap-1 text-xs whitespace-nowrap text-slate-500">{tour.seen.has(s.id) ? <><Icon name="check" /> Seen</> : 'Not seen yet'}</span>
-                  <Btn aria-label={`Show me: ${s.title}`} onClick={() => play([s])}>Show me</Btn>
+                  <Btn title="Open the page and point at it" aria-label={`Show me: ${s.title}`} onClick={() => play([s])}>Show me</Btn>
                 </li>
               ))}
             </ul>
@@ -222,7 +222,7 @@ export function TourPage({ stops, tour, onFeatures }: { stops: TourStop[]; tour:
           <section aria-labelledby="tour-off-h" className="card" data-testid="tour-off">
             <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-2">
               <h2 id="tour-off-h" className="flex-1 text-sm font-semibold">Not switched on here</h2>
-              <Btn className="btn-sm" onClick={onFeatures}>Open {PAGE_INFO.features.label}</Btn>
+              <Btn title="See every feature and whether it is on" className="btn-sm" onClick={onFeatures}>Open {PAGE_INFO.features.label}</Btn>
             </div>
             <p className="px-4 pt-3 text-xs text-slate-600">The tour leaves these out. They join it when they are switched on.</p>
             <ul className="space-y-1.5 px-4 py-3 text-xs text-slate-600">

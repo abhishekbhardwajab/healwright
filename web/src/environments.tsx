@@ -63,7 +63,7 @@ export function EnvironmentsPage({ workspace, tests }: { workspace: { id: string
         <div className="split">
           <div className="split-list w-64 space-y-2" data-testid="env-list">
             {items.map((e) => (
-              <button key={e.id} data-testid="env-row" onClick={() => { setSelected(e.id); setError(null); setNotice(null); }}
+              <button title={`Open ${e.name} to see or change it`} key={e.id} data-testid="env-row" onClick={() => { setSelected(e.id); setError(null); setNotice(null); }}
                 className={`w-full text-left border rounded-md p-2 bg-white ${selected === e.id ? 'border-indigo-500 ring-1 ring-indigo-200' : 'border-slate-200 hover:border-slate-300'}`}>
                 <div className="flex items-center gap-2"><EnvChip env={e} />{e.isDefault && <span className="text-2xs text-slate-500">default</span>}</div>
                 <div className="text-2xs text-slate-500 truncate mt-1">{e.baseUrl ?? 'recorded site'}</div>
@@ -71,7 +71,7 @@ export function EnvironmentsPage({ workspace, tests }: { workspace: { id: string
               </button>
             ))}
             {!items.length && <div className="text-xs text-slate-500 border border-dashed border-slate-300 rounded-md p-3">No environments yet. Add <b>staging</b> with its URL to start.</div>}
-            {canEdit && <Btn data-testid="env-add" className="w-full" onClick={() => { setSelected('new'); setError(null); setNotice(null); }}>+ Add environment</Btn>}
+            {canEdit && <Btn title="Add another place your site runs, such as staging" data-testid="env-add" className="w-full" onClick={() => { setSelected('new'); setError(null); setNotice(null); }}>+ Add environment</Btn>}
           </div>
           <div className="flex-1 min-w-0">
             {selected === 'new' && canEdit && (
@@ -123,10 +123,10 @@ function EnvForm({ workspaceId, existing, owner, readOnly, first, onSaved, onErr
     <div className="card p-4 space-y-3" data-testid="env-form">
       {readOnly && existing?.protected && <div className="text-xs bg-red-50 border border-red-200 text-red-800 rounded-md p-2"><Icon name="lock" /> Protected environment: only workspace owners can change it, and every run must confirm it.</div>}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Name"><input data-testid="env-name" className="inp" value={name} disabled={readOnly} placeholder="staging" onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Base URL (the site this environment runs on)"><input data-testid="env-url" className="inp" value={baseUrl} disabled={readOnly} placeholder="https://staging.example.com" onChange={(e) => setBaseUrl(e.target.value)} /></Field>
+        <Field title="What people pick when they run a test" label="Name"><input data-testid="env-name" className="inp" value={name} disabled={readOnly} placeholder="staging" onChange={(e) => setName(e.target.value)} /></Field>
+        <Field title="Runs open this site instead of the recorded one" label="Base URL (the site this environment runs on)"><input data-testid="env-url" className="inp" value={baseUrl} disabled={readOnly} placeholder="https://staging.example.com" onChange={(e) => setBaseUrl(e.target.value)} /></Field>
       </div>
-      <Field label="Variables: one name=value per line, used as ${name} in steps">
+      <Field title="Values that differ per environment, such as a user name" label="Variables: one name=value per line, used as ${name} in steps">
         <textarea data-testid="env-vars" className="inp font-mono text-xs h-20" value={vars} disabled={readOnly} placeholder={'username=qa-bot@example.com\nplan=trial'} onChange={(e) => setVars(e.target.value)} />
       </Field>
       <div>
@@ -137,36 +137,36 @@ function EnvForm({ workspaceId, existing, owner, readOnly, first, onSaved, onErr
               <code className="w-40 truncate">{k}</code>
               {secretEdits[k] === '' ? <span className="text-red-700">will be removed</span> : <span className="text-slate-500">{h}</span>}
               {!readOnly && <>
-                <input className="inp !w-48" type="password" placeholder="new value" value={secretEdits[k] ?? ''} onChange={(e) => setSecretEdits({ ...secretEdits, [k]: e.target.value })} />
-                <Btn onClick={() => setSecretEdits({ ...secretEdits, [k]: '' })}>Remove</Btn>
+                <input title="Type a new value to replace the saved one" className="inp !w-48" type="password" placeholder="new value" value={secretEdits[k] ?? ''} onChange={(e) => setSecretEdits({ ...secretEdits, [k]: e.target.value })} />
+                <Btn title="Delete this secret when you save" onClick={() => setSecretEdits({ ...secretEdits, [k]: '' })}>Remove</Btn>
               </>}
             </div>
           ))}
           {!readOnly && (
             <div className="flex items-center gap-2 text-xs">
-              <input data-testid="env-secret-name" className="inp !w-40" placeholder="PASSWORD" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} />
-              <input data-testid="env-secret-value" className="inp !w-48" type="password" placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} />
+              <input title="The name steps use for this secret" data-testid="env-secret-name" className="inp !w-40" placeholder="PASSWORD" value={newSecret.name} onChange={(e) => setNewSecret({ ...newSecret, name: e.target.value })} />
+              <input title="Stored encrypted. Nobody can read it again here" data-testid="env-secret-value" className="inp !w-48" type="password" placeholder="value" value={newSecret.value} onChange={(e) => setNewSecret({ ...newSecret, value: e.target.value })} />
               <span className="text-slate-500">add a secret</span>
             </div>
           )}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-4 text-xs">
-        <label className="flex items-center gap-1">Colour
+        <label title="The colour of its label, to tell environments apart" className="flex items-center gap-1">Colour
           <select className="inp !w-24" value={color} disabled={readOnly} onChange={(e) => setColor(e.target.value as EnvColor)}>
             {(Object.keys(COLORS) as EnvColor[]).map((c) => <option key={c}>{c}</option>)}
           </select>
         </label>
-        <label className="flex items-center gap-1"><input data-testid="env-default" type="checkbox" checked={isDefault} disabled={readOnly} onChange={(e) => setIsDefault(e.target.checked)} /> Use by default for runs</label>
-        <label className={`flex items-center gap-1 ${owner ? '' : 'text-slate-500'}`} title={owner ? '' : 'Only workspace owners can protect an environment'}>
+        <label title="Runs use this environment unless somebody picks another" className="flex items-center gap-1"><input data-testid="env-default" type="checkbox" checked={isDefault} disabled={readOnly} onChange={(e) => setIsDefault(e.target.checked)} /> Use by default for runs</label>
+        <label className={`flex items-center gap-1 ${owner ? '' : 'text-slate-500'}`} title={owner ? 'Ask before a test runs here, so nobody does it by accident' : 'Only workspace owners can protect an environment'}>
           <input data-testid="env-protected" type="checkbox" checked={prot} disabled={!owner || readOnly} onChange={(e) => setProt(e.target.checked)} /> Protected (production): runs must confirm
         </label>
       </div>
       {!readOnly && (
         <div className="flex gap-2 justify-end">
-          {onDelete && <Btn variant="remove" onClick={onDelete}>Delete</Btn>}
+          {onDelete && <Btn title="Remove this environment for everyone" variant="remove" onClick={onDelete}>Delete</Btn>}
           {onCancel && <Btn onClick={onCancel}>Cancel</Btn>}
-          <Btn data-testid="env-save" variant="primary" disabled={busy || !name.trim()} onClick={() => void save()}>{existing ? 'Save changes' : 'Add environment'}</Btn>
+          <Btn title={existing ? 'Keep the changes for everyone in this workspace' : 'Add it for everyone in this workspace'} data-testid="env-save" variant="primary" disabled={busy || !name.trim()} onClick={() => void save()}>{existing ? 'Save changes' : 'Add environment'}</Btn>
         </div>
       )}
     </div>
@@ -183,7 +183,7 @@ function PreviewBox({ env, tests }: { env: Environment; tests: TestListItem[] })
     <div className="card p-4 mt-3 space-y-2 text-xs" data-testid="env-preview">
       <div className="flex items-center gap-2">
         <span className="font-medium text-sm">Check a test against {env.name}</span>
-        <select data-testid="env-preview-test" className="inp !w-64" value={testId} onChange={(e) => setTestId(e.target.value)}>
+        <select title="See what this test would use here, without running it" data-testid="env-preview-test" className="inp !w-64" value={testId} onChange={(e) => setTestId(e.target.value)}>
           <option value="">choose a test…</option>
           {tests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>

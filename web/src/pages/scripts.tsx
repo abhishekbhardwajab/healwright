@@ -68,7 +68,7 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
       <div className="page-body">
         <PageHeader page="scripts">
           {info && <span className="text-xs text-slate-500" title={info.executor.description}>Runs in: {info.executor.id === 'docker' ? 'Docker' : 'this machine'}{info.running ? ` · ${info.running} running` : ''}{info.queued ? ` · ${info.queued} waiting` : ''}</span>}
-          {owner && <Btn variant="primary" data-testid="new-suite" onClick={() => setEditing('new')}>+ Add a suite</Btn>}
+          {owner && <Btn title="Bring tests you already have, in any language" variant="primary" data-testid="new-suite" onClick={() => setEditing('new')}>+ Add a suite</Btn>}
         </PageHeader>
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2" role="alert"><Icon name="warn" /> {error}</div>}
 
@@ -80,7 +80,7 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
               <div key={s.id} data-testid="suite-card" className={`bg-white border rounded-lg p-3 space-y-2 ${selected === s.id ? 'border-indigo-400 ring-1 ring-indigo-200' : 'border-slate-200'}`}>
                 <div className="flex items-start gap-2">
                   <div className="flex-1 min-w-0">
-                    <button className="font-medium text-left hover:underline" onClick={() => setSelected(selected === s.id ? null : s.id)}>{s.name}</button>
+                    <button title="Show only runs of this suite" className="font-medium text-left hover:underline" onClick={() => setSelected(selected === s.id ? null : s.id)}>{s.name}</button>
                     {!s.enabled && <span className="ml-2 text-3xs px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500">Off</span>}
                     <div className="text-xs text-slate-500 truncate">{[s.framework, info?.runtimes.find((r) => r.id === s.runtime)?.label.split(' (')[0], sourceText(s)].filter(Boolean).join(' · ')}</div>
                   </div>
@@ -92,9 +92,9 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
                   {s.lastRun && <div className="text-slate-500">Last run {ago(s.lastRun.at)}{s.lastRun.totals?.total ? `: ${s.lastRun.totals.passed + s.lastRun.totals.flaky}/${s.lastRun.totals.total - s.lastRun.totals.skipped} passed` : ''}</div>}
                 </div>
                 <div className="flex gap-2">
-                  {canRun && <Btn data-testid="run-suite" disabled={!s.enabled} onClick={() => void runNow(s)}><Icon name="play" /> Run now</Btn>}
-                  {owner && <Btn data-testid="edit-suite" onClick={() => setEditing(s)}>Edit</Btn>}
-                  <Btn variant="ghost" onClick={() => setSelected(selected === s.id ? null : s.id)}>{selected === s.id ? 'All runs' : 'History'}</Btn>
+                  {canRun && <Btn title="Run these scripts now" data-testid="run-suite" disabled={!s.enabled} onClick={() => void runNow(s)}><Icon name="play" /> Run now</Btn>}
+                  {owner && <Btn title="Change the command, schedule or who is told" data-testid="edit-suite" onClick={() => setEditing(s)}>Edit</Btn>}
+                  <Btn title={selected === s.id ? 'Show runs of every suite' : 'Show only runs of this suite'} variant="ghost" onClick={() => setSelected(selected === s.id ? null : s.id)}>{selected === s.id ? 'All runs' : 'History'}</Btn>
                 </div>
               </div>
             ))}
@@ -105,13 +105,13 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
           <div className="card" data-testid="script-runs">
             <div className="px-3 py-2 border-b border-slate-100 text-sm font-medium flex items-center gap-2">
               {selected ? `Runs of ${suiteName(selected)}` : 'Recent runs'}
-              {selected && <button className="text-xs text-indigo-700 hover:underline" onClick={() => setSelected(null)}>show all</button>}
+              {selected && <button title="Show runs of every suite" className="text-xs text-indigo-700 hover:underline" onClick={() => setSelected(null)}>show all</button>}
             </div>
             {runs.length === 0 && <p className="px-3 py-4 text-sm text-slate-500">No runs yet. Press Run now, or add a schedule.</p>}
             <div className="divide-y divide-slate-100">
               {runs.map((r) => (
                 <div key={r.id}>
-                  <button data-testid="script-run-row" className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={openRun === r.id} onClick={() => pickRun(openRun === r.id ? null : r.id)}>
+                  <button title="See the results and the output of this run" data-testid="script-run-row" className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={openRun === r.id} onClick={() => pickRun(openRun === r.id ? null : r.id)}>
                     <span className="w-24"><RunBadge status={r.status} /></span>
                     <span className="flex-1 min-w-0">
                       <span className="text-sm font-medium">{r.suiteName}</span>
@@ -161,7 +161,7 @@ function Empty({ info, owner, onNew }: { info: Info | null; owner: boolean; onNe
         <li className="border border-slate-200 rounded-md p-3"><b>3. Schedule and share.</b> Pick when it runs and where results go: every run, only failures, or only when something changes.</li>
       </ol>
       {info && <p className="text-xs text-slate-500 text-center">Ready for: {info.runtimes.flatMap((r) => r.frameworks).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</p>}
-      {owner ? <div className="text-center"><Btn variant="primary" onClick={onNew}>+ Add your first suite</Btn></div> : <p className="text-center text-sm text-slate-500">Ask a workspace owner to add a suite.</p>}
+      {owner ? <div className="text-center"><Btn title="Bring tests you already have, in any language" variant="primary" onClick={onNew}>+ Add your first suite</Btn></div> : <p className="text-center text-sm text-slate-500">Ask a workspace owner to add a suite.</p>}
     </div>
   );
 }
@@ -186,11 +186,11 @@ function RunDetail({ workspace, id, canRun, tick, onChanged }: { workspace: Work
         {run.resultFiles.length > 0 && <span title={run.resultFiles.join('\n')}>{run.resultFiles.length} result file(s)</span>}
         {(run.notified ?? []).map((n) => <span key={n.integrationId} className={n.ok ? 'text-green-700' : 'text-red-700'}>{n.ok ? '✓' : '✗'} sent{n.detail ? `: ${n.detail}` : ''}</span>)}
         <span className="flex-1" />
-        {canRun && (run.status === 'running' || run.status === 'queued') && <Btn variant="danger" data-testid="cancel-run" onClick={() => void scriptsApi.cancel(workspace.id, run.id).then(onChanged)}>Stop</Btn>}
+        {canRun && (run.status === 'running' || run.status === 'queued') && <Btn title="Stop this run now" variant="danger" data-testid="cancel-run" onClick={() => void scriptsApi.cancel(workspace.id, run.id).then(onChanged)}>Stop</Btn>}
       </div>
       <div className="flex gap-1 text-xs">
-        <button className={`px-2 py-1 rounded-md ${tab === 'tests' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} onClick={() => setTab('tests')}>Tests ({run.tests.length})</button>
-        <button className={`px-2 py-1 rounded-md ${tab === 'log' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} data-testid="run-log-tab" onClick={() => setTab('log')}>Output</button>
+        <button title="Each test with its result" className={`px-2 py-1 rounded-md ${tab === 'tests' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} onClick={() => setTab('tests')}>Tests ({run.tests.length})</button>
+        <button title="Everything the scripts printed" className={`px-2 py-1 rounded-md ${tab === 'log' ? 'bg-white border border-slate-200 font-medium' : 'text-slate-600'}`} data-testid="run-log-tab" onClick={() => setTab('log')}>Output</button>
       </div>
       {tab === 'tests' && (
         <div className="card divide-y divide-slate-100 max-h-96 overflow-auto" data-testid="run-tests">
@@ -210,7 +210,7 @@ function RunDetail({ workspace, id, canRun, tick, onChanged }: { workspace: Work
       {tab === 'log' && (
         <div className="space-y-1">
           <pre data-testid="run-log" className="text-xs bg-code text-code-text rounded-md p-3 max-h-96 overflow-auto whitespace-pre-wrap">{fullLog ?? run.log ?? ''}</pre>
-          {(run.logTruncated || (run.log?.length ?? 0) >= 60_000) && fullLog === null && <button className="text-xs text-indigo-700 hover:underline" onClick={() => void scriptsApi.log(workspace.id, run.id).then(setFullLog)}>Show the full output</button>}
+          {(run.logTruncated || (run.log?.length ?? 0) >= 60_000) && fullLog === null && <button title="Load everything the scripts printed" className="text-xs text-indigo-700 hover:underline" onClick={() => void scriptsApi.log(workspace.id, run.id).then(setFullLog)}>Show the full output</button>}
         </div>
       )}
     </div>
@@ -280,11 +280,11 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
     <Modal title={suite ? `Edit ${suite.name}` : 'Add a test suite'} onClose={onClose}>
       <div className="space-y-3" data-testid="suite-editor">
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Name"><input className="inp" data-testid="suite-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Checkout regression (Selenium Java)" /></Field>
-          <Field label="Framework (for people)"><input className="inp" list="fw-list" value={framework} onChange={(e) => setFramework(e.target.value)} placeholder="Selenium Java" /></Field>
+          <Field title="What your team calls these scripts" label="Name"><input className="inp" data-testid="suite-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Checkout regression (Selenium Java)" /></Field>
+          <Field title="Shown in the list, so people know what it is" label="Framework (for people)"><input className="inp" list="fw-list" value={framework} onChange={(e) => setFramework(e.target.value)} placeholder="Selenium Java" /></Field>
           <datalist id="fw-list">{info.runtimes.flatMap((r) => r.frameworks).map((f) => <option key={f} value={f} />)}</datalist>
         </div>
-        <Field label="Runtime">
+        <Field title="What the scripts need to run, such as Java or Node" label="Runtime">
           <select className="inp" data-testid="suite-runtime" value={runtime} onChange={(e) => pickRuntime(e.target.value)}>
             {info.runtimes.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
@@ -292,32 +292,32 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
         <fieldset className="border border-slate-200 rounded-md p-2 space-y-2">
           <legend className="text-xs text-slate-600 px-1">Where the tests are</legend>
           <div className="flex gap-3 text-sm">
-            {(['upload', 'git', 'none'] as const).map((k) => <label key={k} className="flex items-center gap-1"><input type="radio" name="src" checked={sourceKind === k} onChange={() => setSourceKind(k)} />{k === 'upload' ? 'Upload a .zip / .tar.gz' : k === 'git' ? 'Git repository' : 'Nothing to fetch'}</label>)}
+            {(['upload', 'git', 'none'] as const).map((k) => <label title="Where your scripts come from" key={k} className="flex items-center gap-1"><input type="radio" name="src" checked={sourceKind === k} onChange={() => setSourceKind(k)} />{k === 'upload' ? 'Upload a .zip / .tar.gz' : k === 'git' ? 'Git repository' : 'Nothing to fetch'}</label>)}
           </div>
           {sourceKind === 'upload' && (
             <div className="text-xs text-slate-600">
-              <input type="file" data-testid="suite-file" accept=".zip,.tgz,.tar.gz,.tar" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+              <input title="A zip or tar file with your project" type="file" data-testid="suite-file" accept=".zip,.tgz,.tar.gz,.tar" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
               <p className="mt-1">{suite?.source.kind === 'upload' ? `Current: ${suite.source.fileName}, ${suite.source.files} files. Choose a file to replace it.` : 'node_modules, .git and build output are left out automatically.'}</p>
             </div>
           )}
           {sourceKind === 'git' && (
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Clone URL (https)"><input className="inp" data-testid="suite-git-url" value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} placeholder="https://github.com/acme/shop-tests.git" /></Field>
-              <Field label="Branch or tag"><input className="inp" value={gitRef} onChange={(e) => setGitRef(e.target.value)} placeholder="main" /></Field>
-              <Field label="Folder inside the repo (optional)"><input className="inp" value={gitDir} onChange={(e) => setGitDir(e.target.value)} placeholder="e2e" /></Field>
-              <Field label={`Access token${suite?.secretHints.GIT_TOKEN ? ` (set: ${suite.secretHints.GIT_TOKEN})` : ''}`}><input className="inp" type="password" value={gitToken} onChange={(e) => setGitToken(e.target.value)} placeholder="Read-only token for private repos" /></Field>
+              <Field title="The address you would clone" label="Clone URL (https)"><input className="inp" data-testid="suite-git-url" value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} placeholder="https://github.com/acme/shop-tests.git" /></Field>
+              <Field title="The branch, tag or commit to run" label="Branch or tag"><input className="inp" value={gitRef} onChange={(e) => setGitRef(e.target.value)} placeholder="main" /></Field>
+              <Field title="Only if the project is in a folder of the repository" label="Folder inside the repo (optional)"><input className="inp" value={gitDir} onChange={(e) => setGitDir(e.target.value)} placeholder="e2e" /></Field>
+              <Field title="Stored encrypted and never shown again" label={`Access token${suite?.secretHints.GIT_TOKEN ? ` (set: ${suite.secretHints.GIT_TOKEN})` : ''}`}><input className="inp" type="password" value={gitToken} onChange={(e) => setGitToken(e.target.value)} placeholder="Read-only token for private repos" /></Field>
             </div>
           )}
         </fieldset>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="Install step (optional)"><input className="inp font-mono" data-testid="suite-setup" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npm ci" /></Field>
-          <Field label="Test command"><input className="inp font-mono" data-testid="suite-command" value={command} onChange={(e) => setCommand(e.target.value)} /></Field>
-          <Field label="Result files (one per line)"><textarea className="inp font-mono" rows={2} data-testid="suite-results" value={results} onChange={(e) => setResults(e.target.value)} /></Field>
-          <Field label="Variables (NAME=value per line)"><textarea className="inp font-mono" rows={2} value={env} onChange={(e) => setEnv(e.target.value)} placeholder={'BASE_URL=https://staging.example.com'} /></Field>
-          <Field label={`Secret variables${suite && Object.keys(suite.secretHints).length ? ` (set: ${Object.keys(suite.secretHints).join(', ')})` : ''}`}><textarea className="inp font-mono" rows={2} data-testid="suite-secrets" value={secrets} onChange={(e) => setSecrets(e.target.value)} placeholder={'PASSWORD=…  (NAME= to remove)'} /></Field>
+          <Field title="Runs once before the tests, to fetch what they need" label="Install step (optional)"><input className="inp font-mono" data-testid="suite-setup" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npm ci" /></Field>
+          <Field title="What you would type to start the tests" label="Test command"><input className="inp font-mono" data-testid="suite-command" value={command} onChange={(e) => setCommand(e.target.value)} /></Field>
+          <Field title="Where the scripts write their results, such as JUnit XML" label="Result files (one per line)"><textarea className="inp font-mono" rows={2} data-testid="suite-results" value={results} onChange={(e) => setResults(e.target.value)} /></Field>
+          <Field title="One NAME=value per line, given to the scripts" label="Variables (NAME=value per line)"><textarea className="inp font-mono" rows={2} value={env} onChange={(e) => setEnv(e.target.value)} placeholder={'BASE_URL=https://staging.example.com'} /></Field>
+          <Field title="Like variables, but encrypted and hidden in the output" label={`Secret variables${suite && Object.keys(suite.secretHints).length ? ` (set: ${Object.keys(suite.secretHints).join(', ')})` : ''}`}><textarea className="inp font-mono" rows={2} data-testid="suite-secrets" value={secrets} onChange={(e) => setSecrets(e.target.value)} placeholder={'PASSWORD=…  (NAME= to remove)'} /></Field>
           <div className="space-y-2">
-            {info.executor.id === 'docker' && <Field label={`Container image (default ${preset?.image})`}><input className="inp font-mono" value={image} onChange={(e) => setImage(e.target.value)} placeholder={preset?.image} /></Field>}
-            <Field label="Time limit (minutes)"><input className="inp" type="number" min={1} max={info.maxTimeoutMinutes} value={timeout} onChange={(e) => setTimeoutMin(e.target.value)} /></Field>
+            {info.executor.id === 'docker' && <Field title="The Docker image the scripts run in" label={`Container image (default ${preset?.image})`}><input className="inp font-mono" value={image} onChange={(e) => setImage(e.target.value)} placeholder={preset?.image} /></Field>}
+            <Field title="A run that takes longer is stopped" label="Time limit (minutes)"><input className="inp" type="number" min={1} max={info.maxTimeoutMinutes} value={timeout} onChange={(e) => setTimeoutMin(e.target.value)} /></Field>
             <label className="flex items-center gap-2 text-xs text-slate-700" title={info.grid ? 'Sets SELENIUM_REMOTE_URL and HEALWRIGHT_GRID_URL for the run' : 'The grid is off, or runs cannot reach it'}>
               <input type="checkbox" checked={useGrid} disabled={!info.grid} onChange={(e) => setUseGrid(e.target.checked)} />Give it this studio's browser grid (Selenium / WebdriverIO)
             </label>
@@ -329,27 +329,27 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
           {schedules.length === 0 && <p className="text-xs text-slate-500">Only when someone presses Run (or from the API).</p>}
           {schedules.map((s, i) => (
             <div key={i} className="flex items-center gap-2">
-              <input className="inp font-mono !w-36" aria-label="Cron" data-testid="schedule-cron" value={s.cron} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, cron: e.target.value } : x)))} />
-              <input className="inp !w-40" aria-label="Time zone" value={s.timezone} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, timezone: e.target.value } : x)))} />
+              <input title="Minute, hour, day, month and weekday, as cron writes them" className="inp font-mono !w-36" aria-label="Cron" data-testid="schedule-cron" value={s.cron} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, cron: e.target.value } : x)))} />
+              <input title="The clock the schedule follows, such as Europe/Paris" className="inp !w-40" aria-label="Time zone" value={s.timezone} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, timezone: e.target.value } : x)))} />
               <CronPreview cron={s.cron} tz={s.timezone} />
-              <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={s.enabled} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)))} />on</label>
-              <button className="text-xs text-red-700" aria-label="Remove schedule" onClick={() => setSchedules(schedules.filter((_, j) => j !== i))}><Icon name="close" /></button>
+              <label title="Switch off to pause this schedule" className="text-xs flex items-center gap-1"><input type="checkbox" checked={s.enabled} onChange={(e) => setSchedules(schedules.map((x, j) => (j === i ? { ...x, enabled: e.target.checked } : x)))} />on</label>
+              <button title="Remove this schedule" className="text-xs text-red-700" aria-label="Remove schedule" onClick={() => setSchedules(schedules.filter((_, j) => j !== i))}><Icon name="close" /></button>
             </div>
           ))}
           <div className="flex gap-1 flex-wrap">
-            {CRON_PRESETS.map(([label, cron]) => <button key={cron} data-testid="schedule-preset" className="btn btn-plain btn-sm" onClick={() => setSchedules([...schedules, { cron, timezone: localZone(), enabled: true }])}>+ {label}</button>)}
+            {CRON_PRESETS.map(([label, cron]) => <button title="Run by itself at this time" key={cron} data-testid="schedule-preset" className="btn btn-plain btn-sm" onClick={() => setSchedules([...schedules, { cron, timezone: localZone(), enabled: true }])}>+ {label}</button>)}
           </div>
         </fieldset>
 
         <fieldset className="border border-slate-200 rounded-md p-2 space-y-2" data-testid="suite-notify">
           <legend className="text-xs text-slate-600 px-1">Where results go</legend>
-          {reachable.length === 0 && <p className="text-xs text-slate-500">No destinations yet. <button className="text-indigo-700 hover:underline" onClick={onAlerts}>Add Slack, Teams, email or a webhook in Alerts</button>, then come back.</p>}
+          {reachable.length === 0 && <p className="text-xs text-slate-500">No destinations yet. <button title="Go to Alerts to add a place for messages" className="text-indigo-700 hover:underline" onClick={onAlerts}>Add Slack, Teams, email or a webhook in Alerts</button>, then come back.</p>}
           {reachable.map((i) => {
             const cur = notify.find((n) => n.integrationId === i.id);
             return (
               <div key={i.id} className="flex items-center gap-2 text-sm">
-                <label className="flex items-center gap-2 flex-1"><input type="checkbox" data-testid="notify-pick" checked={!!cur} onChange={(e) => setNotify(e.target.checked ? [...notify, { integrationId: i.id, when: 'always' }] : notify.filter((n) => n.integrationId !== i.id))} />{i.name} <span className="text-xs text-slate-500">{i.kind}</span></label>
-                {cur && <select className="inp !w-56" aria-label={`When ${i.name} hears about runs`} value={cur.when} onChange={(e) => setNotify(notify.map((n) => (n.integrationId === i.id ? { ...n, when: e.target.value as SuiteNotify['when'] } : n)))}>
+                <label title={`Tell ${i.name} about the results`} className="flex items-center gap-2 flex-1"><input type="checkbox" data-testid="notify-pick" checked={!!cur} onChange={(e) => setNotify(e.target.checked ? [...notify, { integrationId: i.id, when: 'always' }] : notify.filter((n) => n.integrationId !== i.id))} />{i.name} <span className="text-xs text-slate-500">{i.kind}</span></label>
+                {cur && <select title="When to send a message" className="inp !w-56" aria-label={`When ${i.name} hears about runs`} value={cur.when} onChange={(e) => setNotify(notify.map((n) => (n.integrationId === i.id ? { ...n, when: e.target.value as SuiteNotify['when'] } : n)))}>
                   {Object.entries(WHEN_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>}
               </div>
@@ -357,14 +357,14 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
           })}
         </fieldset>
 
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />Suite is on (off keeps history but stops runs and schedules)</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="suite-local-runs" checked={localRuns} onChange={(e) => setLocalRuns(e.target.checked)} /><span>Developers may run these settings on the files open in their IDE (<code>healwright run-scripts</code>; editors' runs get no secrets)</span></label>
+        <label title="Switch off to stop its runs and keep the history" className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />Suite is on (off keeps history but stops runs and schedules)</label>
+        <label title="Let people start this suite from their editor" className="flex items-center gap-2 text-sm"><input type="checkbox" data-testid="suite-local-runs" checked={localRuns} onChange={(e) => setLocalRuns(e.target.checked)} /><span>Developers may run these settings on the files open in their IDE (<code>healwright run-scripts</code>; editors' runs get no secrets)</span></label>
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2" role="alert" data-testid="suite-error"><Icon name="warn" /> {error}</div>}
         <div className="flex gap-2 justify-end">
-          {suite && <Btn variant="remove" onClick={() => { if (confirm(`Delete ${suite.name} and its run history?`)) void scriptsApi.remove(workspace.id, suite.id).then(onDeleted).catch((e) => setError(e.message)); }}>Delete</Btn>}
+          {suite && <Btn title="The scripts and their results are gone for good" variant="remove" onClick={() => { if (confirm(`Delete ${suite.name} and its run history?`)) void scriptsApi.remove(workspace.id, suite.id).then(onDeleted).catch((e) => setError(e.message)); }}>Delete</Btn>}
           <span className="flex-1" />
           <Btn onClick={onClose}>Cancel</Btn>
-          <Btn variant="primary" data-testid="save-suite" disabled={busy || !name.trim() || !command.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Btn>
+          <Btn title="Save the suite" variant="primary" data-testid="save-suite" disabled={busy || !name.trim() || !command.trim()} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Btn>
         </div>
       </div>
     </Modal>

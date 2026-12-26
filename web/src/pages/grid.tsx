@@ -48,11 +48,11 @@ export function GridPage({ me, workspace, canEdit, onTokens }: { me: Me; workspa
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"><Icon name="warn" /> {error}</div>}
         <Connect me={me} workspace={workspace} status={status} onTokens={onTokens} />
         <div className="flex items-center gap-2 flex-wrap">
-          <select className="inp !w-40" aria-label="Session status" data-testid="grid-filter" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
+          <select title="Only running, passed or failed sessions" className="inp !w-40" aria-label="Session status" data-testid="grid-filter" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
             <option value="all">Any status</option><option value="active">Running now</option><option value="passed">Passed</option><option value="failed">Failed</option>
             <option value="done">Done (no status)</option><option value="error">Could not start</option><option value="timeout">Timed out</option><option value="stopped">Stopped</option>
           </select>
-          <input className="inp !w-52" list="grid-builds" placeholder="Build" aria-label="Build" data-testid="grid-build" value={build} onChange={(e) => setBuild(e.target.value)} />
+          <input title="Only sessions of one build" className="inp !w-52" list="grid-builds" placeholder="Build" aria-label="Build" data-testid="grid-build" value={build} onChange={(e) => setBuild(e.target.value)} />
           <datalist id="grid-builds">{builds.map((b) => <option key={b} value={b} />)}</datalist>
           {sessions && <span className="text-xs text-slate-500">{sessions.length} session{sessions.length === 1 ? '' : 's'}</span>}
         </div>
@@ -67,7 +67,7 @@ export function GridPage({ me, workspace, canEdit, onTokens }: { me: Me; workspa
           <div className="card divide-y divide-slate-100" data-testid="grid-sessions">
             {sessions.map((s) => (
               <div key={s.id} data-testid="grid-row">
-                <button className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={open === s.id} onClick={() => openSession(open === s.id ? null : s.id)}>
+                <button title="See the log, pictures and video of this session" className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={open === s.id} onClick={() => openSession(open === s.id ? null : s.id)}>
                   <span className="w-20"><GridBadge s={s} /></span>
                   <span className="flex-1 min-w-0">
                     <span className="font-medium text-sm">{s.name ?? <span className="text-slate-500">Unnamed session</span>}</span>
@@ -164,7 +164,7 @@ driver = webdriver.Remote("${hub}", options=options)` },
           <div className="text-sm font-medium">Run your existing tests here</div>
           <p className="text-xs text-slate-600">Set the remote WebDriver URL of a Selenium (Java, Python, JavaScript, C#), WebdriverIO or Appium test to:</p>
           <code className="block text-xs bg-slate-100 rounded-md px-2 py-1 break-all" data-testid="grid-url">{hub}</code>
-          {team && <p className="text-xs text-slate-600">Use a personal API token as the password. <button className="text-indigo-700 underline" onClick={onTokens}>Create a token</button></p>}
+          {team && <p className="text-xs text-slate-600">Use a personal API token as the password. <button title="Make a key your tests sign in with" className="text-indigo-700 underline" onClick={onTokens}>Create a token</button></p>}
         </div>
         {status && (
           <div className="text-xs text-slate-600 space-y-0.5 min-w-[14rem]" data-testid="grid-offer">
@@ -179,10 +179,10 @@ driver = webdriver.Remote("${hub}", options=options)` },
       <div className="flex flex-wrap items-center gap-2">
         <div className="seg" role="tablist">
         {(Object.keys(code) as Lang[]).map((k) => (
-          <button key={k} role="tab" aria-selected={lang === k} data-testid={`grid-lang-${k}`} onClick={() => setLang(k)}>{code[k].label}</button>
+          <button title={`Show the setup for ${code[k].label}`} key={k} role="tab" aria-selected={lang === k} data-testid={`grid-lang-${k}`} onClick={() => setLang(k)}>{code[k].label}</button>
         ))}
         </div>
-        <Btn className="ml-auto" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Btn>
+        <Btn title="Copy it to paste into your project" className="ml-auto" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Btn>
       </div>
       <pre className="text-xs bg-code text-code-text rounded-md p-3 overflow-auto" data-testid="grid-snippet">{code[lang].text}</pre>
       <p className="text-2xs text-slate-500">Pick a browser with <code>browserName</code> (chrome, chromium, MicrosoftEdge) and <code>browserVersion</code> (stable, beta, dev, a version like 158, or latest-1). See docs/GRID.md for every option.</p>
@@ -237,8 +237,8 @@ function SessionDetail({ id, canEdit, onChanged, onDeleted }: { id: string; canE
         <span>· {s.node === 'local' ? 'on this server' : `relay ${s.node}`}</span>
         {s.platformName && <span>· {s.platformName}</span>}
         <span className="flex-1" />
-        {live && canEdit && <Btn variant="danger" data-testid="grid-stop" onClick={() => void gridApi.stop(id).then(() => { setTick((n) => n + 1); onChanged(); }).catch((e) => setError(e.message))}>Stop session</Btn>}
-        {!live && canEdit && <Btn data-testid="grid-delete" onClick={() => { if (confirm('Delete this session\'s log, screenshots and video?')) void gridApi.remove(id).then(onDeleted).catch((e) => setError(e.message)); }}>Delete</Btn>}
+        {live && canEdit && <Btn title="End this session now" variant="danger" data-testid="grid-stop" onClick={() => void gridApi.stop(id).then(() => { setTick((n) => n + 1); onChanged(); }).catch((e) => setError(e.message))}>Stop session</Btn>}
+        {!live && canEdit && <Btn title="Delete its log, pictures and video" data-testid="grid-delete" onClick={() => { if (confirm('Delete this session\'s log, screenshots and video?')) void gridApi.remove(id).then(onDeleted).catch((e) => setError(e.message)); }}>Delete</Btn>}
       </div>
       {s.annotations && s.annotations.length > 0 && (
         <ul className="text-xs space-y-0.5" data-testid="grid-notes">
@@ -256,14 +256,14 @@ function SessionDetail({ id, canEdit, onChanged, onDeleted }: { id: string; canE
               <figcaption className="text-2xs text-slate-500">After command {shot.n + 1}: {commands.find((c) => c.n === shot.n)?.name}</figcaption>
             </figure>
           )}
-          <details className="text-xs"><summary className="cursor-pointer text-slate-600">Requested capabilities</summary><pre className="bg-slate-50 border rounded-md p-2 overflow-auto max-h-60">{requested}</pre></details>
+          <details className="text-xs"><summary title="Show what the test asked the grid for" className="cursor-pointer text-slate-600">Requested capabilities</summary><pre className="bg-slate-50 border rounded-md p-2 overflow-auto max-h-60">{requested}</pre></details>
         </div>
         <div className="space-y-1 min-w-0">
           <div className="flex items-center gap-2 text-xs">
             <span className="font-medium text-slate-700">Commands</span>
             <span className="text-slate-500">{commands.length}{s.errors ? ` · ${s.errors} failed` : ''}</span>
             <span className="flex-1" />
-            <label className="flex items-center gap-1 text-slate-600"><input type="checkbox" checked={onlyErrors} onChange={(e) => setOnlyErrors(e.target.checked)} /> Only failed</label>
+            <label title="Hide the commands that worked" className="flex items-center gap-1 text-slate-600"><input type="checkbox" checked={onlyErrors} onChange={(e) => setOnlyErrors(e.target.checked)} /> Only failed</label>
           </div>
           <ol className="text-xs border border-slate-200 rounded-md divide-y divide-slate-100 max-h-[28rem] overflow-auto bg-white" data-testid="grid-commands">
             {rows.map((c) => (

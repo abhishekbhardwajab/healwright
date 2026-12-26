@@ -130,7 +130,7 @@ function IssuesChart({ trend }: { trend: A11yInsights['trend'] }) {
         )}
       </div>
       <details className="text-xs">
-        <summary className="cursor-pointer text-slate-500">Show as table</summary>
+        <summary title="The numbers behind the chart" className="cursor-pointer text-slate-500">Show as table</summary>
         <table className="w-full mt-1"><thead><tr className="text-left text-slate-500"><th>Day</th><th className="text-right">Scanned runs</th><th className="text-right">Failing elements</th></tr></thead>
           <tbody>{trend.filter((b) => b.tests).map((b) => <tr key={b.day}><td>{dayLabel(b.day)}</td><td className="text-right">{b.tests}</td><td className="text-right">{b.issues}</td></tr>)}</tbody>
         </table>

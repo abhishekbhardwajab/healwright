@@ -37,8 +37,8 @@ export function Home({ s, hello }: { s: Shared; /** Offers the tour, on somebody
       {hello && (
         <section className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-100 px-4 py-3" aria-label="New here?" data-testid="simple-hello">
           <p className="min-w-0 flex-1 basis-60 text-sm text-slate-700">New here? We can show you around in under a minute.</p>
-          <Btn onClick={hello.show} data-testid="simple-hello-show">Show me</Btn>
-          <Btn onClick={hello.hide} data-testid="simple-hello-hide">No thanks</Btn>
+          <Btn title="Four short stops" onClick={hello.show} data-testid="simple-hello-show">Show me</Btn>
+          <Btn title="You can still press Show me around later" onClick={hello.hide} data-testid="simple-hello-hide">No thanks</Btn>
         </section>
       )}
       {error && <Problem>{error}</Problem>}
@@ -49,8 +49,8 @@ export function Home({ s, hello }: { s: Shared; /** Offers the tour, on somebody
             <p className="text-sm text-slate-600">We look for broken links, missing pictures, slow pages and more. Takes about a minute. We only look: nothing is filled in or sent.</p>
           </div>
           <form className="flex flex-wrap gap-2" onSubmit={(e) => void start(e)}>
-            <input className="inp !h-10 min-w-0 flex-1 basis-60 !text-sm" data-testid="site-url" aria-label="Address of the website" placeholder="example.com" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} />
-            <Btn variant="primary" type="submit" className="!h-10 !px-5 !text-sm" data-testid="site-start" disabled={busy || !url.trim()}>{busy ? 'Starting…' : 'Check it'}</Btn>
+            <input title="The address you type in your browser" className="inp !h-10 min-w-0 flex-1 basis-60 !text-sm" data-testid="site-url" aria-label="Address of the website" placeholder="example.com" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} />
+            <Btn title="Look through the website now" variant="primary" type="submit" className="!h-10 !px-5 !text-sm" data-testid="site-start" disabled={busy || !url.trim()}>{busy ? 'Starting…' : 'Check it'}</Btn>
           </form>
         </section>
       )}
@@ -60,7 +60,7 @@ export function Home({ s, hello }: { s: Shared; /** Offers the tour, on somebody
             <h2 id="show-title" className="text-lg font-semibold text-slate-900">Check that something still works</h2>
             <p className="text-sm text-slate-600">Show us once how you do it, for example signing in or sending a form. From then on we do it for you and say if it stops working.</p>
           </div>
-          <Btn className="!h-10 !px-5 !text-sm" data-testid="show-us" onClick={() => openSimple('new')}>Show us</Btn>
+          <Btn title="Do it once while we watch" className="!h-10 !px-5 !text-sm" data-testid="show-us" onClick={() => openSimple('new')}>Show us</Btn>
         </section>
       )}
 
@@ -78,11 +78,11 @@ export function Home({ s, hello }: { s: Shared; /** Offers the tour, on somebody
               return (
                 <li key={t.id} className="flex items-center gap-3 px-4 py-3">
                   <ToneIcon tone={tone} />
-                  <a href={`#/simple/check/${encodeURIComponent(t.id)}`} className="min-w-0 flex-1 hover:underline">
+                  <a title="See what happened the last time" href={`#/simple/check/${encodeURIComponent(t.id)}`} className="min-w-0 flex-1 hover:underline">
                     <span className="block truncate text-sm font-medium text-slate-900">{t.name}</span>
                     <span className="block text-xs text-slate-600">{ok === undefined ? 'Not checked yet' : `${ok ? 'Worked' : 'Did not work'} ${when(at!)}`}{daily?.enabled ? ', checked by itself' : ''}</span>
                   </a>
-                  {s.canEdit && <Btn onClick={() => void runNow(t.id)} aria-label={`Check now: ${t.name}`}>Check now</Btn>}
+                  {s.canEdit && <Btn title="Try it right away" onClick={() => void runNow(t.id)} aria-label={`Check now: ${t.name}`}>Check now</Btn>}
                 </li>
               );
             })}
@@ -99,7 +99,7 @@ export function Home({ s, hello }: { s: Shared; /** Offers the tour, on somebody
               return (
                 <li key={c.id} className="flex items-center gap-3 px-4 py-3">
                   <ToneIcon tone={c.status === 'running' ? 'busy' : v.tone} />
-                  <a href={`#/simple/site/${encodeURIComponent(c.id)}`} className="min-w-0 flex-1 hover:underline">
+                  <a title="See what we found" href={`#/simple/site/${encodeURIComponent(c.id)}`} className="min-w-0 flex-1 hover:underline">
                     <span className="block truncate text-sm font-medium text-slate-900">{plainUrl(c.url)}</span>
                     <span className="block text-xs text-slate-600">{v.text}, {when(c.startedAt)}{s.checks.find((x) => x.url === c.url) === c && s.watches.some((w) => w.url === c.url) ? ', checked every week' : ''}</span>
                   </a>

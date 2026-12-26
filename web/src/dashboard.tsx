@@ -95,7 +95,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               Upload results.json<input data-testid="upload-results" type="file" accept=".json,application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void upload(f); }} />
             </label>
           )}
-          <Btn onClick={onClose} data-testid="dashboard-close">Back to studio</Btn>
+          <Btn title="Go to the Recorder" onClick={onClose} data-testid="dashboard-close">Back to studio</Btn>
         </div>
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2"><Icon name="warn" /> {error}</div>}
         {notice && <div className="text-sm text-slate-700 card px-3 py-2" data-testid="dashboard-notice">{notice}</div>}
@@ -109,7 +109,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               <Tile label="Flaky tests" value={String(s.flakyTests)} sub={`${s.flaky} run(s) passed on retry`} testId="kpi-flaky" />
               <Tile label="Self-heals" value={String(s.heals.total)} sub={`${s.heals.accepted} accepted (${s.heals.auto} auto) · ${s.heals.rejected} rejected · ${s.heals.pending} to review`} testId="kpi-heals" />
               <Tile label="Time saved" value={hours(s.minutesSaved)} testId="kpi-saved"
-                sub={<span>{s.heals.accepted} fixes × <input aria-label="Minutes saved per fix" data-testid="minutes-per-heal" type="number" min={0} max={480} className="w-10 border-b border-slate-300 text-center bg-transparent" value={minutes ?? s.minutesPerHeal}
+                sub={<span>{s.heals.accepted} fixes × <input title="How long fixing a broken step by hand takes you. Used for the time saved" aria-label="Minutes saved per fix" data-testid="minutes-per-heal" type="number" min={0} max={480} className="w-10 border-b border-slate-300 text-center bg-transparent" value={minutes ?? s.minutesPerHeal}
                   onChange={(e) => { const v = Math.max(0, Math.min(480, Number(e.target.value) || 0)); setMinutes(v); localStorage.setItem('minutesPerHeal', String(v)); }} /> min each</span>} />
             </div>
 
@@ -129,7 +129,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                   <tbody>
                     {data.browsers.map((b) => (
                       <tr key={b.browser} className="border-b border-slate-100">
-                        <td className="py-1.5"><button className="text-blue-700 hover:underline" onClick={() => setBrowser(b.browser)}>{BROWSER_LABEL[b.browser]}</button></td>
+                        <td className="py-1.5"><button title="Show only runs in this browser" className="text-blue-700 hover:underline" onClick={() => setBrowser(b.browser)}>{BROWSER_LABEL[b.browser]}</button></td>
                         <td className="w-40"><Meter value={b.passRate ?? 0} good /></td>
                         <td className="text-right tabular-nums">{b.runs}</td>
                         <td className="text-right tabular-nums">{b.testsRun}</td>
@@ -161,7 +161,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                         {canUpload && (
                           <td className="text-right">
                             {f.quarantined
-                              ? <button className="text-xs underline text-slate-600" data-testid={`release-${f.testId}`} onClick={() => void quarantine(f.testId, false)}>Release</button>
+                              ? <button title="Let its failures count again" className="text-xs underline text-slate-600" data-testid={`release-${f.testId}`} onClick={() => void quarantine(f.testId, false)}>Release</button>
                               : on('retries') && <button className="btn btn-plain btn-sm" data-testid={`quarantine-${f.testId}`}
                                   title="Keep running it, but stop its failures from failing CI builds and sending alerts until it is fixed"
                                   onClick={() => void quarantine(f.testId, true, `Flaky: ${pct(f.score)} flakiness over ${f.runs} runs`)}>Quarantine</button>}
@@ -184,7 +184,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                         <td className="py-1.5"><TestLink id={q.testId} name={q.testName} onOpen={onOpenTest} /></td>
                         <td className="text-slate-600">{q.reason ?? '–'}</td>
                         <td className="text-right text-slate-600">{when(q.at)}</td>
-                        {canUpload && <td className="text-right"><button className="text-xs underline text-slate-600" onClick={() => void quarantine(q.testId, false)}>Release</button></td>}
+                        {canUpload && <td className="text-right"><button title="Let its failures count again" className="text-xs underline text-slate-600" onClick={() => void quarantine(q.testId, false)}>Release</button></td>}
                       </tr>
                     ))}
                   </tbody>
@@ -227,7 +227,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                         <td className="text-right tabular-nums">{b.totals.passed}</td>
                         <td className="text-right tabular-nums">{b.totals.flaky}</td>
                         <td className="text-right tabular-nums">{b.totals.failed}</td>
-                        <td className="text-right">{b.ci.runUrl && <a className="text-indigo-700 hover:underline text-xs" href={b.ci.runUrl} target="_blank" rel="noreferrer noopener">Open run ↗</a>}</td>
+                        <td className="text-right">{b.ci.runUrl && <a title="Open this run in your CI system" className="text-indigo-700 hover:underline text-xs" href={b.ci.runUrl} target="_blank" rel="noreferrer noopener">Open run ↗</a>}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -279,11 +279,11 @@ function EmptyState({ workspaceId, days }: { workspaceId: string; days: number }
   );
 }
 
-function Segmented({ value, options, onChange, label }: { value: string; options: [string, string][]; onChange: (v: string) => void; label: string }) {
+function Segmented({ value, options, onChange, label }: { value: string; options: [string, string][]; onChange: (v: string) => void; /** What is being chosen. */ label: string }) {
   return (
     <div role="group" aria-label={label} className="seg">
       {options.map(([v, l]) => (
-        <button key={v} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>
+        <button key={v} title={`${label}: ${l}`} aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>
       ))}
     </div>
   );
@@ -382,7 +382,7 @@ function HealTimeline({ heals, onOpen }: { heals: HealEvent[]; onOpen: (id: stri
           </li>
         );
       })}
-      {heals.length > 8 && <li className="ml-4"><button className="text-xs text-indigo-700 hover:underline" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${heals.length}`}</button></li>}
+      {heals.length > 8 && <li className="ml-4"><button title={all ? 'Show only the latest' : 'Show the whole list'} className="text-xs text-indigo-700 hover:underline" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${heals.length}`}</button></li>}
     </ol>
   );
 }
@@ -406,7 +406,7 @@ function Tooltip({ x, w, children }: { x: number; w: number; children: React.Rea
 function TrendTable({ trend }: { trend: DayBucket[] }) {
   return (
     <details className="text-xs">
-      <summary className="cursor-pointer text-slate-500">Show as table</summary>
+      <summary title="The numbers behind the chart" className="cursor-pointer text-slate-500">Show as table</summary>
       <table className="w-full mt-1"><thead><tr className="text-left text-slate-500"><th>Day</th><th className="text-right">Runs</th><th className="text-right">Passed</th><th className="text-right">Flaky</th><th className="text-right">Failed</th><th className="text-right">Pass rate</th></tr></thead>
         <tbody>{trend.filter((b) => b.runs).map((b) => <tr key={b.day}><td>{dayLabel(b.day)}</td><td className="text-right">{b.runs}</td><td className="text-right">{b.passed}</td><td className="text-right">{b.flaky}</td><td className="text-right">{b.failed}</td><td className="text-right">{pct(b.passRate)}</td></tr>)}</tbody>
       </table>

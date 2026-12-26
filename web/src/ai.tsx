@@ -61,7 +61,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
   const secretInput = (k: keyof AiSecretsInput, label: string) => (
     <Field label={label}>
       <div className="flex gap-2">
-        <input className="inp flex-1" type="password" autoComplete="off" data-testid={`ai-secret-${k}`} disabled={!view.canEdit}
+        <input title="Stored encrypted and never shown again" className="inp flex-1" type="password" autoComplete="off" data-testid={`ai-secret-${k}`} disabled={!view.canEdit}
           placeholder={hint(k) ? `saved: ${hint(k)} (leave empty to keep)` : ''} value={secrets[k] ?? ''}
           onChange={(e) => setSecrets((s) => ({ ...s, [k]: e.target.value }))} />
         {hint(k) && view.canEdit && <Btn onClick={() => setSecrets((s) => ({ ...s, [k]: null }))} title="Remove the saved value when you save">Clear</Btn>}
@@ -93,32 +93,32 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
           <fieldset className="card p-4 space-y-3" disabled={!view.canEdit || busy}>
             <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="AI for this workspace">
               {([['default', `Studio default${view.studioDefault ? ` (${view.studioDefault.model})` : ' (none set)'}`], ['custom', 'Our own provider and model'], ['off', 'Off: never send data to a model']] as Array<[Mode, string]>).map(([m, label]) => (
-                <label key={m} className="flex items-center gap-1.5"><input type="radio" name="ai-mode" data-testid={`ai-mode-${m}`} checked={mode === m} onChange={() => setMode(m)} />{label}</label>
+                <label title={{ default: 'Use the model chosen by whoever runs this studio', custom: 'Use your company\'s own account or server', off: 'No AI features, and nothing leaves the studio for a model' }[m]} key={m} className="flex items-center gap-1.5"><input type="radio" name="ai-mode" data-testid={`ai-mode-${m}`} checked={mode === m} onChange={() => setMode(m)} />{label}</label>
               ))}
             </div>
 
             {mode === 'custom' && info && (
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Provider">
+                <Field title="The company or server that runs the model" label="Provider">
                   <select className="inp" data-testid="ai-provider" value={form.provider} onChange={(e) => { set({ provider: e.target.value as AiProviderId, baseUrl: undefined, apiVersion: undefined, region: undefined }); setSecrets({}); /* a key typed for one vendor never goes to another */ }}>
                     {view.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                   </select>
                 </Field>
-                <Field label={`Model (${info.modelHint})`}>
+                <Field title="The name of the model, as the provider writes it" label={`Model (${info.modelHint})`}>
                   <input className="inp" data-testid="ai-model" value={form.model} placeholder={info.modelHint} onChange={(e) => set({ model: e.target.value })} />
                 </Field>
                 {form.provider !== 'bedrock' && (
-                  <Field label={`Endpoint${info.needsBaseUrl ? '' : ' (optional)'}`}>
+                  <Field title="Where the model answers" label={`Endpoint${info.needsBaseUrl ? '' : ' (optional)'}`}>
                     <input className="inp" data-testid="ai-base-url" value={form.baseUrl ?? ''} placeholder={info.baseUrlHint} onChange={(e) => set({ baseUrl: e.target.value })} />
                   </Field>
                 )}
                 {info.fields.includes('apiVersion') && (
-                  <Field label="API version (empty = v1 API)">
+                  <Field title="The version of the provider's API to use" label="API version (empty = v1 API)">
                     <input className="inp" data-testid="ai-api-version" value={form.apiVersion ?? ''} placeholder="2024-10-21" onChange={(e) => set({ apiVersion: e.target.value || undefined })} />
                   </Field>
                 )}
                 {info.fields.includes('region') && (
-                  <Field label="AWS region">
+                  <Field title="The cloud region the model runs in" label="AWS region">
                     <input className="inp" data-testid="ai-region" value={form.region ?? ''} placeholder="us-east-1" onChange={(e) => set({ region: e.target.value || undefined })} />
                   </Field>
                 )}
@@ -128,14 +128,14 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
                   {secretInput('awsAccessKeyId', 'Or AWS access key id')}
                   {secretInput('awsSecretAccessKey', 'AWS secret access key')}
                 </>}
-                <Field label="How to ask for JSON">
+                <Field title="Change this only if the model answers in the wrong form" label="How to ask for JSON">
                   <select className="inp" data-testid="ai-json-mode" value={form.jsonMode ?? 'schema'} onChange={(e) => set({ jsonMode: e.target.value as AiSettingsInput['jsonMode'] })}>
                     <option value="schema">Structured output (recommended)</option>
                     <option value="json">JSON mode, schema in the prompt (older servers)</option>
                     <option value="prompt">Schema in the prompt only (any chat model)</option>
                   </select>
                 </Field>
-                <Field label="Reads images (visual review)">
+                <Field title="Whether the model can look at screenshots" label="Reads images (visual review)">
                   <select className="inp" data-testid="ai-vision" value={form.vision === undefined ? 'auto' : String(form.vision)} onChange={(e) => set({ vision: e.target.value === 'auto' ? undefined : e.target.value === 'true' })}>
                     <option value="auto">Automatic</option><option value="true">Yes</option><option value="false">No</option>
                   </select>
@@ -145,7 +145,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
             {mode === 'custom' && <p className="text-xs text-slate-500">Keys are stored encrypted and never shown again. Endpoints must be public https addresses unless the server allows a private host (AI_ALLOWED_HOSTS).</p>}
 
             <div className="flex gap-2 items-center">
-              <Btn variant="primary" data-testid="ai-save" onClick={() => void save()}>Save</Btn>
+              <Btn title="Use this for everyone in this workspace" variant="primary" data-testid="ai-save" onClick={() => void save()}>Save</Btn>
               {mode !== 'off' && <Btn data-testid="ai-test" onClick={() => void test()} title="Send one small question to check the key and model">Test connection</Btn>}
               {busy && <span className="text-xs text-slate-500">Working…</span>}
             </div>

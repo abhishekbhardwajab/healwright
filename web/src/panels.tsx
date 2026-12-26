@@ -151,7 +151,7 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="block w-20 h-12 object-cover object-top rounded-md" />
               </button>
             ) : (
-              <a href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer" className="shrink-0 self-start">
+              <a title="Open the picture in full size" href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer" className="shrink-0 self-start">
                 <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="w-20 h-12 object-cover object-top rounded-md border border-slate-200" />
               </a>
             ))}
@@ -181,28 +181,28 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
   const [custom, setCustom] = useState<SelectorCandidate>({ strategy: 'css', value: '', score: 50 });
   return (
     <Modal title={`Edit step: ${describeAction(action)}`} onClose={onClose}>
-      <Field label="Step name"><input className="inp" value={a.name ?? ''} placeholder={describeAction(a)} onChange={(e) => set({ name: e.target.value || undefined })} /></Field>
-      {a.type === 'navigate' && <Field label="URL"><input className="inp" value={a.url} onChange={(e) => set({ url: e.target.value })} /></Field>}
-      {a.type === 'fill' && !a.secretVariable && <Field label="Value (use ${name} for test data)"><input className="inp" value={a.value} onChange={(e) => set({ value: e.target.value })} /></Field>}
+      <Field title="Your own words for this step, shown in the list and in results" label="Step name"><input className="inp" value={a.name ?? ''} placeholder={describeAction(a)} onChange={(e) => set({ name: e.target.value || undefined })} /></Field>
+      {a.type === 'navigate' && <Field title="The page this step opens" label="URL"><input className="inp" value={a.url} onChange={(e) => set({ url: e.target.value })} /></Field>}
+      {a.type === 'fill' && !a.secretVariable && <Field title="What the step types into the field" label="Value (use ${name} for test data)"><input className="inp" value={a.value} onChange={(e) => set({ value: e.target.value })} /></Field>}
       {a.type === 'fill' && a.secretVariable && <p className="text-xs text-slate-600">Sensitive value. Read from env var <code>{a.secretVariable}</code> (or the in-memory vault for this session).</p>}
-      {a.type === 'press' && <Field label="Key (Playwright syntax, e.g. Enter, Control+a)"><input className="inp" value={a.key} onChange={(e) => set({ key: e.target.value })} /></Field>}
+      {a.type === 'press' && <Field title="The key or key combination to press" label="Key (Playwright syntax, e.g. Enter, Control+a)"><input className="inp" value={a.key} onChange={(e) => set({ key: e.target.value })} /></Field>}
       {a.type === 'swipe' && (
         <div className="flex gap-2">
-          <Field label="Direction"><select className="inp" value={a.direction} onChange={(e) => set({ direction: e.target.value })}>{['left', 'right', 'up', 'down'].map((k) => <option key={k}>{k}</option>)}</select></Field>
-          <Field label="Distance (px)"><input className="inp" type="number" min={10} value={a.distance} onChange={(e) => set({ distance: Math.max(10, Number(e.target.value)) })} /></Field>
+          <Field title="Which way the finger moves" label="Direction"><select className="inp" value={a.direction} onChange={(e) => set({ direction: e.target.value })}>{['left', 'right', 'up', 'down'].map((k) => <option key={k}>{k}</option>)}</select></Field>
+          <Field title="How far the finger moves" label="Distance (px)"><input className="inp" type="number" min={10} value={a.distance} onChange={(e) => set({ distance: Math.max(10, Number(e.target.value)) })} /></Field>
         </div>
       )}
-      {a.type === 'select' && <Field label="Option values (comma separated)"><input className="inp" value={a.values.join(',')} onChange={(e) => set({ values: e.target.value.split(',').map((s) => s.trim()) })} /></Field>}
+      {a.type === 'select' && <Field title="Which choices to pick in the list" label="Option values (comma separated)"><input className="inp" value={a.values.join(',')} onChange={(e) => set({ values: e.target.value.split(',').map((s) => s.trim()) })} /></Field>}
       {a.type === 'wait' && (
         <div className="flex gap-2">
-          <Field label="Wait for"><select className="inp" value={a.wait} onChange={(e) => set({ wait: e.target.value })}>{['timeout', 'loadState', 'url', 'elementVisible', 'elementHidden'].map((k) => <option key={k}>{k}</option>)}</select></Field>
-          {a.wait === 'timeout' && <Field label="ms"><input className="inp" type="number" value={a.ms ?? 1000} onChange={(e) => set({ ms: Number(e.target.value) })} /></Field>}
-          {a.wait === 'loadState' && <Field label="state"><select className="inp" value={a.loadState ?? 'load'} onChange={(e) => set({ loadState: e.target.value })}>{['load', 'domcontentloaded', 'networkidle'].map((k) => <option key={k}>{k}</option>)}</select></Field>}
-          {a.wait === 'url' && <Field label="URL regex"><input className="inp" value={a.urlPattern ?? ''} onChange={(e) => set({ urlPattern: e.target.value })} /></Field>}
+          <Field title="What has to happen before the next step" label="Wait for"><select className="inp" value={a.wait} onChange={(e) => set({ wait: e.target.value })}>{['timeout', 'loadState', 'url', 'elementVisible', 'elementHidden'].map((k) => <option key={k}>{k}</option>)}</select></Field>
+          {a.wait === 'timeout' && <Field title="How long to wait, in milliseconds" label="ms"><input className="inp" type="number" value={a.ms ?? 1000} onChange={(e) => set({ ms: Number(e.target.value) })} /></Field>}
+          {a.wait === 'loadState' && <Field title="How far the page must have loaded" label="state"><select className="inp" value={a.loadState ?? 'load'} onChange={(e) => set({ loadState: e.target.value })}>{['load', 'domcontentloaded', 'networkidle'].map((k) => <option key={k}>{k}</option>)}</select></Field>}
+          {a.wait === 'url' && <Field title="Carry on when the address matches this" label="URL regex"><input className="inp" value={a.urlPattern ?? ''} onChange={(e) => set({ urlPattern: e.target.value })} /></Field>}
         </div>
       )}
       {a.type === 'useFlow' && (
-        <Field label={`Values for "${a.flowName}" (name=value per line; fills \${name} inside the shared steps for this test only)`}>
+        <Field title="These values apply to this test only" label={`Values for "${a.flowName}" (name=value per line; fills \${name} inside the shared steps for this test only)`}>
           <textarea data-testid="flow-params" className="inp font-mono text-xs h-16" defaultValue={Object.entries(a.params ?? {}).map(([k, v]) => `${k}=${v}`).join('\n')}
             onBlur={(e) => { const params = Object.fromEntries(e.target.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1)]; })); set({ params: Object.keys(params).length ? params : undefined }); }} />
         </Field>
@@ -212,14 +212,14 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
       {a.type === 'mcp' && <McpFields value={a} onChange={(patch) => set(patch)} />}
       {a.type === 'snapshot' && (
         <div className="flex gap-3 items-end text-xs">
-          <Field label="Allowed difference (% of pixels)"><input data-testid="snapshot-max-diff" className="inp w-28" type="number" min={0} max={100} step={0.05} value={+(((a.maxDiffRatio ?? 0.001) * 100).toFixed(3))} onChange={(e) => set({ maxDiffRatio: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} /></Field>
-          <Field label="Colour tolerance (0-1)"><input className="inp w-24" type="number" min={0} max={1} step={0.05} value={a.colorThreshold ?? 0.1} onChange={(e) => set({ colorThreshold: Math.min(1, Math.max(0, Number(e.target.value))) })} /></Field>
-          {!a.target && <label className="flex items-center gap-1 mb-2"><input type="checkbox" checked={!!a.fullPage} onChange={(e) => set({ fullPage: e.target.checked || undefined })} /> Whole page (not just the viewport)</label>}
-          {!!a.masks?.length && <span className="mb-2 text-slate-500">{a.masks.length} masked area(s) <button className="text-red-600" onClick={() => set({ masks: undefined })}>clear</button></span>}
+          <Field title="How much of the picture may change before the step fails" label="Allowed difference (% of pixels)"><input data-testid="snapshot-max-diff" className="inp w-28" type="number" min={0} max={100} step={0.05} value={+(((a.maxDiffRatio ?? 0.001) * 100).toFixed(3))} onChange={(e) => set({ maxDiffRatio: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} /></Field>
+          <Field title="How different a pixel's colour must be to count as changed" label="Colour tolerance (0-1)"><input className="inp w-24" type="number" min={0} max={1} step={0.05} value={a.colorThreshold ?? 0.1} onChange={(e) => set({ colorThreshold: Math.min(1, Math.max(0, Number(e.target.value))) })} /></Field>
+          {!a.target && <label title="Compare everything, also what you have to scroll to" className="flex items-center gap-1 mb-2"><input type="checkbox" checked={!!a.fullPage} onChange={(e) => set({ fullPage: e.target.checked || undefined })} /> Whole page (not just the viewport)</label>}
+          {!!a.masks?.length && <span className="mb-2 text-slate-500">{a.masks.length} masked area(s) <button title="Compare the hidden areas again" className="text-red-600" onClick={() => set({ masks: undefined })}>clear</button></span>}
         </div>
       )}
       {t && (
-        <Field label="Locator (first = primary; others are fallbacks used by self-healing replay)">
+        <Field title="How the step finds its element. If the first way fails, the next is tried" label="Locator (first = primary; others are fallbacks used by self-healing replay)">
           <div className="space-y-1 max-h-48 overflow-auto">
             {t.selectors.map((s, i) => (
               <label key={i} className="flex items-center gap-2 text-xs">
@@ -241,13 +241,13 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
         </Field>
       )}
       <div className="flex gap-4 text-xs">
-        <Field label="Timeout (ms)"><input className="inp w-28" type="number" value={a.timeoutMs ?? ''} placeholder="default" onChange={(e) => set({ timeoutMs: e.target.value ? Number(e.target.value) : undefined })} /></Field>
-        <label className="flex items-center gap-1 mt-5"><input type="checkbox" checked={!!a.optional} onChange={(e) => set({ optional: e.target.checked })} /> Optional (failure does not fail the test)</label>
+        <Field title="How long this step may wait before it fails" label="Timeout (ms)"><input className="inp w-28" type="number" value={a.timeoutMs ?? ''} placeholder="default" onChange={(e) => set({ timeoutMs: e.target.value ? Number(e.target.value) : undefined })} /></Field>
+        <label title="If this step fails, the test goes on and can still pass" className="flex items-center gap-1 mt-5"><input type="checkbox" checked={!!a.optional} onChange={(e) => set({ optional: e.target.checked })} /> Optional (failure does not fail the test)</label>
         <label className="flex items-center gap-1 mt-5" title="Use for clean-up: delete what the test created, sign out, reset a setting"><input data-testid="step-always-toggle" type="checkbox" checked={!!a.always} onChange={(e) => set({ always: e.target.checked || undefined })} /> Always run, even after a failure (clean-up)</label>
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn variant="primary" onClick={() => onSave(a)}>Save step</Btn>
+        <Btn title="Keep the changes to this step" variant="primary" onClick={() => onSave(a)}>Save step</Btn>
       </div>
     </Modal>
   );
@@ -272,46 +272,46 @@ function ApiFields({ value: a, onChange }: { value: ApiAction; onChange: (patch:
   return (
     <div className="space-y-2" data-testid="api-fields">
       <div className="flex gap-1">
-        <select data-testid="api-method" className="inp !w-28" value={r.method} onChange={(e) => setReq({ method: e.target.value as HttpMethod })}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
-        <input data-testid="api-url" className="inp flex-1 font-mono text-xs" value={r.url} placeholder="https://app.example.com/api/orders/${orderId}" onChange={(e) => setReq({ url: e.target.value })} />
+        <select title="What kind of call: GET reads, POST sends" data-testid="api-method" className="inp !w-28" value={r.method} onChange={(e) => setReq({ method: e.target.value as HttpMethod })}>{METHODS.map((m) => <option key={m}>{m}</option>)}</select>
+        <input title="The address to call" data-testid="api-url" className="inp flex-1 font-mono text-xs" value={r.url} placeholder="https://app.example.com/api/orders/${orderId}" onChange={(e) => setReq({ url: e.target.value })} />
       </div>
-      <Field label="Headers (one per line, Name: value). Use ${secret.NAME} for tokens: read from the environment, never saved.">
+      <Field title="Extra information sent with the call, such as a token" label="Headers (one per line, Name: value). Use ${secret.NAME} for tokens: read from the environment, never saved.">
         <textarea data-testid="api-headers" className="inp font-mono text-xs h-14" value={headerText} placeholder="Authorization: Bearer ${secret.API_TOKEN}"
           onChange={(e) => { setHeaderText(e.target.value); setReq({ headers: parseHeaders(e.target.value) }); }} />
       </Field>
       {!['GET', 'HEAD'].includes(r.method) && (
         <Field label="Body">
-          <div className="flex gap-2 mb-1 text-xs">{(['json', 'form', 'text'] as const).map((t) => <label key={t} className="flex items-center gap-1"><input type="radio" checked={(r.bodyType ?? 'json') === t} onChange={() => setReq({ bodyType: t })} />{t}</label>)}</div>
-          <textarea data-testid="api-body" className="inp font-mono text-xs h-20" value={r.body ?? ''} placeholder={'{"quantity": 2}'} onChange={(e) => setReq({ body: e.target.value || undefined })} />
+          <div className="flex gap-2 mb-1 text-xs">{(['json', 'form', 'text'] as const).map((t) => <label title="How the body is written" key={t} className="flex items-center gap-1"><input type="radio" checked={(r.bodyType ?? 'json') === t} onChange={() => setReq({ bodyType: t })} />{t}</label>)}</div>
+          <textarea title="What to send" data-testid="api-body" className="inp font-mono text-xs h-20" value={r.body ?? ''} placeholder={'{"quantity": 2}'} onChange={(e) => setReq({ body: e.target.value || undefined })} />
         </Field>
       )}
-      <label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={r.withCookies !== false} onChange={(e) => setReq({ withCookies: e.target.checked ? undefined : false })} /> Send the page's cookies (call the API as the signed-in user)</label>
+      <label title="Call as the person who is signed in on the page" className="flex items-center gap-1 text-xs"><input type="checkbox" checked={r.withCookies !== false} onChange={(e) => setReq({ withCookies: e.target.checked ? undefined : false })} /> Send the page's cookies (call the API as the signed-in user)</label>
       <Field label="Checks (no checks = any status under 400 passes)">
         <div className="space-y-1">
           {a.asserts.map((c, i) => (
             <div key={i} className="flex gap-1 items-center" data-testid="api-check">
-              <select className="inp !w-24" value={c.kind} onChange={(e) => setAssert(i, { kind: e.target.value as ApiAssertion['kind'] })}>{API_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
-              {needsPath(c.kind) && <input className="inp !w-40 font-mono text-xs" placeholder={c.kind === 'json' ? 'data.items[0].id' : 'content-type'} value={c.path ?? ''} onChange={(e) => setAssert(i, { path: e.target.value })} />}
-              <select className="inp !w-32" value={c.op} onChange={(e) => setAssert(i, { op: e.target.value as ApiAssertion['op'] })}>{API_OPS.map((k) => <option key={k}>{k}</option>)}</select>
-              {!noValue(c.op) && <input className="inp flex-1 font-mono text-xs" placeholder="expected" value={c.expected ?? ''} onChange={(e) => setAssert(i, { expected: e.target.value })} />}
-              <button className="text-red-600 text-xs" onClick={() => onChange({ asserts: a.asserts.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="close" /></button>
+              <select title="What to look at in the answer" className="inp !w-24" value={c.kind} onChange={(e) => setAssert(i, { kind: e.target.value as ApiAssertion['kind'] })}>{API_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
+              {needsPath(c.kind) && <input title="Where the value is in the answer" className="inp !w-40 font-mono text-xs" placeholder={c.kind === 'json' ? 'data.items[0].id' : 'content-type'} value={c.path ?? ''} onChange={(e) => setAssert(i, { path: e.target.value })} />}
+              <select title="How to compare it" className="inp !w-32" value={c.op} onChange={(e) => setAssert(i, { op: e.target.value as ApiAssertion['op'] })}>{API_OPS.map((k) => <option key={k}>{k}</option>)}</select>
+              {!noValue(c.op) && <input title="The value you expect" className="inp flex-1 font-mono text-xs" placeholder="expected" value={c.expected ?? ''} onChange={(e) => setAssert(i, { expected: e.target.value })} />}
+              <button title="Remove this check" className="text-red-600 text-xs" onClick={() => onChange({ asserts: a.asserts.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="close" /></button>
             </div>
           ))}
-          <Btn data-testid="api-add-check" onClick={() => onChange({ asserts: [...a.asserts, { kind: 'json', path: '', op: 'exists' }] })}>+ Check</Btn>
+          <Btn title="Check something in the answer, such as a status or a value" data-testid="api-add-check" onClick={() => onChange({ asserts: [...a.asserts, { kind: 'json', path: '', op: 'exists' }] })}>+ Check</Btn>
         </div>
       </Field>
       <Field label="Save values for later steps (use them as ${name})">
         <div className="space-y-1">
           {extract.map((x, i) => (
             <div key={i} className="flex gap-1 items-center">
-              <input className="inp !w-32 font-mono text-xs" placeholder="orderId" value={x.variable} onChange={(e) => setExtract(i, { variable: e.target.value })} />
+              <input title="The name later steps use" className="inp !w-32 font-mono text-xs" placeholder="orderId" value={x.variable} onChange={(e) => setExtract(i, { variable: e.target.value })} />
               <span className="text-xs">from</span>
-              <select className="inp !w-24" value={x.from} onChange={(e) => setExtract(i, { from: e.target.value as ApiExtract['from'] })}>{['json', 'header', 'status', 'body'].map((k) => <option key={k}>{k}</option>)}</select>
-              {needsPath(x.from) && <input className="inp flex-1 font-mono text-xs" placeholder="data.id" value={x.path ?? ''} onChange={(e) => setExtract(i, { path: e.target.value })} />}
-              <button className="text-red-600 text-xs" onClick={() => onChange({ extract: extract.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="close" /></button>
+              <select title="What to take the value from" className="inp !w-24" value={x.from} onChange={(e) => setExtract(i, { from: e.target.value as ApiExtract['from'] })}>{['json', 'header', 'status', 'body'].map((k) => <option key={k}>{k}</option>)}</select>
+              {needsPath(x.from) && <input title="Where the value is in the answer" className="inp flex-1 font-mono text-xs" placeholder="data.id" value={x.path ?? ''} onChange={(e) => setExtract(i, { path: e.target.value })} />}
+              <button title="Stop saving this value" className="text-red-600 text-xs" onClick={() => onChange({ extract: extract.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="close" /></button>
             </div>
           ))}
-          <Btn onClick={() => onChange({ extract: [...extract, { variable: '', from: 'json', path: '' }] })}>+ Save a value</Btn>
+          <Btn title="Keep a value from the answer for a later step" onClick={() => onChange({ extract: [...extract, { variable: '', from: 'json', path: '' }] })}>+ Save a value</Btn>
         </div>
       </Field>
     </div>
@@ -333,24 +333,24 @@ export function AssertionFields({ value, onChange, hasTarget }: { value: { kind:
   return (
     <div className="space-y-2">
       <div className="flex gap-2">
-        <Field label="Assertion"><select data-testid="assert-kind" className="inp" value={value.kind} onChange={(e) => {
+        <Field title="What to check" label="Assertion"><select data-testid="assert-kind" className="inp" value={value.kind} onChange={(e) => {
           const kind = e.target.value as AssertionKind;
           const { expected, ...rest } = value;
           onChange(['visible', 'hidden', 'enabled', 'disabled', 'checked'].includes(kind) ? { ...rest, kind } : { ...value, kind });
         }}>{kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}</select></Field>
-        {value.kind === 'attribute' && <Field label="Attribute"><input className="inp" value={value.attribute ?? ''} onChange={(e) => onChange({ ...value, attribute: e.target.value })} /></Field>}
-        {needsExpected && <Field label="Expected"><input data-testid="assert-expected" className="inp" value={value.expected ?? ''} onChange={(e) => onChange({ ...value, expected: e.target.value })} /></Field>}
+        {value.kind === 'attribute' && <Field title="The attribute of the element to compare, such as href" label="Attribute"><input className="inp" value={value.attribute ?? ''} onChange={(e) => onChange({ ...value, attribute: e.target.value })} /></Field>}
+        {needsExpected && <Field title="What the page should show" label="Expected"><input data-testid="assert-expected" className="inp" value={value.expected ?? ''} onChange={(e) => onChange({ ...value, expected: e.target.value })} /></Field>}
       </div>
       <div className="flex gap-4 text-xs">
-        <label className="flex items-center gap-1"><input type="checkbox" checked={!!value.negate} onChange={(e) => onChange({ ...value, negate: e.target.checked })} /> Negate (not)</label>
-        {needsExpected && <label className="flex items-center gap-1"><input type="checkbox" checked={!!value.regex} onChange={(e) => onChange({ ...value, regex: e.target.checked })} /> Regex</label>}
+        <label title="Turn the check around: it passes when this is not so" className="flex items-center gap-1"><input type="checkbox" checked={!!value.negate} onChange={(e) => onChange({ ...value, negate: e.target.checked })} /> Negate (not)</label>
+        {needsExpected && <label title="Read the expected text as a pattern" className="flex items-center gap-1"><input type="checkbox" checked={!!value.regex} onChange={(e) => onChange({ ...value, regex: e.target.checked })} /> Regex</label>}
       </div>
     </div>
   );
 }
 
-export function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="block min-w-0 space-y-1 text-xs text-slate-600"><span>{label}</span>{children}</label>;
+export function Field({ label, title, children }: { label: string; /** What it does, shown on hover. */ title?: string; children: React.ReactNode }) {
+  return <label title={title} className="block min-w-0 space-y-1 text-xs text-slate-600"><span>{label}</span>{children}</label>;
 }
 
 export function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
@@ -381,7 +381,7 @@ export function CodePanel({ result, fallbackName, formats, format, onFormat, onP
     <div className="flex flex-col h-full">
       <div className="flex flex-wrap items-center gap-2 p-2 border-b border-slate-200">
         {formats.length > 0 && (
-          <label className="text-xs text-slate-600 flex items-center gap-1">Export as
+          <label title="The language and framework to show this test in" className="text-xs text-slate-600 flex items-center gap-1">Export as
             <select className="inp !w-auto" value={format} onChange={(e) => onFormat(e.target.value)} data-testid="code-format">
               {[...new Set(formats.map((f) => f.framework))].map((fw) => (
                 <optgroup key={fw} label={fw}>
@@ -391,8 +391,8 @@ export function CodePanel({ result, fallbackName, formats, format, onFormat, onP
             </select>
           </label>
         )}
-        <Btn onClick={() => { void navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy code'}</Btn>
-        <Btn onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download {fileName}</Btn>
+        <Btn title="Copy the code to paste somewhere else" onClick={() => { void navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy code'}</Btn>
+        <Btn title="Save the code as a file" onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download {fileName}</Btn>
         {onProject && <Btn data-testid="code-project" onClick={onProject} title="Feature file, step definitions, locators and helpers in Java, TypeScript or Python"><Icon name="export" /> Complete project…</Btn>}
         {current && current.id !== 'playwright-ts' && <span className="text-2xs text-slate-500">{current.framework} {current.version}. Whole folders with a pinned project file: <code>healwright export --format {current.id}</code></span>}
       </div>
@@ -446,7 +446,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
         {execution.device && <span data-testid="exec-device" className="text-2xs px-1.5 py-0.5 rounded-md bg-indigo-50 text-indigo-700" title="Device this run used"><Icon name="phone" /> {execution.device}</span>}
         {execution.attempt && execution.attempt > 1 && <span data-testid="exec-attempt" className="text-2xs px-1.5 rounded-md bg-amber-100 text-amber-800" title="Whole-test re-run after a failure">Attempt {execution.attempt}</span>}
         {execution.quarantined && <span data-testid="exec-quarantined" className="text-2xs px-1.5 rounded-md bg-slate-600 text-white" title="This test is quarantined: its failures do not fail CI builds or send alerts">Quarantined</span>}
-        {execution.status === 'running' && <Btn variant="danger" onClick={onStop}>Stop</Btn>}
+        {execution.status === 'running' && <Btn title="Stop this run now" variant="danger" onClick={onStop}>Stop</Btn>}
         {onBugReport && <Btn data-testid="write-bug" className="ml-auto" onClick={onBugReport} title="Steps to reproduce, expected vs actual, screenshot and errors, ready to file"><Icon name="bugs" /> Write bug report</Btn>}
       </div>
       {/* One tick per step, like the run strips on the Tests page. */}
@@ -466,11 +466,11 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       {execution.serverLogs && execution.status !== 'running' && <ServerLogsCard execution={execution} stepNames={actions.map((a) => a.name || describeAction(a))} />}
       {execution.data && (execution.data.rowLabel || Object.keys(execution.data.generated).length > 0) && (
         <details className="border border-slate-200 rounded-md p-2" data-testid="run-data" open={execution.status === 'failed'}>
-          <summary className="cursor-pointer text-xs text-slate-600">Test data{execution.data.rowLabel ? `: ${execution.data.rowLabel}` : ''} · seed <code data-testid="run-seed">{execution.data.seed}</code></summary>
+          <summary title="The generated values this run used" className="cursor-pointer text-xs text-slate-600">Test data{execution.data.rowLabel ? `: ${execution.data.rowLabel}` : ''} · seed <code data-testid="run-seed">{execution.data.seed}</code></summary>
           <table className="text-xs mt-1"><tbody>
             {Object.entries(execution.data.generated).map(([k, v]) => <tr key={k}><td className="pr-2 font-mono text-slate-500">{'${' + k + '}'}</td><td className="font-mono break-all">{v}</td></tr>)}
           </tbody></table>
-          {onRerunSameData && execution.status !== 'running' && <div className="mt-1"><Btn data-testid="rerun-same-data" onClick={onRerunSameData}>Re-run with the same data</Btn></div>}
+          {onRerunSameData && execution.status !== 'running' && <div className="mt-1"><Btn title="Repeat the run with exactly the values it used" data-testid="rerun-same-data" onClick={onRerunSameData}>Re-run with the same data</Btn></div>}
         </details>
       )}
       {execution.steps.some((s) => s.api) && <ApiResults execution={execution} actions={actions} />}
@@ -495,7 +495,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
         </tbody>
       </table>
       <details>
-        <summary className="cursor-pointer text-xs text-slate-600">Execution log ({execution.logs.length})</summary>
+        <summary title="What the browser did, line by line" className="cursor-pointer text-xs text-slate-600">Execution log ({execution.logs.length})</summary>
         <pre className="text-2xs bg-code text-code-text p-2 rounded-md max-h-64 overflow-auto whitespace-pre-wrap">
           {execution.logs.map((l) => `${new Date(l.ts).toLocaleTimeString()} ${l.level.toUpperCase()} ${l.message}`).join('\n')}
         </pre>
@@ -534,7 +534,7 @@ function ApiResults({ execution, actions }: { execution: Execution; actions: Act
         const r = s.api!;
         return (
           <details key={s.actionId} open={s.status === 'failed'} data-testid="api-result" className="text-xs">
-            <summary className="cursor-pointer">
+            <summary title="Show what was sent and what came back" className="cursor-pointer">
               <b>Step {s.index + 1}</b> <code>{r.method} {r.url}</code> {r.status !== undefined && <span className={r.status < 400 ? 'text-emerald-700' : 'text-red-700'}>{r.status} {r.statusText}</span>} {r.durationMs !== undefined && <span className="text-slate-500">{r.durationMs} ms</span>}
               {actions[s.index]?.name && <span className="text-slate-500"> · {actions[s.index].name}</span>}
             </summary>
@@ -572,7 +572,7 @@ function VisualReviews({ execution, actions, onApprove }: { execution: Execution
         const img = (label: string, src?: string) => src && (
           <figure className="flex-1 min-w-0">
             <figcaption className="text-2xs text-slate-500">{label}</figcaption>
-            <a href={`/artifacts/${src}`} target="_blank" rel="noreferrer"><img src={`/artifacts/${src}`} alt={`${label} for step ${s.index + 1}`} className="border rounded-md max-h-48 w-full object-contain bg-white" /></a>
+            <a title="Open the picture in full size" href={`/artifacts/${src}`} target="_blank" rel="noreferrer"><img src={`/artifacts/${src}`} alt={`${label} for step ${s.index + 1}`} className="border rounded-md max-h-48 w-full object-contain bg-white" /></a>
           </figure>
         );
         return (
@@ -596,7 +596,7 @@ function VisualReviews({ execution, actions, onApprove }: { execution: Execution
             {(v.status === 'changed' || v.status === 'missing') && (
               v.approved
                 ? <div className="text-xs text-emerald-700" data-testid="visual-approved">✓ Approved as the new {v.browser} baseline</div>
-                : onApprove && <Btn data-testid="approve-snapshot" onClick={() => onApprove(s.index)}>Approve as new baseline</Btn>
+                : onApprove && <Btn title="From now on, compare with this picture" data-testid="approve-snapshot" onClick={() => onApprove(s.index)}>Approve as new baseline</Btn>
             )}
           </div>
         );
@@ -613,7 +613,7 @@ function HealProposals({ execution, actions, onDecide, onAcceptAll }: { executio
       <div className="flex items-center gap-2">
         <span className="font-medium text-violet-900">Locator fixes found during this run ({props.length})</span>
         <div className="flex-1" />
-        {pending > 1 && onAcceptAll && <Btn data-testid="heal-accept-all" onClick={onAcceptAll}>Accept all</Btn>}
+        {pending > 1 && onAcceptAll && <Btn title="Save every suggested fix in the test" data-testid="heal-accept-all" onClick={onAcceptAll}>Accept all</Btn>}
       </div>
       <p className="text-2xs text-violet-800">Accepting saves the new locator as the step's primary (old ones stay as fallbacks) and updates the generated code. Check each one: a healed locator can hide a real bug.</p>
       {props.map((p) => {
@@ -633,8 +633,8 @@ function HealProposals({ execution, actions, onDecide, onAcceptAll }: { executio
             {p.heldForReview && p.status === 'pending' && <div className="text-amber-800" data-testid="heal-held">Not applied automatically: {p.heldForReview}</div>}
             <div className="flex gap-2">
               {p.status === 'pending' && onDecide ? (<>
-                <Btn variant="primary" data-testid="heal-accept" onClick={() => onDecide(p, true)}>Accept</Btn>
-                <Btn data-testid="heal-reject" onClick={() => onDecide(p, false)}>Reject</Btn>
+                <Btn title="Save this fix in the test" variant="primary" data-testid="heal-accept" onClick={() => onDecide(p, true)}>Accept</Btn>
+                <Btn title="Keep the test as it was" data-testid="heal-reject" onClick={() => onDecide(p, false)}>Reject</Btn>
               </>) : <span className={p.status === 'accepted' ? 'text-emerald-700' : 'text-slate-500'} data-testid="heal-status">{p.status}</span>}
             </div>
           </div>
@@ -654,18 +654,18 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
   const bad = proposal?.operations.some((o) => o.error);
   if (!enabled) return (
     <div className="p-4 text-sm text-slate-600 space-y-2" data-testid="ai-panel">
-      <p><b>AI is not set up for this workspace.</b> A workspace owner can pick a provider and model (Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock, Ollama…) on the <a className="underline" href="#/ai">AI model</a> page, or the studio can be started with a provider key (see docs/AI-PROVIDERS.md).</p>
+      <p><b>AI is not set up for this workspace.</b> A workspace owner can pick a provider and model (Anthropic, OpenAI, Azure OpenAI, Gemini, Bedrock, Ollama…) on the <a title="Choose which AI model this workspace uses" className="underline" href="#/ai">AI model</a> page, or the studio can be started with a provider key (see docs/AI-PROVIDERS.md).</p>
     </div>
   );
   return (
     <div className="flex flex-col h-full" data-testid="ai-panel">
       <div className="p-3 space-y-2 border-b border-slate-200">
         <label className="text-xs text-slate-600" htmlFor="ai-instruction">Describe the change you want ({model})</label>
-        <textarea id="ai-instruction" data-testid="ai-instruction" className="inp h-20 font-sans" value={text} maxLength={4000}
+        <textarea title="Say in your own words what should change" id="ai-instruction" data-testid="ai-instruction" className="inp h-20 font-sans" value={text} maxLength={4000}
           placeholder={'e.g. "Use a variable for the username, drop the Remember me step and check the heading says Welcome"'}
           onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) onAsk(text); }} />
         <div className="flex gap-2 items-center">
-          <Btn variant="primary" data-testid="ai-ask" disabled={busy || !text.trim()} onClick={() => onAsk(text)}>{busy ? 'Thinking…' : 'Propose change'}</Btn>
+          <Btn title="AI suggests new steps. Nothing changes until you accept" variant="primary" data-testid="ai-ask" disabled={busy || !text.trim()} onClick={() => onAsk(text)}>{busy ? 'Thinking…' : 'Propose change'}</Btn>
           <span className="text-2xs text-slate-500">Nothing is saved until you accept the diff.</span>
         </div>
       </div>
@@ -682,8 +682,8 @@ export function AiPanel({ enabled, model, busy, proposal, onAsk, onAccept, onRej
             </ul>
             {proposal.notes.length > 0 && <div className="text-amber-800 bg-amber-50 rounded-md p-1">{proposal.notes.map((n, i) => <div key={i}>• {n}</div>)}</div>}
             <div className="flex gap-2">
-              <Btn variant="primary" data-testid="ai-accept" disabled={bad} title={bad ? 'Some operations are invalid' : undefined} onClick={onAccept}>Accept change</Btn>
-              <Btn data-testid="ai-reject" onClick={onReject}>Reject</Btn>
+              <Btn variant="primary" data-testid="ai-accept" disabled={bad} title={bad ? 'Some operations are invalid' : 'Put these changes in the test'} onClick={onAccept}>Accept change</Btn>
+              <Btn title="Throw the suggestion away" data-testid="ai-reject" onClick={onReject}>Reject</Btn>
             </div>
           </div>
           <div className="flex-1 min-h-[260px] border-t border-slate-200" data-testid="ai-diff">

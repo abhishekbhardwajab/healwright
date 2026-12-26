@@ -59,19 +59,19 @@ export function FlowsPage({ workspace, tests, draft, refreshKey, onOpenTest, onU
                 <span className="text-xs text-slate-500">{f.steps} step(s)</span>
                 {f.params.length > 0 && <span className="text-xs text-slate-500">· fills {f.params.map((p) => '${' + p + '}').join(', ')}</span>}
                 <div className="flex-1" />
-                <Btn onClick={() => onOpenTest(f.id)}>Open and edit</Btn>
+                <Btn title="Change these steps in the Recorder" onClick={() => onOpenTest(f.id)}>Open and edit</Btn>
                 {canEdit && <UseButton flow={f} draft={draft} onUse={onUse} />}
               </div>
               <div className="flex flex-wrap items-center gap-4 mt-2 text-xs text-slate-600">
                 <label className="flex items-center gap-1" title="After these steps pass, keep the browser's sign-in and let later tests in the same run start from it">
-                  <input data-testid="flow-reuse" type="checkbox" disabled={!canEdit} checked={f.reuseSession} onChange={(e) => void act(() => flowsApi.update(f.id, { reuseSession: e.target.checked }))()} /> Reuse sign-in for
+                  <input title="Later tests start signed in instead of signing in again" data-testid="flow-reuse" type="checkbox" disabled={!canEdit} checked={f.reuseSession} onChange={(e) => void act(() => flowsApi.update(f.id, { reuseSession: e.target.checked }))()} /> Reuse sign-in for
                 </label>
-                <select className="inp !w-24 !py-0" disabled={!canEdit || !f.reuseSession} value={f.sessionTtlMinutes ?? 15} onChange={(e) => void act(() => flowsApi.update(f.id, { sessionTtlMinutes: Number(e.target.value) }))()}>
+                <select title="| !f.reuseSession}|How long a saved sign-in may be used" className="inp !w-24 !py-0" disabled={!canEdit || !f.reuseSession} value={f.sessionTtlMinutes ?? 15} onChange={(e) => void act(() => flowsApi.update(f.id, { sessionTtlMinutes: Number(e.target.value) }))()}>
                   {[5, 15, 30, 60, 240].map((m) => <option key={m} value={m}>{m} min</option>)}
                 </select>
-                <span>Used by: {f.usedBy.length ? f.usedBy.map((u, i) => <span key={u.id}>{i ? ', ' : ''}<button className="text-indigo-700 underline" onClick={() => onOpenTest(u.id)}>{u.name}</button></span>) : <i>no tests yet</i>}</span>
+                <span>Used by: {f.usedBy.length ? f.usedBy.map((u, i) => <span key={u.id}>{i ? ', ' : ''}<button title="Open this test" className="text-indigo-700 underline" onClick={() => onOpenTest(u.id)}>{u.name}</button></span>) : <i>no tests yet</i>}</span>
                 <div className="flex-1" />
-                {canEdit && <Btn disabled={f.usedBy.length > 0} title={f.usedBy.length ? 'Remove it from the tests that use it first' : ''} onClick={act(() => flowsApi.update(f.id, { shared: false }), `"${f.name}" is a normal test again`)}>Stop sharing</Btn>}
+                {canEdit && <Btn disabled={f.usedBy.length > 0} title={f.usedBy.length ? 'Remove it from the tests that use it first' : 'Make it a normal test again'} onClick={act(() => flowsApi.update(f.id, { shared: false }), `"${f.name}" is a normal test again`)}>Stop sharing</Btn>}
               </div>
             </div>
           ))}
@@ -93,11 +93,11 @@ function UseButton({ flow, draft, onUse }: { flow: FlowSummary; draft?: { id?: s
   const [open, setOpen] = useState(false);
   const [params, setParams] = useState<Record<string, string>>({});
   if (!draft || draft.id === flow.id) return null;
-  if (!open) return <Btn data-testid="flow-use" variant="primary" onClick={() => (flow.params.length ? setOpen(true) : onUse(flow, {}))}>Add to “{draft.name || 'this test'}”</Btn>;
+  if (!open) return <Btn title="Insert these steps at the end of the open test" data-testid="flow-use" variant="primary" onClick={() => (flow.params.length ? setOpen(true) : onUse(flow, {}))}>Add to “{draft.name || 'this test'}”</Btn>;
   return (
     <span className="flex items-center gap-1">
-      {flow.params.map((p) => <input key={p} className="inp !w-32" placeholder={`${p} (${flow.variables[p] ?? 'default'})`} value={params[p] ?? ''} onChange={(e) => setParams({ ...params, [p]: e.target.value })} />)}
-      <Btn variant="primary" onClick={() => { onUse(flow, Object.fromEntries(Object.entries(params).filter(([, v]) => v !== ''))); setOpen(false); }}>Add</Btn>
+      {flow.params.map((p) => <input title={`Value for ${p} in this test. Empty uses the usual one`} key={p} className="inp !w-32" placeholder={`${p} (${flow.variables[p] ?? 'default'})`} value={params[p] ?? ''} onChange={(e) => setParams({ ...params, [p]: e.target.value })} />)}
+      <Btn title="Add these shared steps to the test" variant="primary" onClick={() => { onUse(flow, Object.fromEntries(Object.entries(params).filter(([, v]) => v !== ''))); setOpen(false); }}>Add</Btn>
     </span>
   );
 }
@@ -123,12 +123,12 @@ function ExtractBox({ tests, draft, onDone, onError }: { tests: TestListItem[]; 
     <div className="card p-4 space-y-2" data-testid="flow-extract">
       <div className="font-medium text-sm">Make shared steps from a test</div>
       <div className="flex flex-wrap items-end gap-2">
-        <Field label="Test"><select data-testid="extract-test" className="inp !w-56" value={testId} onChange={(e) => setTestId(e.target.value)}><option value="">choose…</option>{tests.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
-        <Field label="From step"><input data-testid="extract-from" className="inp !w-16" type="number" min={1} max={t?.actions.length ?? 1} value={from} onChange={(e) => setFrom(Number(e.target.value))} /></Field>
-        <Field label="to step"><input data-testid="extract-to" className="inp !w-16" type="number" min={from} max={t?.actions.length ?? 1} value={to} onChange={(e) => setTo(Number(e.target.value))} /></Field>
-        <Field label="Name"><input data-testid="extract-name" className="inp !w-44" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <label className="text-xs flex items-center gap-1.5 pb-1.5"><input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} /> Reuse sign-in</label>
-        <Btn data-testid="extract-go" variant="primary" disabled={!t || !name.trim()} onClick={async () => {
+        <Field title="The test that has the steps you want to share" label="Test"><select data-testid="extract-test" className="inp !w-56" value={testId} onChange={(e) => setTestId(e.target.value)}><option value="">choose…</option>{tests.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+        <Field title="The first step to share" label="From step"><input data-testid="extract-from" className="inp !w-16" type="number" min={1} max={t?.actions.length ?? 1} value={from} onChange={(e) => setFrom(Number(e.target.value))} /></Field>
+        <Field title="The last step to share" label="to step"><input data-testid="extract-to" className="inp !w-16" type="number" min={from} max={t?.actions.length ?? 1} value={to} onChange={(e) => setTo(Number(e.target.value))} /></Field>
+        <Field title="What the shared steps are called, such as Log in" label="Name"><input data-testid="extract-name" className="inp !w-44" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <label title="Sign in once and start later tests signed in" className="text-xs flex items-center gap-1.5 pb-1.5"><input type="checkbox" checked={reuse} onChange={(e) => setReuse(e.target.checked)} /> Reuse sign-in</label>
+        <Btn title="Turn these steps into one block that many tests can use" data-testid="extract-go" variant="primary" disabled={!t || !name.trim()} onClick={async () => {
           onError(null);
           try { const r = await flowsApi.extract(t!.id, from - 1, to - 1, name, reuse); onDone(`Created "${r.flow.name}" from ${r.steps.length} step(s); "${t!.name}" now uses it`); setTestId(''); }
           catch (e) { onError((e as Error).message); }

@@ -139,7 +139,7 @@ export function RecordPage({ s, testId }: { s: Shared; testId?: string }) {
               <legend className="mb-2 text-sm font-semibold text-slate-900">What should keep working?</legend>
               <div className="grid gap-2 sm:grid-cols-2">
                 {RECIPES.map((r) => (
-                  <label key={r.id} className={`card flex cursor-pointer items-center gap-3 p-3.5 text-sm font-medium ${recipe?.id === r.id ? 'border-indigo-500 bg-indigo-50 text-indigo-900' : 'text-slate-800 hover:border-slate-400'}`}>
+                  <label title={r.label} key={r.id} className={`card flex cursor-pointer items-center gap-3 p-3.5 text-sm font-medium ${recipe?.id === r.id ? 'border-indigo-500 bg-indigo-50 text-indigo-900' : 'text-slate-800 hover:border-slate-400'}`}>
                     <input type="radio" name="recipe" value={r.id} data-testid={`recipe-${r.id}`} checked={recipe?.id === r.id} onChange={() => { setRecipe(r); setName(''); }} />
                     <Icon name={r.icon} size={18} /> {r.label}
                   </label>
@@ -147,17 +147,17 @@ export function RecordPage({ s, testId }: { s: Shared; testId?: string }) {
               </div>
             </fieldset>
           )}
-          <label className="block space-y-1.5"><span className="text-sm font-semibold text-slate-900">On which website?</span>
+          <label title="The address you type in your browser" className="block space-y-1.5"><span className="text-sm font-semibold text-slate-900">On which website?</span>
             <input className="inp !h-10 !text-sm" data-testid="record-url" placeholder="example.com" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
-          <Btn variant="primary" type="submit" className="!h-10 !px-5 !text-sm" data-testid="record-start" disabled={busy || !url.trim() || !recipe}>{busy ? 'Opening the browser…' : 'Open the browser'}</Btn>
+          <Btn title="Opens the website here, so you can show us" variant="primary" type="submit" className="!h-10 !px-5 !text-sm" data-testid="record-start" disabled={busy || !url.trim() || !recipe}>{busy ? 'Opening the browser…' : 'Open the browser'}</Btn>
         </form>
       </div>
     );
   }
 
   const option = (on: boolean, label: React.ReactNode, onPick: () => void, testid: string) => (
-    <label className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-2.5 text-sm ${on ? 'border-indigo-500 bg-indigo-50 text-indigo-900' : 'border-slate-200 text-slate-800 hover:border-slate-400'}`}>
+    <label title="This is how the check knows that it worked" className={`flex cursor-pointer items-start gap-2.5 rounded-md border p-2.5 text-sm ${on ? 'border-indigo-500 bg-indigo-50 text-indigo-900' : 'border-slate-200 text-slate-800 hover:border-slate-400'}`}>
       <input type="radio" name="worked" className="mt-0.5" checked={on} onChange={onPick} data-testid={testid} /><span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
     </label>
   );
@@ -181,8 +181,8 @@ export function RecordPage({ s, testId }: { s: Shared; testId?: string }) {
                 <Steps actions={actions} />
               </div>
               <div className="flex flex-wrap gap-2">
-                <Btn variant="primary" className="!h-10 !px-5 !text-sm" data-testid="record-done" disabled={busy || actions.length < 1} onClick={() => void done()}>I am done</Btn>
-                <Btn className="!h-10 !text-sm" disabled={busy} onClick={() => void startOver()}>Start over</Btn>
+                <Btn title="Next we ask how to tell that it worked" variant="primary" className="!h-10 !px-5 !text-sm" data-testid="record-done" disabled={busy || actions.length < 1} onClick={() => void done()}>I am done</Btn>
+                <Btn title="Forget what you did and begin again" className="!h-10 !text-sm" disabled={busy} onClick={() => void startOver()}>Start over</Btn>
               </div>
             </>
           )}
@@ -194,23 +194,23 @@ export function RecordPage({ s, testId }: { s: Shared; testId?: string }) {
                 {ideas.map((i, n) => <div key={i.text}>{option(choice.kind === 'idea' && choice.i === n, i.kind === 'text' ? <>The page says “{i.text}”</> : <>{plainCheck({ kind: 'visible' }, i.target)}</>, () => setChoice({ kind: 'idea', i: n }), `worked-idea-${n}`)}</div>)}
                 {picked && option(choice.kind === 'pick', picked.text ? <>The page says “{picked.text.slice(0, 120)}”</> : plainCheck({ kind: 'visible' }, picked.target), () => setChoice({ kind: 'pick' }), 'worked-pick')}
                 {option(choice.kind === 'words', 'The page shows these words:', () => setChoice({ kind: 'words' }), 'worked-words')}
-                {choice.kind === 'words' && <input className="inp !h-9 !text-sm" autoFocus aria-label="Words the page shows" data-testid="worked-text" placeholder="Thank you for your message" value={words} onChange={(e) => setWords(e.target.value)} />}
+                {choice.kind === 'words' && <input title="The check passes when the page shows these words" className="inp !h-9 !text-sm" autoFocus aria-label="Words the page shows" data-testid="worked-text" placeholder="Thank you for your message" value={words} onChange={(e) => setWords(e.target.value)} />}
                 {option(choice.kind === 'none', 'Nothing special. It is enough that every step can be done', () => setChoice({ kind: 'none' }), 'worked-none')}
-                <Btn onClick={() => void act(async () => { await api.mode(sid.current!, mode === 'assert' ? 'paused' : 'assert'); })} data-testid="worked-point"><Icon name="target" /> {mode === 'assert' ? 'Cancel. Do not point at anything' : 'Point at something in the browser'}</Btn>
+                <Btn title="Click the part of the page that shows it worked" onClick={() => void act(async () => { await api.mode(sid.current!, mode === 'assert' ? 'paused' : 'assert'); })} data-testid="worked-point"><Icon name="target" /> {mode === 'assert' ? 'Cancel. Do not point at anything' : 'Point at something in the browser'}</Btn>
                 {mode === 'assert' && <p role="status" className="text-sm text-indigo-700">Click the thing in the browser that should be there every time.</p>}
               </fieldset>
-              <label className="block space-y-1.5"><span className="text-sm font-semibold text-slate-900">Name of this check</span>
+              <label title="What you want to call this check" className="block space-y-1.5"><span className="text-sm font-semibold text-slate-900">Name of this check</span>
                 <input className="inp !h-9 !text-sm" data-testid="check-name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
               </label>
               {hasPassword && s.on('remember') && (
-                <label className="card flex cursor-pointer items-start gap-2.5 p-3 text-sm text-slate-800">
+                <label title="Without it, the check asks you for the password each time" className="card flex cursor-pointer items-start gap-2.5 p-3 text-sm text-slate-800">
                   <input type="checkbox" className="mt-0.5" data-testid="remember-password" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
                   <span>Remember the password for this check<span className="mt-0.5 block text-xs text-slate-600">Stored encrypted and only typed into the same website. Everyone who can edit this workspace can run the check with it. Without this, the check stops working when healwright restarts.</span></span>
                 </label>
               )}
               <div className="flex flex-wrap gap-2">
-                <Btn variant="primary" className="!h-10 !px-5 !text-sm" data-testid="check-save" disabled={busy || !ready} onClick={() => void save()}>{phase === 'saving' ? 'Saving…' : 'Save and try it'}</Btn>
-                <Btn className="!h-10 !text-sm" disabled={busy} onClick={() => void back()}>Back, I was not done</Btn>
+                <Btn title="Save the check and run it once" variant="primary" className="!h-10 !px-5 !text-sm" data-testid="check-save" disabled={busy || !ready} onClick={() => void save()}>{phase === 'saving' ? 'Saving…' : 'Save and try it'}</Btn>
+                <Btn title="Go back to the website and carry on" className="!h-10 !text-sm" disabled={busy} onClick={() => void back()}>Back, I was not done</Btn>
               </div>
             </>
           )}

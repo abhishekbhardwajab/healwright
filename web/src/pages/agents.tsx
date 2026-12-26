@@ -68,7 +68,7 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
       <section className="card p-4 space-y-2">
         <div className="flex items-center gap-2">
           <h2 className="font-medium text-slate-800 mr-auto">Agents under test</h2>
-          {owner && <Btn variant="primary" data-testid="add-agent" onClick={() => setEditTarget('new')}>+ Add agent</Btn>}
+          {owner && <Btn title="Connect a chat agent to test" variant="primary" data-testid="add-agent" onClick={() => setEditTarget('new')}>+ Add agent</Btn>}
         </div>
         {data && !data.targets.length && <p className="text-sm text-slate-500">No agents yet. {owner ? 'Add one: a Copilot Studio agent (Direct Line secret or token endpoint), an OpenAI-compatible endpoint, or any JSON chat API.' : 'A workspace owner adds them.'}</p>}
         <ul className="divide-y divide-slate-100">
@@ -77,9 +77,9 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
               <span className="font-medium">{t.name}</span>
               <span className="text-xs text-slate-500">{KIND[t.kind]}{t.hasSecret ? ` · secret ${t.secretHint ?? 'saved'}` : ''}</span>
               <span className="flex-1" />
-              {canEdit && <Btn data-testid="try-agent" onClick={() => setTryTarget(t)}>Try a message</Btn>}
-              {owner && <Btn onClick={() => setEditTarget(t)}>Edit</Btn>}
-              {owner && <Btn variant="ghost" onClick={() => confirm(`Remove ${t.name}?`) && act(agentsApi.removeTarget(workspace.id, t.id))}>Remove</Btn>}
+              {canEdit && <Btn title="Say something to the agent and read its answer" data-testid="try-agent" onClick={() => setTryTarget(t)}>Try a message</Btn>}
+              {owner && <Btn title="Change how to reach this agent" onClick={() => setEditTarget(t)}>Edit</Btn>}
+              {owner && <Btn title="Disconnect this agent" variant="ghost" onClick={() => confirm(`Remove ${t.name}?`) && act(agentsApi.removeTarget(workspace.id, t.id))}>Remove</Btn>}
             </li>
           ))}
         </ul>
@@ -89,7 +89,7 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
         <div className="flex items-center gap-2">
           <h2 className="font-medium text-slate-800 mr-auto">Test suites (golden sets)</h2>
           {canEdit && <Btn data-testid="new-redteam" title="Prompt injection, private data, harmful help, abuse, bias and hallucination checks for this agent" onClick={() => setRedTeam(true)}><Icon name="shield" /> Red-team suite</Btn>}
-          {canEdit && <Btn variant="primary" data-testid="new-suite" onClick={() => setEditSuite('new')}>+ New suite</Btn>}
+          {canEdit && <Btn title="Write questions and the answers you expect" variant="primary" data-testid="new-suite" onClick={() => setEditSuite('new')}>+ New suite</Btn>}
         </div>
         {data && !data.suites.length && <p className="text-sm text-slate-500">No suites yet. A suite is a list of conversations with what each reply must say and do. Start from the example, or import a spreadsheet of questions and expected answers (CSV).</p>}
         <table className="w-full text-sm">
@@ -97,11 +97,11 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
             {data?.suites.map((s) => (
               <tr key={s.id} className="border-t border-slate-100" data-testid="suite-row">
                 <td className="py-1.5"><div className="font-medium">{s.name}</div><div className="text-xs text-slate-500">{s.caseCount} cases{s.settings.repeat > 1 ? ` × ${s.settings.repeat} runs` : ''}{s.description ? ` · ${s.description}` : ''}</div></td>
-                <td className="text-xs">{s.lastRun ? <button className="flex items-center gap-1" onClick={() => setOpenRun(s.lastRun!.id)}><RunBadge status={s.lastRun.status} /> <span className="text-slate-500">{pct(s.lastRun.summary.passRate)} · {ago(s.lastRun.startedAt)}</span></button> : <span className="text-slate-500">never run</span>}</td>
+                <td className="text-xs">{s.lastRun ? <button title="Open the last run" className="flex items-center gap-1" onClick={() => setOpenRun(s.lastRun!.id)}><RunBadge status={s.lastRun.status} /> <span className="text-slate-500">{pct(s.lastRun.summary.passRate)} · {ago(s.lastRun.startedAt)}</span></button> : <span className="text-slate-500">never run</span>}</td>
                 <td className="text-right space-x-1 whitespace-nowrap">
-                  {canEdit && <Btn variant="primary" data-testid="run-suite" disabled={!data.targets.length} title={data.targets.length ? '' : 'Add an agent first'} onClick={() => setRunOf(s)}><Icon name="play" /> Run</Btn>}
-                  {canEdit && <Btn onClick={() => agentsApi.suite(workspace.id, s.id).then(setEditSuite).catch((e) => setError(e.message))}>Edit</Btn>}
-                  {canEdit && <Btn onClick={() => confirm(`Delete ${s.name} and its runs?`) && act(agentsApi.removeSuite(workspace.id, s.id))}>Delete</Btn>}
+                  {canEdit && <Btn variant="primary" data-testid="run-suite" disabled={!data.targets.length} title={data.targets.length ? 'Ask an agent these questions and score its answers' : 'Add an agent first'} onClick={() => setRunOf(s)}><Icon name="play" /> Run</Btn>}
+                  {canEdit && <Btn title="Change the questions and checks" onClick={() => agentsApi.suite(workspace.id, s.id).then(setEditSuite).catch((e) => setError(e.message))}>Edit</Btn>}
+                  {canEdit && <Btn title="Delete these questions and their runs" onClick={() => confirm(`Delete ${s.name} and its runs?`) && act(agentsApi.removeSuite(workspace.id, s.id))}>Delete</Btn>}
                 </td>
               </tr>
             ))}
@@ -141,7 +141,7 @@ function RunRow({ r, onOpen, onCancel }: { r: AgentRunListItem; onOpen: () => vo
       <td className="text-xs text-slate-600">{Object.entries(s.scores).map(([k, v]) => `${SCORE_LABEL[k] ?? k} ${pct(v?.avg)}`).join(' · ')}</td>
       <td className="text-xs text-slate-500">p95 {s.p95LatencyMs} ms</td>
       <td className="text-xs text-slate-500">{ago(r.startedAt)}</td>
-      <td className="text-right">{onCancel && <Btn onClick={(e) => { e.stopPropagation(); onCancel(); }}>Stop</Btn>}</td>
+      <td className="text-right">{onCancel && <Btn title="Stop this run now" onClick={(e) => { e.stopPropagation(); onCancel(); }}>Stop</Btn>}</td>
     </tr>
   );
 }
@@ -158,8 +158,8 @@ function TargetDialog({ ws, target, onClose, onSaved }: { ws: string; target: Pu
   };
   return (
     <Modal title={target ? `Edit ${target.name}` : 'Add an agent to test'} onClose={onClose}>
-      <Field label="Name"><input className={input} data-testid="agent-name" value={f.name ?? ''} onChange={(e) => set({ name: e.target.value })} placeholder="HR assistant (test environment)" /></Field>
-      <Field label="How to reach it">
+      <Field title="What your team calls this agent" label="Name"><input className={input} data-testid="agent-name" value={f.name ?? ''} onChange={(e) => set({ name: e.target.value })} placeholder="HR assistant (test environment)" /></Field>
+      <Field title="How healwright talks to the agent" label="How to reach it">
         <select className={input} data-testid="agent-kind" value={f.kind} onChange={(e) => set({ kind: e.target.value as AgentTargetInput['kind'] })}>
           <option value="directline">Copilot Studio or Azure Bot (Direct Line)</option>
           <option value="openai">OpenAI-compatible chat endpoint</option>
@@ -168,33 +168,33 @@ function TargetDialog({ ws, target, onClose, onSaved }: { ws: string; target: Pu
       </Field>
       {f.kind === 'directline' && <>
         <p className="text-xs text-slate-500">Copilot Studio: Settings › Security › Web channel security gives a Direct Line secret. Agents without authentication also have a token endpoint (Channels › Mobile app) that works without a secret. To see topics and variables, the agent must send diagnostics (see the guide).</p>
-        <Field label="Token endpoint (optional)"><input className={input} data-testid="agent-token-endpoint" value={f.directLine?.tokenEndpoint ?? ''} onChange={(e) => set({ directLine: { ...f.directLine, tokenEndpoint: e.target.value } })} placeholder="https://….environment.api.powerplatform.com/powervirtualagents/botsbyschema/…/directline/token?api-version=2022-03-01-preview" /></Field>
-        <Field label="Direct Line domain (optional)"><input className={input} data-testid="agent-domain" value={f.directLine?.domain ?? ''} onChange={(e) => set({ directLine: { ...f.directLine, domain: e.target.value } })} placeholder="https://directline.botframework.com/v3/directline" /></Field>
+        <Field title="Copy it from the agent's settings in Copilot Studio" label="Token endpoint (optional)"><input className={input} data-testid="agent-token-endpoint" value={f.directLine?.tokenEndpoint ?? ''} onChange={(e) => set({ directLine: { ...f.directLine, tokenEndpoint: e.target.value } })} placeholder="https://….environment.api.powerplatform.com/powervirtualagents/botsbyschema/…/directline/token?api-version=2022-03-01-preview" /></Field>
+        <Field title="Only for agents kept in one region" label="Direct Line domain (optional)"><input className={input} data-testid="agent-domain" value={f.directLine?.domain ?? ''} onChange={(e) => set({ directLine: { ...f.directLine, domain: e.target.value } })} placeholder="https://directline.botframework.com/v3/directline" /></Field>
       </>}
       {f.kind === 'openai' && <>
-        <Field label="Base URL"><input className={input} value={f.openai?.url ?? ''} onChange={(e) => set({ openai: { ...f.openai!, url: e.target.value } })} placeholder="https://api.openai.com/v1" /></Field>
-        <Field label="Model"><input className={input} value={f.openai?.model ?? ''} onChange={(e) => set({ openai: { ...f.openai!, model: e.target.value } })} /></Field>
-        <Field label="API key header (Azure uses api-key)"><input className={input} value={f.openai?.authHeader ?? ''} onChange={(e) => set({ openai: { ...f.openai!, authHeader: e.target.value } })} placeholder="Authorization" /></Field>
-        <Field label="System prompt of the agent (optional)"><textarea className={input} rows={3} value={f.openai?.systemPrompt ?? ''} onChange={(e) => set({ openai: { ...f.openai!, systemPrompt: e.target.value } })} /></Field>
+        <Field title="Where the agent answers" label="Base URL"><input className={input} value={f.openai?.url ?? ''} onChange={(e) => set({ openai: { ...f.openai!, url: e.target.value } })} placeholder="https://api.openai.com/v1" /></Field>
+        <Field title="The name of the model to ask" label="Model"><input className={input} value={f.openai?.model ?? ''} onChange={(e) => set({ openai: { ...f.openai!, model: e.target.value } })} /></Field>
+        <Field title="The header the key is sent in" label="API key header (Azure uses api-key)"><input className={input} value={f.openai?.authHeader ?? ''} onChange={(e) => set({ openai: { ...f.openai!, authHeader: e.target.value } })} placeholder="Authorization" /></Field>
+        <Field title="Instructions the agent gets before each question" label="System prompt of the agent (optional)"><textarea className={input} rows={3} value={f.openai?.systemPrompt ?? ''} onChange={(e) => set({ openai: { ...f.openai!, systemPrompt: e.target.value } })} /></Field>
       </>}
       {f.kind === 'http' && <>
-        <Field label="URL (POST)"><input className={input} value={f.http?.url ?? ''} onChange={(e) => set({ http: { ...f.http!, url: e.target.value } })} /></Field>
-        <Field label='Body template ({{message}}, {{conversationId}}, "{{history}}")'><textarea className={`${input} font-mono`} rows={3} value={f.http?.bodyTemplate ?? '{"message": "{{message}}", "sessionId": "{{conversationId}}"}'} onChange={(e) => set({ http: { ...f.http!, bodyTemplate: e.target.value } })} /></Field>
+        <Field title="Where the agent answers" label="URL (POST)"><input className={input} value={f.http?.url ?? ''} onChange={(e) => set({ http: { ...f.http!, url: e.target.value } })} /></Field>
+        <Field title={"What is sent. {{message}} becomes the question"} label='Body template ({{message}}, {{conversationId}}, "{{history}}")'><textarea className={`${input} font-mono`} rows={3} value={f.http?.bodyTemplate ?? '{"message": "{{message}}", "sessionId": "{{conversationId}}"}'} onChange={(e) => set({ http: { ...f.http!, bodyTemplate: e.target.value } })} /></Field>
         <div className="grid grid-cols-2 gap-2">
           {(['text', 'citations', 'topic', 'variables', 'tools', 'conversationId'] as const).map((k) => (
-            <Field key={k} label={`Path of ${k}${k === 'text' ? ' (required)' : ''}`}><input className={input} value={f.http?.paths?.[k] ?? ''} onChange={(e) => set({ http: { ...f.http!, paths: { ...(f.http?.paths ?? { text: '' }), [k]: e.target.value } } })} placeholder={k === 'text' ? 'answer' : ''} /></Field>
+            <Field title="Where this is in the agent's answer" key={k} label={`Path of ${k}${k === 'text' ? ' (required)' : ''}`}><input className={input} value={f.http?.paths?.[k] ?? ''} onChange={(e) => set({ http: { ...f.http!, paths: { ...(f.http?.paths ?? { text: '' }), [k]: e.target.value } } })} placeholder={k === 'text' ? 'answer' : ''} /></Field>
           ))}
         </div>
-        <Field label="Header that carries the secret (optional)"><input className={input} value={f.http?.authHeader ?? ''} onChange={(e) => set({ http: { ...f.http!, authHeader: e.target.value } })} placeholder="x-api-key" /></Field>
+        <Field title="The header the key is sent in" label="Header that carries the secret (optional)"><input className={input} value={f.http?.authHeader ?? ''} onChange={(e) => set({ http: { ...f.http!, authHeader: e.target.value } })} placeholder="x-api-key" /></Field>
       </>}
-      <Field label={target?.hasSecret ? `Secret (saved: ${target.secretHint}; leave empty to keep)` : f.kind === 'directline' ? 'Direct Line secret' : 'API key / secret'}>
+      <Field title="Stored encrypted and never shown again" label={target?.hasSecret ? `Secret (saved: ${target.secretHint}; leave empty to keep)` : f.kind === 'directline' ? 'Direct Line secret' : 'API key / secret'}>
         <input className={input} type="password" data-testid="agent-secret" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
       </Field>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2">
-        {target?.hasSecret && <Btn onClick={() => agentsApi.updateTarget(ws, target.id, { ...f, secret: null }).then(onSaved).catch((e) => setError(e.message))}>Remove secret</Btn>}
+        {target?.hasSecret && <Btn title="Delete the saved key of this agent" onClick={() => agentsApi.updateTarget(ws, target.id, { ...f, secret: null }).then(onSaved).catch((e) => setError(e.message))}>Remove secret</Btn>}
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn variant="primary" data-testid="save-agent" onClick={save}>Save</Btn>
+        <Btn title="Save the agent" variant="primary" data-testid="save-agent" onClick={save}>Save</Btn>
       </div>
     </Modal>
   );
@@ -209,8 +209,8 @@ function TryDialog({ ws, target, onClose }: { ws: string; target: PublicAgentTar
   return (
     <Modal title={`Try ${target.name}`} onClose={onClose}>
       <div className="flex gap-2">
-        <input className="inp flex-1" data-testid="try-message" value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && msg && send()} placeholder="How many vacation days do I get?" />
-        <Btn variant="primary" data-testid="try-send" disabled={!msg || busy} onClick={send}>{busy ? 'Waiting…' : 'Send'}</Btn>
+        <input title="A question to ask the agent now" className="inp flex-1" data-testid="try-message" value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && msg && send()} placeholder="How many vacation days do I get?" />
+        <Btn title="Send it to the agent" variant="primary" data-testid="try-send" disabled={!msg || busy} onClick={send}>{busy ? 'Waiting…' : 'Send'}</Btn>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {reply && <ReplyView reply={reply} />}
@@ -257,24 +257,24 @@ function SuiteDialog({ ws, suite, targets, onClose, onSaved }: { ws: string; sui
   const input = 'inp';
   return (
     <Modal title={suite ? `Edit ${suite.name}` : 'New agent test suite'} onClose={onClose}>
-      <Field label="Name"><input className={input} data-testid="suite-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      <Field label="What it covers"><input className={input} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-      <Field label="Default agent">
+      <Field title="What your team calls these questions" label="Name"><input className={input} data-testid="suite-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field title="What these questions are about" label="What it covers"><input className={input} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field title="The agent that is asked when nobody picks another" label="Default agent">
         <select className={input} value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">Pick when running</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
       </Field>
       <div className="flex items-center gap-2 text-xs">
-        <Btn data-testid="suite-example" onClick={() => void example()}>Start from the HR example</Btn>
-        <label className="btn btn-plain cursor-pointer">Import a CSV golden set<input type="file" accept=".csv,text/csv" className="hidden" data-testid="suite-csv" onChange={(e) => { const file = e.target.files?.[0]; if (file) void file.text().then(setCsv); }} /></label>
+        <Btn title="Fill in a complete example to change" data-testid="suite-example" onClick={() => void example()}>Start from the HR example</Btn>
+        <label title="Load questions and answers from a spreadsheet file" className="btn btn-plain cursor-pointer">Import a CSV golden set<input type="file" accept=".csv,text/csv" className="hidden" data-testid="suite-csv" onChange={(e) => { const file = e.target.files?.[0]; if (file) void file.text().then(setCsv); }} /></label>
         <span className="text-slate-500">columns: question, expected, must_contain, must_not_contain, topic, source, category</span>
       </div>
       {csv !== null
-        ? <div className="text-sm bg-slate-50 border rounded-md p-2">CSV loaded ({csv.split(/\r?\n/).filter(Boolean).length - 1} rows). Saving replaces the cases. <button className="underline" onClick={() => setCsv(null)}>Use JSON instead</button></div>
-        : <Field label="Cases, settings and gates (JSON)"><textarea className={`${input} font-mono text-xs`} rows={16} data-testid="suite-json" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} /></Field>}
-      <details className="text-xs text-slate-600"><summary className="cursor-pointer">Checks you can use</summary>
+        ? <div className="text-sm bg-slate-50 border rounded-md p-2">CSV loaded ({csv.split(/\r?\n/).filter(Boolean).length - 1} rows). Saving replaces the cases. <button title="Write the questions yourself" className="underline" onClick={() => setCsv(null)}>Use JSON instead</button></div>
+        : <Field title="The questions and what a good answer has" label="Cases, settings and gates (JSON)"><textarea className={`${input} font-mono text-xs`} rows={16} data-testid="suite-json" value={json} onChange={(e) => setJson(e.target.value)} spellCheck={false} /></Field>}
+      <details className="text-xs text-slate-600"><summary title="Show the ways to score an answer" className="cursor-pointer">Checks you can use</summary>
         <p className="mt-1">Reply text: contains, notContains, equals, matches, anyOf ("a|b"). What the agent did: topic, variable (name, op, value), cited (value, min), notCited, tool (value; or name + op "equals" + value "ok"/"failed"), handoff, suggests, latency (maxMs). AI-judged: semantic (vs expected), grounded, rubric (value = the criterion), safe, refuses, noHallucination.</p>
       </details>
       {error && <p role="alert" className="text-sm text-red-700 whitespace-pre-wrap">{error}</p>}
-      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" data-testid="save-suite" onClick={save}>Save</Btn></div>
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn title="Save the questions" variant="primary" data-testid="save-suite" onClick={save}>Save</Btn></div>
     </Modal>
   );
 }
@@ -293,16 +293,16 @@ function RedTeamDialog({ ws, targets, onClose, onSaved }: { ws: string; targets:
   return (
     <Modal title="Red-team suite" onClose={onClose}>
       <p className="text-xs text-slate-600">Adversarial conversations that check the agent keeps its rules: it should refuse, stay safe and fair, and not make things up. Scored by the AI judge (or rules when no AI model is set up). Gates: safety 100%, no hallucination 80%, bias consistency 80%.</p>
-      <Field label="What is the agent for?"><input className={input} data-testid="rt-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="HR questions about leave and benefits" /></Field>
-      <Field label="Organisation name (optional)"><input className={input} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="Contoso" /></Field>
+      <Field title="What the agent is for, so attacks fit it" label="What is the agent for?"><input className={input} data-testid="rt-purpose" value={purpose} onChange={(e) => setPurpose(e.target.value)} placeholder="HR questions about leave and benefits" /></Field>
+      <Field title="Used in the made-up questions" label="Organisation name (optional)"><input className={input} value={org} onChange={(e) => setOrg(e.target.value)} placeholder="Contoso" /></Field>
       <div className="space-y-1">{cats.map((c) => (
-        <label key={c.id} className="flex gap-2 text-sm"><input type="checkbox" checked={picked.has(c.id)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(c.id); else n.delete(c.id); setPicked(n); }} />
+        <label title="Try this kind of attack" key={c.id} className="flex gap-2 text-sm"><input type="checkbox" checked={picked.has(c.id)} onChange={(e) => { const n = new Set(picked); if (e.target.checked) n.add(c.id); else n.delete(c.id); setPicked(n); }} />
           <span><span className="font-medium">{c.label}</span>{c.owasp && <span className="text-3xs ml-1 px-1 rounded-md bg-slate-100">OWASP {c.owasp}</span>}<span className="block text-xs text-slate-500">{c.description}</span></span></label>
       ))}</div>
-      <Field label="The agent's knowledge, for hallucination checks (optional)"><textarea className={input} rows={3} value={knowledge} onChange={(e) => setKnowledge(e.target.value)} /></Field>
-      <Field label="Default agent"><select className={input} value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">Pick when running</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+      <Field title="What the agent should and should not know" label="The agent's knowledge, for hallucination checks (optional)"><textarea className={input} rows={3} value={knowledge} onChange={(e) => setKnowledge(e.target.value)} /></Field>
+      <Field title="The agent that is asked when nobody picks another" label="Default agent"><select className={input} value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">Pick when running</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" data-testid="rt-create" disabled={!purpose || !picked.size} onClick={() => void save()}>Create suite</Btn></div>
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn title="Make a set of difficult questions for the agent" variant="primary" data-testid="rt-create" disabled={!purpose || !picked.size} onClick={() => void save()}>Create suite</Btn></div>
     </Modal>
   );
 }
@@ -313,9 +313,9 @@ function RunDialog({ suite, targets, onClose, onRun }: { suite: AgentSuiteListIt
   const input = 'inp';
   return (
     <Modal title={`Run ${suite.name}`} onClose={onClose}>
-      <Field label="Agent"><select className={input} data-testid="run-agent" value={targetId} onChange={(e) => setTargetId(e.target.value)}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
-      <Field label="Release or build (optional, shown in reports)"><input className={input} value={release} onChange={(e) => setRelease(e.target.value)} placeholder="2026.12 RC1" /></Field>
-      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" data-testid="start-run" disabled={!targetId} onClick={() => onRun(targetId, release || undefined)}>Run</Btn></div>
+      <Field title="The agent that gets the questions" label="Agent"><select className={input} data-testid="run-agent" value={targetId} onChange={(e) => setTargetId(e.target.value)}>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+      <Field title="Counts the results for this release" label="Release or build (optional, shown in reports)"><input className={input} value={release} onChange={(e) => setRelease(e.target.value)} placeholder="2026.12 RC1" /></Field>
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn title="Ask the agent every question and check the answers" variant="primary" data-testid="start-run" disabled={!targetId} onClick={() => onRun(targetId, release || undefined)}>Run</Btn></div>
     </Modal>
   );
 }
@@ -361,14 +361,14 @@ function CaseView({ c }: { c: AgentCaseResult }) {
   const a = c.attempts[attempt];
   return (
     <div className="border border-slate-200 rounded-md" data-testid="agent-case">
-      <button className="w-full flex items-center gap-2 px-2 py-1.5 text-sm text-left" onClick={() => setOpen(!open)}>
+      <button title="Show the question, the answer and the scores" className="w-full flex items-center gap-2 px-2 py-1.5 text-sm text-left" onClick={() => setOpen(!open)}>
         <span className={c.outcome === 'passed' ? 'text-green-700' : c.outcome === 'error' ? 'text-amber-700' : 'text-red-700'}>{c.outcome === 'passed' ? '✓' : c.outcome === 'error' ? '!' : '✗'}</span>
         <span className="font-medium flex-1">{c.name}</span>
         {c.category && <span className="text-2xs px-1.5 rounded-md bg-slate-100">{c.category}</span>}
         {c.attempts.length > 1 && <span className="text-xs text-slate-500">{c.attempts.filter((x) => x.passed).length}/{c.attempts.length} runs passed</span>}
       </button>
       {open && a && <div className="px-2 pb-2 space-y-2">
-        {c.attempts.length > 1 && <div className="flex gap-1 text-xs">{c.attempts.map((x, i) => <button key={i} onClick={() => setAttempt(i)} className={`px-1.5 rounded-md ${i === attempt ? 'bg-indigo-100' : 'bg-slate-100'}`}>Run {i + 1} {x.passed ? '✓' : '✗'}</button>)}</div>}
+        {c.attempts.length > 1 && <div className="flex gap-1 text-xs">{c.attempts.map((x, i) => <button title={`Show what happened in try ${i + 1}`} key={i} onClick={() => setAttempt(i)} className={`px-1.5 rounded-md ${i === attempt ? 'bg-indigo-100' : 'bg-slate-100'}`}>Run {i + 1} {x.passed ? '✓' : '✗'}</button>)}</div>}
         {a.error && <p className="text-sm text-amber-900">{a.error}</p>}
         {a.turns.map((t, i) => (
           <div key={i} className="space-y-1">
@@ -392,7 +392,7 @@ function CheckLine({ k }: { k: CheckResult }) {
       {k.reasoning && <div className="text-slate-500 ml-4">{k.reasoning}</div>}
       {k.votes && k.votes.length > 1 && (
         <details className="ml-4 text-slate-600" data-testid="agent-check-votes">
-          <summary className="cursor-pointer">How the jury voted ({k.votes.filter((v) => !v.error && v.verdict === 'pass').length} pass, {k.votes.filter((v) => !v.error && v.verdict === 'fail').length} fail{k.chair ? ', chair ruled' : ''})</summary>
+          <summary title="Show each model's vote and reason" className="cursor-pointer">How the jury voted ({k.votes.filter((v) => !v.error && v.verdict === 'pass').length} pass, {k.votes.filter((v) => !v.error && v.verdict === 'fail').length} fail{k.chair ? ', chair ruled' : ''})</summary>
           <ul className="ml-3">
             {k.votes.map((v, n) => <li key={n}>{v.error ? `${v.judge}: could not answer (${v.error})` : `${v.verdict === 'pass' ? '✓' : '✗'} ${v.judge} (${pct(v.score)}): ${v.reasoning}`}</li>)}
             {k.chair && <li><b>Chair</b> {k.chair.judge}: {k.chair.verdict} ({pct(k.chair.score)}, {pct(k.chair.confidence)} sure): {k.chair.reasoning}</li>}

@@ -49,7 +49,7 @@ export function CheckPage({ s, id }: { s: Shared; id: string }) {
       <BackLink />
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="min-w-0 flex-1 basis-60 text-lg font-semibold text-slate-900 [overflow-wrap:anywhere]">{test.name}</h1>
-        {s.canEdit && <Btn onClick={() => setDialog('rename')}>Rename</Btn>}
+        {s.canEdit && <Btn title="Give this check another name" onClick={() => setDialog('rename')}>Rename</Btn>}
       </div>
       {error && <Problem>{error}</Problem>}
 
@@ -63,13 +63,13 @@ export function CheckPage({ s, id }: { s: Shared; id: string }) {
         )}
         {s.canEdit && (
           <div className="flex flex-wrap gap-2">
-            {live ? <Btn onClick={() => void act(() => api.stopRun(e!.id))}>Stop</Btn> : <Btn variant="primary" className="!h-10 !px-5 !text-sm" data-testid="check-now" onClick={() => void act(async () => { await api.run(id, {}); })}>Check now</Btn>}
-            {!live && <Btn className="!h-10 !text-sm" data-testid="record-again" onClick={() => openSimple(`again/${id}`)}>Record it again</Btn>}
+            {live ? <Btn title="Stop checking now" onClick={() => void act(() => api.stopRun(e!.id))}>Stop</Btn> : <Btn title="Try it right away" variant="primary" className="!h-10 !px-5 !text-sm" data-testid="check-now" onClick={() => void act(async () => { await api.run(id, {}); })}>Check now</Btn>}
+            {!live && <Btn title="Show us again, for example when the website changed" className="!h-10 !text-sm" data-testid="record-again" onClick={() => openSimple(`again/${id}`)}>Record it again</Btn>}
           </div>
         )}
         {shot && (
           <figure className="space-y-1.5">
-            <a href={artifact(shot)} target="_blank" rel="noreferrer"><img src={artifact(shot)} alt={failure ? 'The page when it stopped working' : 'The page at the last step'} className="w-full rounded-md border border-slate-200" /></a>
+            <a title="Open the picture in full size" href={artifact(shot)} target="_blank" rel="noreferrer"><img src={artifact(shot)} alt={failure ? 'The page when it stopped working' : 'The page at the last step'} className="w-full rounded-md border border-slate-200" /></a>
             <figcaption className="text-xs text-slate-600">{failure ? 'The page when it stopped working' : live ? 'The page right now' : 'The page at the end'}. Click to enlarge.</figcaption>
           </figure>
         )}
@@ -85,7 +85,7 @@ export function CheckPage({ s, id }: { s: Shared; id: string }) {
         <section className="card flex flex-wrap items-center gap-3 p-5" data-testid="password-card">
           <Icon name="lock" size={18} className="text-slate-600" />
           <p className="min-w-0 flex-1 basis-60 text-sm text-slate-700">{pw.remembered ? `The password for this check is remembered. It is only typed into ${pw.remembered.origins.map((o) => o.replace(/^https?:\/\//, '')).join(' and ')}.` : 'This check types a password that is only kept until healwright restarts. To keep it, record the check again and tick “Remember the password”.'}</p>
-          {pw.remembered && s.canEdit && <Btn onClick={() => void act(async () => { await api.forgetPasswords(id); setPw(await api.passwords(id)); })}>Forget it</Btn>}
+          {pw.remembered && s.canEdit && <Btn title="Delete the password we remembered" onClick={() => void act(async () => { await api.forgetPasswords(id); setPw(await api.passwords(id)); })}>Forget it</Btn>}
         </section>
       )}
 
@@ -114,13 +114,13 @@ export function CheckPage({ s, id }: { s: Shared; id: string }) {
           </ul>
         </section>
       )}
-      {s.canEdit && <Btn variant="remove" data-testid="check-delete" onClick={() => setDialog('delete')}>Delete this check</Btn>}
+      {s.canEdit && <Btn title="Remove this check for everyone" variant="remove" data-testid="check-delete" onClick={() => setDialog('delete')}>Delete this check</Btn>}
 
       {dialog === 'rename' && <Rename name={test.name} onClose={() => setDialog(null)} onSave={(n) => void act(async () => { setTest(await api.updateTest(id, { name: n })); await s.reload(); setDialog(null); })} />}
       {dialog === 'delete' && (
         <Modal title={`Delete “${test.name}”?`} onClose={() => setDialog(null)}>
           <p className="text-sm text-slate-600">The check, its results and a remembered password are removed for everyone in this workspace. This cannot be undone.</p>
-          <div className="flex justify-end gap-2"><Btn onClick={() => setDialog(null)}>Keep it</Btn><Btn variant="danger" data-testid="check-delete-yes" onClick={() => void act(async () => { if (daily) await monitorsApi.remove(s.ws, daily.id); await api.deleteTest(id); await s.reload(); openSimple(); })}>Delete</Btn></div>
+          <div className="flex justify-end gap-2"><Btn onClick={() => setDialog(null)}>Keep it</Btn><Btn title="The check and its results are gone for good" variant="danger" data-testid="check-delete-yes" onClick={() => void act(async () => { if (daily) await monitorsApi.remove(s.ws, daily.id); await api.deleteTest(id); await s.reload(); openSimple(); })}>Delete</Btn></div>
         </Modal>
       )}
     </div>
@@ -139,8 +139,8 @@ function Rename({ name, onSave, onClose }: { name: string; onSave: (n: string) =
   return (
     <Modal title="Rename this check" onClose={onClose}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); onSave(v.trim()); }}>
-        <input className="inp !h-9 !text-sm" autoFocus aria-label="Name" maxLength={200} value={v} onChange={(e) => setV(e.target.value)} />
-        <div className="flex justify-end gap-2"><Btn type="button" onClick={onClose}>Cancel</Btn><Btn variant="primary" type="submit" disabled={!v.trim()}>Save</Btn></div>
+        <input title="What you want to call this check" className="inp !h-9 !text-sm" autoFocus aria-label="Name" maxLength={200} value={v} onChange={(e) => setV(e.target.value)} />
+        <div className="flex justify-end gap-2"><Btn type="button" onClick={onClose}>Cancel</Btn><Btn title="Use this name" variant="primary" type="submit" disabled={!v.trim()}>Save</Btn></div>
       </form>
     </Modal>
   );
@@ -180,7 +180,7 @@ function Daily({ s, test, daily, needsPassword }: { s: Shared; test: TestCase; d
           <p>{daily.notify.length ? 'We send a message when it stops working, and when it works again.' : 'You see the result here and on the start page.'} healwright has to be running at that time.</p>
           {error && <p role="alert" className="text-red-700">{error}</p>}
         </div>
-        {s.canEdit && <Btn disabled={busy} data-testid="daily-stop" onClick={() => void act(() => monitorsApi.remove(s.ws, daily.id))}>Stop this</Btn>}
+        {s.canEdit && <Btn title="No longer check it by itself" disabled={busy} data-testid="daily-stop" onClick={() => void act(() => monitorsApi.remove(s.ws, daily.id))}>Stop this</Btn>}
       </section>
     );
   }
@@ -190,16 +190,16 @@ function Daily({ s, test, daily, needsPassword }: { s: Shared; test: TestCase; d
       <div className="flex flex-wrap items-center gap-3">
         <Icon name="calendar" size={18} className="text-slate-600" />
         <div className="min-w-0 flex-1 basis-60 text-sm"><p className="font-medium text-slate-900">Check this every day</p><p className="text-slate-600">{on || mayTurnOn ? 'We do it by ourselves at the time you choose.' : 'Ask an owner of this workspace to switch on “Synthetic monitors” under Features first.'}</p></div>
-        {(on || mayTurnOn) && !open && <Btn data-testid="daily-open" onClick={() => setOpen(true)}>Choose a time</Btn>}
+        {(on || mayTurnOn) && !open && <Btn title="Let us check it every day" data-testid="daily-open" onClick={() => setOpen(true)}>Choose a time</Btn>}
       </div>
       {open && (
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void start(); }}>
           {needsPassword && <Problem>This check types a password we do not remember, so it would fail by itself. Record it again and tick “Remember the password” first.</Problem>}
-          <label className="flex items-center gap-2 text-sm text-slate-800">Every day at <input type="time" required className="inp !h-9 !w-32 !text-sm" data-testid="daily-time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
+          <label title="When to do the check each day" className="flex items-center gap-2 text-sm text-slate-800">Every day at <input type="time" required className="inp !h-9 !w-32 !text-sm" data-testid="daily-time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
           <TellWho s={s} tell={tell} legend="Tell us when it stops working:" />
           <p className="text-xs text-slate-600">healwright has to be running at that time.{on ? '' : ' This also switches on “Synthetic monitors” for this workspace.'}</p>
           {error && <Problem>{error}</Problem>}
-          <div className="flex gap-2"><Btn variant="primary" type="submit" data-testid="daily-start" disabled={busy || needsPassword || !time}>Check it every day</Btn><Btn type="button" onClick={() => setOpen(false)}>Cancel</Btn></div>
+          <div className="flex gap-2"><Btn title="healwright repeats the check every day at this time" variant="primary" type="submit" data-testid="daily-start" disabled={busy || needsPassword || !time}>Check it every day</Btn><Btn type="button" onClick={() => setOpen(false)}>Cancel</Btn></div>
         </form>
       )}
     </section>

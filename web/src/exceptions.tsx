@@ -131,7 +131,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
         </ol>
         <div className="tabs" role="tablist">
           {(['workspace', 'test'] as const).map((s) => (
-            <button key={s} role="tab" aria-selected={scope === s} data-testid={`exc-tab-${s}`} onClick={() => setScope(s)}
+            <button title={s === 'workspace' ? 'Rules for every test in this workspace' : 'Rules for one test or one of its steps'} key={s} role="tab" aria-selected={scope === s} data-testid={`exc-tab-${s}`} onClick={() => setScope(s)}
               className="tab">
               {s === 'workspace' ? `Workspace rules (${policy.rules.length})` : 'Test and step rules'}
             </button>
@@ -152,7 +152,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
                     const on = policy.builtins?.[b.id] ?? b.defaultOn;
                     return (
                       <tr key={b.id} className="border-t border-slate-100 align-top" data-testid="exc-builtin">
-                        <td className="py-1.5 w-8"><input type="checkbox" aria-label={b.name} data-testid={`builtin-${b.id.replace('builtin:', '')}`} disabled={!canEdit} checked={on}
+                        <td className="py-1.5 w-8"><input title={b.description} type="checkbox" aria-label={b.name} data-testid={`builtin-${b.id.replace('builtin:', '')}`} disabled={!canEdit} checked={on}
                           onChange={(e) => { setPolicy({ ...policy, builtins: { ...policy.builtins, [b.id]: e.target.checked } }); setDirty(true); }} /></td>
                         <td className="py-1.5 pr-3 font-medium w-72">{b.name}{!b.defaultOn && <span className="ml-1 text-3xs text-slate-500">(off by default)</span>}</td>
                         <td className="py-1.5 text-slate-600">{b.description}<span className="ml-1 text-slate-500">({b.platforms.join(', ')})</span></td>
@@ -162,7 +162,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
                 </tbody>
               </table>
               <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
-                <label className="flex items-center gap-1">Unexpected alert / confirm dialogs:
+                <label title="How to answer a pop-up message nobody expected" className="flex items-center gap-1">Unexpected alert / confirm dialogs:
                   <select className="inp !w-28 !text-xs" data-testid="exc-dialogs" disabled={!canEdit} value={policy.unexpectedDialogs ?? 'dismiss'} onChange={(e) => { setPolicy({ ...policy, unexpectedDialogs: e.target.value as 'dismiss' | 'accept' }); setDirty(true); }}>
                     <option value="dismiss">dismiss</option><option value="accept">accept</option>
                   </select>
@@ -173,7 +173,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
                 </label>
               </div>
             </section>
-            {canEdit && <div className="flex justify-end"><Btn data-testid="exc-save" variant="primary" disabled={!dirty} onClick={() => void saveWorkspace()}>Save workspace rules</Btn></div>}
+            {canEdit && <div className="flex justify-end"><Btn title="Keep these rules for every test in this workspace" data-testid="exc-save" variant="primary" disabled={!dirty} onClick={() => void saveWorkspace()}>Save workspace rules</Btn></div>}
           </div>
         )}
 
@@ -181,18 +181,18 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm">Test</span>
-              <select data-testid="exc-test" className="inp !w-72" value={testId} onChange={(e) => setTestId(e.target.value)}>
+              <select title="The test to set rules for" data-testid="exc-test" className="inp !w-72" value={testId} onChange={(e) => setTestId(e.target.value)}>
                 <option value="">choose a test…</option>
                 {tests.map((t) => <option key={t.id} value={t.id}>{t.kind === 'flow' ? 'Shared steps: ' : ''}{t.name}{t.exceptions?.length || t.hasStepRules ? ' (has rules)' : ''}</option>)}
               </select>
               {testDraft && (
                 <>
                   <span className="text-sm">Rules for</span>
-                  <select data-testid="exc-step" className="inp !w-80" value={stepIdx} onChange={(e) => setStepIdx(e.target.value === '' ? '' : Number(e.target.value))}>
+                  <select title="Set rules for the whole test or for one step" data-testid="exc-step" className="inp !w-80" value={stepIdx} onChange={(e) => setStepIdx(e.target.value === '' ? '' : Number(e.target.value))}>
                     <option value="">the whole test ({testDraft.exceptions?.length ?? 0})</option>
                     {testDraft.actions.map((a, i) => <option key={a.id} value={i}>Step {i + 1}: {(a.name || describeAction(a)).slice(0, 60)}{a.onError?.length ? ` (${a.onError.length})` : ''}</option>)}
                   </select>
-                  <Btn onClick={() => onOpenTest(testDraft.id)}>Open the test</Btn>
+                  <Btn title="Open it in the Recorder" onClick={() => onOpenTest(testDraft.id)}>Open the test</Btn>
                 </>
               )}
             </div>
@@ -205,7 +205,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
                     : testDraft.kind === 'flow' ? 'Rules of these shared steps: they apply to their steps in every test that uses them.' : 'Test rules: tried for every step of this test, after the step\'s own rules and before the workspace rules.'}
                 </p>
                 <RuleList rules={testRules} onChange={setTestRules} canEdit={canEdit} catalog={catalog} flows={flows.filter((f) => f.id !== testDraft.id)} allowFlowScope={isFlowish} />
-                {canEdit && <div className="flex justify-end"><Btn data-testid="exc-save-test" variant="primary" disabled={!dirty} onClick={() => void saveTest()}>Save with the test</Btn></div>}
+                {canEdit && <div className="flex justify-end"><Btn title="Keep these rules with this test" data-testid="exc-save-test" variant="primary" disabled={!dirty} onClick={() => void saveTest()}>Save with the test</Btn></div>}
                 <LastRunExceptions testId={testDraft.id} test={testDraft} refreshKey={testDraft.updatedAt} />
               </>
             )}
@@ -232,8 +232,8 @@ function RuleList({ rules, onChange, canEdit, catalog, flows, allowFlowScope }: 
       {!rules.length && <div className="bg-white border border-dashed border-slate-300 rounded-md p-3 text-xs text-slate-500" data-testid="exc-empty">No rules at this level: errors go on to the next level. Add one, or start from a template.</div>}
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
-          <Btn data-testid="exc-add" onClick={() => onChange([...rules, { id: newId(), name: 'New rule', match: {}, action: 'retry', retries: 1 }])}>+ Add rule</Btn>
-          {TEMPLATES.map((t) => <Btn key={t.id} data-testid={`exc-template-${t.id}`} onClick={() => onChange([...rules, { ...structuredClone(t.rule), id: newId() }])}>+ {t.label}</Btn>)}
+          <Btn title="Say which error to look for and what to do then" data-testid="exc-add" onClick={() => onChange([...rules, { id: newId(), name: 'New rule', match: {}, action: 'retry', retries: 1 }])}>+ Add rule</Btn>
+          {TEMPLATES.map((t) => <Btn title={`Add a ready-made rule: ${t.label}`} key={t.id} data-testid={`exc-template-${t.id}`} onClick={() => onChange([...rules, { ...structuredClone(t.rule), id: newId() }])}>+ {t.label}</Btn>)}
         </div>
       )}
     </section>
@@ -252,9 +252,9 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
   return (
     <div className={`bg-white border rounded-md p-3 space-y-2 text-xs ${r.disabled ? 'opacity-60 border-slate-200' : 'border-slate-300'}`} data-testid="exc-rule">
       <div className="flex items-center gap-2">
-        <input type="checkbox" aria-label="Rule on" disabled={!canEdit} checked={!r.disabled} onChange={(e) => onChange({ disabled: !e.target.checked || undefined })} />
+        <input title="Switch this rule on or off" type="checkbox" aria-label="Rule on" disabled={!canEdit} checked={!r.disabled} onChange={(e) => onChange({ disabled: !e.target.checked || undefined })} />
         <span className="text-slate-500 font-mono">{index + 1}</span>
-        <input data-testid="exc-name" className="inp !text-sm font-medium flex-1" disabled={!canEdit} value={r.name} onChange={(e) => onChange({ name: e.target.value })} />
+        <input title="What this rule is called in results" data-testid="exc-name" className="inp !text-sm font-medium flex-1" disabled={!canEdit} value={r.name} onChange={(e) => onChange({ name: e.target.value })} />
         {canEdit && <>
           <button className="px-1 text-slate-500 disabled:opacity-30" title="Try earlier" disabled={index === 0} onClick={() => onMove(-1)}>↑</button>
           <button className="px-1 text-slate-500 disabled:opacity-30" title="Try later" disabled={index === count - 1} onClick={() => onMove(1)}>↓</button>
@@ -271,16 +271,16 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
             ))}
           </div>
           {!m.kinds?.length && <div className="text-2xs text-slate-500">No kind picked: any kind of error.</div>}
-          <label className="flex items-center gap-1"><span className="w-20">Error text</span><input data-testid="exc-message" className="inp font-mono !text-xs" disabled={!canEdit} placeholder='contains… or /regex/i' value={m.message ?? ''} onChange={(e) => setMatch({ message: e.target.value })} /></label>
-          <label className="flex items-center gap-1"><span className="w-20">Element</span><input data-testid="exc-target" className="inp !text-xs" disabled={!canEdit} placeholder="name or selector contains…" value={m.target ?? ''} onChange={(e) => setMatch({ target: e.target.value })} /></label>
-          <label className="flex items-center gap-1"><span className="w-20">Page URL</span><input className="inp font-mono !text-xs" disabled={!canEdit} placeholder="/checkout or /regex/" value={m.url ?? ''} onChange={(e) => setMatch({ url: e.target.value })} /></label>
-          <label className="flex items-center gap-1"><span className="w-20">Step types</span>
+          <label title="Only errors with this text" className="flex items-center gap-1"><span className="w-20">Error text</span><input data-testid="exc-message" className="inp font-mono !text-xs" disabled={!canEdit} placeholder='contains… or /regex/i' value={m.message ?? ''} onChange={(e) => setMatch({ message: e.target.value })} /></label>
+          <label title="Only steps on this element" className="flex items-center gap-1"><span className="w-20">Element</span><input data-testid="exc-target" className="inp !text-xs" disabled={!canEdit} placeholder="name or selector contains…" value={m.target ?? ''} onChange={(e) => setMatch({ target: e.target.value })} /></label>
+          <label title="Only on pages with this address" className="flex items-center gap-1"><span className="w-20">Page URL</span><input className="inp font-mono !text-xs" disabled={!canEdit} placeholder="/checkout or /regex/" value={m.url ?? ''} onChange={(e) => setMatch({ url: e.target.value })} /></label>
+          <label title="Only these kinds of steps. Hold Ctrl or Cmd to pick several" className="flex items-center gap-1"><span className="w-20">Step types</span>
             <select multiple className="inp !text-xs h-16" disabled={!canEdit} value={m.stepTypes ?? []} onChange={(e) => setMatch({ stepTypes: [...e.target.selectedOptions].map((o) => o.value as ActionType) })}>
               {STEP_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
           </label>
           {allowFlowScope && (
-            <label className="flex items-center gap-1"><span className="w-20">Applies to</span>
+            <label title="Handle one step, or repeat the whole group" className="flex items-center gap-1"><span className="w-20">Applies to</span>
               <select data-testid="exc-applies" className="inp !text-xs" disabled={!canEdit} value={r.appliesTo ?? 'step'} onChange={(e) => onChange({ appliesTo: e.target.value === 'flow' ? 'flow' : undefined })}>
                 <option value="step">each step inside</option><option value="flow">the whole shared steps (retry the group)</option>
               </select>
@@ -289,14 +289,14 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
         </fieldset>
         <fieldset className="space-y-1.5">
           <legend className="font-semibold text-slate-700">Then</legend>
-          <select data-testid="exc-action" className="inp !text-xs" disabled={!canEdit} value={r.action} onChange={(e) => onChange({ action: e.target.value as ExceptionRule['action'], ...(e.target.value === 'retry' ? { retries: r.retries ?? 1 } : {}) })}>
+          <select title="What to do when the error happens" data-testid="exc-action" className="inp !text-xs" disabled={!canEdit} value={r.action} onChange={(e) => onChange({ action: e.target.value as ExceptionRule['action'], ...(e.target.value === 'retry' ? { retries: r.retries ?? 1 } : {}) })}>
             {Object.entries(ACTION_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
           {r.action === 'retry' && (
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1">up to <input data-testid="exc-retries" type="number" min={1} max={catalog.limits.maxRetries} className="inp !w-14 !text-xs" disabled={!canEdit} value={r.retries ?? 1} onChange={(e) => onChange({ retries: Number(e.target.value) })} /> times</label>
+              <label title="How often to try again" className="flex items-center gap-1">up to <input data-testid="exc-retries" type="number" min={1} max={catalog.limits.maxRetries} className="inp !w-14 !text-xs" disabled={!canEdit} value={r.retries ?? 1} onChange={(e) => onChange({ retries: Number(e.target.value) })} /> times</label>
               <label className="flex items-center gap-1" title="Doubles on each retry">waiting <input type="number" min={0} step={250} className="inp !w-20 !text-xs" disabled={!canEdit} value={r.delayMs ?? 0} onChange={(e) => onChange({ delayMs: Number(e.target.value) || undefined })} /> ms</label>
-              <label className="flex items-center gap-1">then <select className="inp !w-32 !text-xs" disabled={!canEdit} value={r.whenExhausted ?? 'fail'} onChange={(e) => onChange({ whenExhausted: e.target.value === 'fail' ? undefined : e.target.value as 'continue' })}>
+              <label title="What to do when every try failed" className="flex items-center gap-1">then <select className="inp !w-32 !text-xs" disabled={!canEdit} value={r.whenExhausted ?? 'fail'} onChange={(e) => onChange({ whenExhausted: e.target.value === 'fail' ? undefined : e.target.value as 'continue' })}>
                 <option value="fail">fail</option><option value="continue">continue</option><option value="pass-up">pass up</option></select></label>
             </div>
           )}
@@ -305,13 +305,13 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
             {rec.map((s, k) => (
               <div key={k} className="flex items-center gap-1">
                 <span className="w-44">{RECOVERY_LABEL[s.do]}</span>
-                {s.do === 'click' && <input className="inp font-mono !text-xs" disabled={!canEdit} value={s.selector} placeholder='text=No thanks' onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'click', selector: e.target.value } : x)))} />}
-                {s.do === 'pressKey' && <input className="inp !w-28 !text-xs" disabled={!canEdit} value={s.key} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'pressKey', key: e.target.value } : x)))} />}
-                {s.do === 'navigate' && <input className="inp font-mono !text-xs" disabled={!canEdit} value={s.url} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'navigate', url: e.target.value } : x)))} />}
-                {s.do === 'wait' && <><input type="number" className="inp !w-20 !text-xs" disabled={!canEdit} value={s.ms} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'wait', ms: Number(e.target.value) } : x)))} /> ms</>}
-                {s.do === 'waitForLoad' && <select className="inp !w-36 !text-xs" disabled={!canEdit} value={s.state ?? 'load'} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'waitForLoad', state: e.target.value as 'load' } : x)))}><option value="load">load</option><option value="domcontentloaded">DOM ready</option><option value="networkidle">network idle</option></select>}
+                {s.do === 'click' && <input title="The element to click before trying again" className="inp font-mono !text-xs" disabled={!canEdit} value={s.selector} placeholder='text=No thanks' onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'click', selector: e.target.value } : x)))} />}
+                {s.do === 'pressKey' && <input title="The key to press before trying again" className="inp !w-28 !text-xs" disabled={!canEdit} value={s.key} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'pressKey', key: e.target.value } : x)))} />}
+                {s.do === 'navigate' && <input title="The page to open before trying again" className="inp font-mono !text-xs" disabled={!canEdit} value={s.url} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'navigate', url: e.target.value } : x)))} />}
+                {s.do === 'wait' && <><input title="How long to wait, in milliseconds" type="number" className="inp !w-20 !text-xs" disabled={!canEdit} value={s.ms} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'wait', ms: Number(e.target.value) } : x)))} /> ms</>}
+                {s.do === 'waitForLoad' && <select title="What to wait for before trying again" className="inp !w-36 !text-xs" disabled={!canEdit} value={s.state ?? 'load'} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'waitForLoad', state: e.target.value as 'load' } : x)))}><option value="load">load</option><option value="domcontentloaded">DOM ready</option><option value="networkidle">network idle</option></select>}
                 {s.do === 'runFlow' && (
-                  <select data-testid="exc-flow" className="inp !text-xs" disabled={!canEdit} value={s.flowId} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'runFlow', flowId: e.target.value, flowName: flows.find((f) => f.id === e.target.value)?.name } : x)))}>
+                  <select title="The shared steps to run before trying again" data-testid="exc-flow" className="inp !text-xs" disabled={!canEdit} value={s.flowId} onChange={(e) => setRec(rec.map((x, j) => (j === k ? { do: 'runFlow', flowId: e.target.value, flowName: flows.find((f) => f.id === e.target.value)?.name } : x)))}>
                     <option value="">pick shared steps…</option>
                     {flows.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                   </select>
@@ -320,7 +320,7 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
               </div>
             ))}
             {canEdit && rec.length < catalog.limits.recoveryPerRule && (
-              <select data-testid="exc-add-recovery" className="inp !w-56 !text-xs" value="" onChange={(e) => {
+              <select title="Something to do before trying again, such as closing a pop-up" data-testid="exc-add-recovery" className="inp !w-56 !text-xs" value="" onChange={(e) => {
                 const d = e.target.value as RecoveryStep['do'];
                 const fresh: RecoveryStep = d === 'click' ? { do: 'click', selector: '' } : d === 'pressKey' ? { do: 'pressKey', key: 'Escape' } : d === 'navigate' ? { do: 'navigate', url: '' } : d === 'wait' ? { do: 'wait', ms: 1000 } : d === 'runFlow' ? { do: 'runFlow', flowId: flows[0]?.id ?? '' } : d === 'waitForLoad' ? { do: 'waitForLoad', state: 'load' } : { do: d } as RecoveryStep;
                 setRec([...rec, fresh]);
@@ -330,7 +330,7 @@ function RuleCard({ rule: r, index, count, canEdit, catalog, flows, allowFlowSco
               </select>
             )}
           </div>
-          <label className="flex items-center gap-1"><input type="checkbox" disabled={!canEdit} checked={!!r.screenshot} onChange={(e) => onChange({ screenshot: e.target.checked || undefined })} /> Save a screenshot when this rule handles an error</label>
+          <label title="Keep a picture of the page at the moment it went wrong" className="flex items-center gap-1"><input type="checkbox" disabled={!canEdit} checked={!!r.screenshot} onChange={(e) => onChange({ screenshot: e.target.checked || undefined })} /> Save a screenshot when this rule handles an error</label>
         </fieldset>
       </div>
     </div>
@@ -355,11 +355,11 @@ function TryIt({ workspaceId, catalog, policy, test, stepIdx }: { workspaceId: s
     <section className="card p-4 space-y-2 text-xs" data-testid="exc-try">
       <h2 className="text-sm font-semibold text-slate-800">Try an error</h2>
       <p className="text-slate-500">Paste an error from a run to see how it is classified and which rule handles it{test ? ` in "${test.name}" (saved version)` : ''}. Nothing runs.</p>
-      <textarea data-testid="exc-try-error" className="inp font-mono !text-xs h-16" value={errorText} onChange={(e) => setErrorText(e.target.value)} />
+      <textarea title="Paste an error message to see which rule would handle it" data-testid="exc-try-error" className="inp font-mono !text-xs h-16" value={errorText} onChange={(e) => setErrorText(e.target.value)} />
       <div className="flex flex-wrap items-center gap-2">
-        {stepIdx === undefined && <label className="flex items-center gap-1">Step type <select className="inp !w-32 !text-xs" value={stepType} onChange={(e) => setStepType(e.target.value as ActionType)}>{STEP_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>}
-        {stepIdx === undefined && <label className="flex items-center gap-1">Element <input className="inp !w-44 !text-xs" value={target} placeholder="e.g. Accept cookies" onChange={(e) => setTarget(e.target.value)} /></label>}
-        <Btn data-testid="exc-try-btn" onClick={() => void go()}>Explain</Btn>
+        {stepIdx === undefined && <label title="The kind of step the error happened in" className="flex items-center gap-1">Step type <select className="inp !w-32 !text-xs" value={stepType} onChange={(e) => setStepType(e.target.value as ActionType)}>{STEP_TYPES.map((t) => <option key={t}>{t}</option>)}</select></label>}
+        {stepIdx === undefined && <label title="The name of the element the step was looking for" className="flex items-center gap-1">Element <input className="inp !w-44 !text-xs" value={target} placeholder="e.g. Accept cookies" onChange={(e) => setTarget(e.target.value)} /></label>}
+        <Btn title="Show which rule would act and what it would do" data-testid="exc-try-btn" onClick={() => void go()}>Explain</Btn>
       </div>
       {err && <div className="text-red-700"><Icon name="warn" /> {err}</div>}
       {res && (

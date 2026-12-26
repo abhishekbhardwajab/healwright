@@ -52,15 +52,15 @@ function Readiness({ workspace }: { workspace: Workspace }) {
   return (
     <div className="space-y-4">
       <PageHeader page="readiness">
-        {owner && <Btn onClick={() => setEditing(true)} data-testid="edit-dod">Definition of done</Btn>}
-        {editor && <Btn variant="primary" onClick={() => setCreating(true)} data-testid="new-release">+ New release</Btn>}
+        {owner && <Btn title="Set what must be true before a release goes out" onClick={() => setEditing(true)} data-testid="edit-dod">Definition of done</Btn>}
+        {editor && <Btn title="Follow one version until it is approved" variant="primary" onClick={() => setCreating(true)} data-testid="new-release">+ New release</Btn>}
       </PageHeader>
       {error && <p className="text-sm text-red-700">{error}</p>}
       {data && !data.releases.length && (
         <div className="card max-w-[84ch] space-y-3 p-6 text-sm text-slate-600">
           <p className="font-medium text-slate-800">Decide releases on evidence, and keep a record of who decided.</p>
           <p>A release gets the workspace's <b>definition of done</b>: criteria measured from your test runs, CI uploads, AI agent suites and monitors, plus things a person confirms (release notes, a privacy assessment). The people you name sign it off; every approval, waiver and confirmation goes into a tamper-evident audit trail you can export for auditors.</p>
-          {editor && <Btn variant="primary" onClick={() => setCreating(true)}>Open the first release</Btn>}
+          {editor && <Btn title="Follow one version until it is approved" variant="primary" onClick={() => setCreating(true)}>Open the first release</Btn>}
         </div>
       )}
       {data && data.releases.length > 0 && (
@@ -81,9 +81,9 @@ function Readiness({ workspace }: { workspace: Workspace }) {
       )}
       <div className="flex items-center gap-2 text-xs text-slate-500 border-t pt-3">
         <span>Audit trail:</span>
-        <a className="underline" href={readinessApi.auditUrl(ws, 'csv')}>Download CSV</a>
-        <a className="underline" href={readinessApi.auditUrl(ws, 'jsonl')}>JSON lines</a>
-        <Btn data-testid="verify-audit" onClick={() => readinessApi.verify(ws).then(setVerify, (e) => setError(e.message))}>Verify it has not been changed</Btn>
+        <a title="Every decision as a spreadsheet" className="underline" href={readinessApi.auditUrl(ws, 'csv')}>Download CSV</a>
+        <a title="Every decision as data for another system" className="underline" href={readinessApi.auditUrl(ws, 'jsonl')}>JSON lines</a>
+        <Btn title="Check that nobody altered the record of decisions" data-testid="verify-audit" onClick={() => readinessApi.verify(ws).then(setVerify, (e) => setError(e.message))}>Verify it has not been changed</Btn>
         {verify && <span data-testid="verify-result" className={verify.ok ? 'text-green-700' : 'text-red-700'}>{verify.ok ? `✓ All ${verify.checked} entries intact` : `✗ Entry ${verify.brokenAt?.seq}: ${verify.brokenAt?.reason}`}</span>}
       </div>
       {on('digests') && <ReportsPanel ws={ws} owner={owner} editor={editor} />}
@@ -101,17 +101,17 @@ function NewRelease({ ws, onClose, onDone }: { ws: string; onClose: () => void; 
   const [error, setError] = useState<string | null>(null);
   return (
     <Modal title="New release" onClose={onClose}>
-      <Field label="Name (version, sprint or feature)"><input data-testid="release-name" className="inp" value={name} onChange={(e) => setName(e.target.value)} placeholder="v2.4" /></Field>
+      <Field title="The version you want to ship" label="Name (version, sprint or feature)"><input data-testid="release-name" className="inp" value={name} onChange={(e) => setName(e.target.value)} placeholder="v2.4" /></Field>
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Target date"><input type="date" className="inp" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} /></Field>
-        <Field label="Environment (optional: only count runs there)"><input className="inp" value={environment} onChange={(e) => setEnvironment(e.target.value)} placeholder="staging" /></Field>
+        <Field title="The day you want to ship it" label="Target date"><input type="date" className="inp" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} /></Field>
+        <Field title="Only runs in this environment count. Empty counts all" label="Environment (optional: only count runs there)"><input className="inp" value={environment} onChange={(e) => setEnvironment(e.target.value)} placeholder="staging" /></Field>
       </div>
-      <Field label="What is in it"><textarea className="inp" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <Field title="What is in this release" label="What is in it"><textarea className="inp" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
       <p className="text-xs text-slate-500">It gets the workspace's definition of done. Owners can change a release's criteria later; that clears any sign-offs.</p>
       {error && <p className="text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2">
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn variant="primary" data-testid="release-create" disabled={!name.trim()} onClick={() => readinessApi.create(ws, { name, targetDate: targetDate || undefined, environment: environment || undefined, description: description || undefined }).then((r) => onDone(r.id), (e) => setError(e.message))}>Open release</Btn>
+        <Btn title="Start collecting results for this release" variant="primary" data-testid="release-create" disabled={!name.trim()} onClick={() => readinessApi.create(ws, { name, targetDate: targetDate || undefined, environment: environment || undefined, description: description || undefined }).then((r) => onDone(r.id), (e) => setError(e.message))}>Open release</Btn>
       </div>
     </Modal>
   );
@@ -125,19 +125,19 @@ function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owne
   const [act, setAct] = useState<{ kind: 'waive' | 'confirm'; c: ReadinessCriterion } | null>(null);
   useEffect(() => { readinessApi.get(ws, id).then(setR, (e) => setError(e.message)); }, [ws, id]);
   const run = (p: Promise<ReleaseView>) => p.then((x) => { setError(null); return readinessApi.get(ws, x.id).then(setR); }, (e) => setError(e.message));
-  if (!r) return <div className="space-y-2"><Btn onClick={onBack}>← Releases</Btn>{error && <p className="text-sm text-red-700">{error}</p>}</div>;
+  if (!r) return <div className="space-y-2"><Btn title="Back to the list" onClick={onBack}>← Releases</Btn>{error && <p className="text-sm text-red-700">{error}</p>}</div>;
   const e = r.evaluation;
   const editable = r.status === 'open' || r.status === 'rejected';
   return (
     <div className="space-y-4" data-testid="release-detail">
       <div className="flex items-center gap-2 flex-wrap">
-        <Btn onClick={onBack}>← Releases</Btn>
+        <Btn title="Back to the list" onClick={onBack}>← Releases</Btn>
         <h1 className="text-lg font-semibold text-slate-800 mr-auto">{r.name} <span className="text-sm font-normal text-slate-500">· {STATUS[r.status]}{r.targetDate ? ` · target ${r.targetDate}` : ''}{r.environment ? ` · ${r.environment}` : ''}</span></h1>
-        <a className="text-xs underline text-slate-600" href={readinessApi.evidenceUrl(ws, r.id)} data-testid="evidence">Evidence pack (JSON)</a>
+        <a title="Everything the decision is based on, in one file" className="text-xs underline text-slate-600" href={readinessApi.evidenceUrl(ws, r.id)} data-testid="evidence">Evidence pack (JSON)</a>
         {on('digests') && <ShareButton ws={ws} body={{ kind: 'release', targetId: r.id }} />}
-        {owner && r.status === 'approved' && <Btn variant="primary" onClick={() => run(readinessApi.setStatus(ws, r.id, 'released'))}>Mark released</Btn>}
-        {owner && (r.status === 'approved' || r.status === 'rejected' || r.status === 'cancelled') && <Btn onClick={() => run(readinessApi.setStatus(ws, r.id, 'open'))}>Reopen</Btn>}
-        {owner && editable && <Btn onClick={() => run(readinessApi.setStatus(ws, r.id, 'cancelled'))}>Cancel release</Btn>}
+        {owner && r.status === 'approved' && <Btn title="This version is out" variant="primary" onClick={() => run(readinessApi.setStatus(ws, r.id, 'released'))}>Mark released</Btn>}
+        {owner && (r.status === 'approved' || r.status === 'rejected' || r.status === 'cancelled') && <Btn title="Start deciding again" onClick={() => run(readinessApi.setStatus(ws, r.id, 'open'))}>Reopen</Btn>}
+        {owner && editable && <Btn title="This version will not go out" onClick={() => run(readinessApi.setStatus(ws, r.id, 'cancelled'))}>Cancel release</Btn>}
       </div>
       {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
       <div className={`rounded-md p-3 ${VERDICT[(r.snapshot ?? e).verdict].cls}`}>
@@ -162,10 +162,10 @@ function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owne
                     {res.evidence && <div className="text-2xs text-slate-500">{res.evidence}</div>}
                   </td>
                   <td className="text-right whitespace-nowrap space-x-1">
-                    {editable && c?.metric === 'manual' && !res.attestation && <Btn onClick={() => setAct({ kind: 'confirm', c })}>Confirm</Btn>}
-                    {editable && res.attestation && <Btn onClick={() => run(readinessApi.unconfirm(ws, r.id, res.id))}>Withdraw</Btn>}
-                    {editable && owner && (res.status === 'fail' || res.status === 'no-data' || res.status === 'pending') && <Btn onClick={() => setAct({ kind: 'waive', c })}>Waive…</Btn>}
-                    {editable && owner && res.waiver && <Btn onClick={() => run(readinessApi.unwaive(ws, r.id, res.id))}>Remove waiver</Btn>}
+                    {editable && c?.metric === 'manual' && !res.attestation && <Btn title="Say that you checked this yourself" onClick={() => setAct({ kind: 'confirm', c })}>Confirm</Btn>}
+                    {editable && res.attestation && <Btn title="Take your confirmation back" onClick={() => run(readinessApi.unconfirm(ws, r.id, res.id))}>Withdraw</Btn>}
+                    {editable && owner && (res.status === 'fail' || res.status === 'no-data' || res.status === 'pending') && <Btn title="Go ahead without this, and say why" onClick={() => setAct({ kind: 'waive', c })}>Waive…</Btn>}
+                    {editable && owner && res.waiver && <Btn title="This must be met after all" onClick={() => run(readinessApi.unwaive(ws, r.id, res.id))}>Remove waiver</Btn>}
                   </td>
                 </tr>
               );
@@ -182,7 +182,7 @@ function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owne
               <div className="flex items-center gap-2">
                 <span className="font-medium">{s.role}</span>
                 <span className="text-xs text-slate-500 mr-auto">{s.users.length ? s.users.map((u) => u.name).join(', ') : 'any editor'}</span>
-                {editable && r.canSign.includes(s.id) && <><Btn variant="primary" data-testid={`approve-${s.id}`} onClick={() => setSign({ slot: s, decision: 'approve' })}>Approve</Btn><Btn onClick={() => setSign({ slot: s, decision: 'reject' })}>Reject</Btn></>}
+                {editable && r.canSign.includes(s.id) && <><Btn title="Agree that this version may go out" variant="primary" data-testid={`approve-${s.id}`} onClick={() => setSign({ slot: s, decision: 'approve' })}>Approve</Btn><Btn title="This version must not go out yet" onClick={() => setSign({ slot: s, decision: 'reject' })}>Reject</Btn></>}
               </div>
               {s.decision ? (
                 <p className="text-xs mt-1">{s.decision.decision === 'approve' ? '✓ Approved' : '✗ Rejected'} by {s.decision.userName} {ago(s.decision.at)}{s.decision.acceptedRisk ? ' (accepted the risk)' : ''}{s.decision.comment ? `: “${s.decision.comment}”` : ''}</p>
@@ -220,13 +220,13 @@ function SignDialog({ decision, slot, notReady, headline, onClose, onDone }: { d
       {decision === 'approve' && notReady && (
         <div className="bg-red-50 text-red-800 text-sm rounded-md p-2 space-y-1">
           <p>{headline}</p>
-          <label className="flex items-center gap-2"><input type="checkbox" data-testid="accept-risk" checked={risk} onChange={(e) => setRisk(e.target.checked)} /> I accept the risk of shipping with these unmet, and say why below.</label>
+          <label title="Needed to approve while a rule is not met" className="flex items-center gap-2"><input type="checkbox" data-testid="accept-risk" checked={risk} onChange={(e) => setRisk(e.target.checked)} /> I accept the risk of shipping with these unmet, and say why below.</label>
         </div>
       )}
-      <Field label={needs ? 'Why (required, goes into the record)' : 'Comment (optional)'}><textarea data-testid="signoff-comment" className="inp" rows={3} value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
+      <Field title="Kept with your decision, for anyone who asks later" label={needs ? 'Why (required, goes into the record)' : 'Comment (optional)'}><textarea data-testid="signoff-comment" className="inp" rows={3} value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
       <div className="flex justify-end gap-2">
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn variant={decision === 'approve' ? 'primary' : 'danger'} data-testid="signoff-submit" disabled={(needs && comment.trim().length < 10) || (decision === 'approve' && notReady && !risk)} onClick={() => onDone(comment, decision === 'approve' && notReady ? risk : undefined)}>{decision === 'approve' ? 'Approve' : 'Reject'}</Btn>
+        <Btn title="Your name, the time and the results are kept with it" variant={decision === 'approve' ? 'primary' : 'danger'} data-testid="signoff-submit" disabled={(needs && comment.trim().length < 10) || (decision === 'approve' && notReady && !risk)} onClick={() => onDone(comment, decision === 'approve' && notReady ? risk : undefined)}>{decision === 'approve' ? 'Approve' : 'Reject'}</Btn>
       </div>
     </Modal>
   );
@@ -237,11 +237,11 @@ function ReasonDialog({ title, help, withLink, onClose, onDone }: { title: strin
   const [link, setLink] = useState('');
   return (
     <Modal title={title} onClose={onClose}>
-      <Field label={help}><textarea data-testid="reason" className="inp" rows={3} value={text} onChange={(e) => setText(e.target.value)} /></Field>
-      {withLink && <Field label="Link to the evidence (https, optional)"><input className="inp" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" /></Field>}
+      <Field title="Kept with your name and the time" label={help}><textarea data-testid="reason" className="inp" rows={3} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+      {withLink && <Field title="Where people can read more" label="Link to the evidence (https, optional)"><input className="inp" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" /></Field>}
       <div className="flex justify-end gap-2">
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn variant="primary" data-testid="reason-submit" disabled={text.trim().length < (withLink ? 1 : 10)} onClick={() => onDone(text, link || undefined)}>Save</Btn>
+        <Btn title="Your name and the time are kept with it" variant="primary" data-testid="reason-submit" disabled={text.trim().length < (withLink ? 1 : 10)} onClick={() => onDone(text, link || undefined)}>Save</Btn>
       </div>
     </Modal>
   );
@@ -255,13 +255,13 @@ function TemplateDialog({ ws, members, criteria, signoffs, onClose, onDone }: { 
   return (
     <Modal title="Definition of done (new releases)" onClose={onClose}>
       <p className="text-xs text-slate-600">Criteria: <code>metric</code>, <code>threshold</code> (shares are 0-1), <code>blocking</code> (false = advisory), optional <code>days</code>, <code>environment</code>, <code>suiteId</code>, <code>scoreKind</code>; <code>manual</code> criteria are confirmed by a person (<code>owner</code> names who). Sign-offs: a <code>role</code> and the <code>userIds</code> who may sign (empty = any editor).</p>
-      <textarea data-testid="dod-json" className="inp font-mono" rows={18} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
-      {metrics && <details className="text-xs text-slate-600"><summary>Metrics</summary><ul className="mt-1 space-y-0.5">{Object.entries(metrics).map(([k, m]) => <li key={k}><code>{k}</code>: {m.help}</li>)}</ul></details>}
-      <details className="text-xs text-slate-600"><summary>Member ids</summary><ul className="mt-1">{members.map((m) => <li key={m.id}><code>{m.id}</code> {m.name}</li>)}</ul></details>
+      <textarea title="The rules as JSON" data-testid="dod-json" className="inp font-mono" rows={18} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+      {metrics && <details className="text-xs text-slate-600"><summary title="What a rule can measure">Metrics</summary><ul className="mt-1 space-y-0.5">{Object.entries(metrics).map(([k, m]) => <li key={k}><code>{k}</code>: {m.help}</li>)}</ul></details>}
+      <details className="text-xs text-slate-600"><summary title="Who can be asked to approve">Member ids</summary><ul className="mt-1">{members.map((m) => <li key={m.id}><code>{m.id}</code> {m.name}</li>)}</ul></details>
       {error && <p className="text-sm text-red-700">{error}</p>}
       <div className="flex justify-end gap-2">
         <Btn onClick={onClose}>Cancel</Btn>
-        <Btn variant="primary" data-testid="dod-save" onClick={() => { let body: { criteria: ReadinessCriterion[]; signoffs: SignoffSlot[] }; try { body = JSON.parse(text); } catch (x) { setError(`Not valid JSON: ${(x as Error).message}`); return; } readinessApi.saveTemplate(ws, body).then(onDone, (x) => setError(x.message)); }}>Save</Btn>
+        <Btn title="Use these rules for new releases" variant="primary" data-testid="dod-save" onClick={() => { let body: { criteria: ReadinessCriterion[]; signoffs: SignoffSlot[] }; try { body = JSON.parse(text); } catch (x) { setError(`Not valid JSON: ${(x as Error).message}`); return; } readinessApi.saveTemplate(ws, body).then(onDone, (x) => setError(x.message)); }}>Save</Btn>
       </div>
     </Modal>
   );
@@ -275,13 +275,13 @@ function ShareButton({ ws, body }: { ws: string; body: { kind: 'release' | 'dige
   const [error, setError] = useState<string | null>(null);
   return (
     <>
-      <Btn data-testid="share" onClick={() => { setOut(null); setOpen(true); }}>Share read-only link…</Btn>
+      <Btn title="Let somebody without an account read this" data-testid="share" onClick={() => { setOut(null); setOpen(true); }}>Share read-only link…</Btn>
       {open && (
         <Modal title="Read-only link" onClose={() => setOpen(false)}>
           <p className="text-sm text-slate-600">Anyone with the link can read this report without signing in, until it expires or you withdraw it. Views are counted and the link is in the audit trail.</p>
-          {!out && <div className="flex items-end gap-2"><Field label="Expires after (days)"><input type="number" min={1} max={90} className="inp w-24" value={days} onChange={(e) => setDays(Number(e.target.value))} /></Field>
-            <Btn variant="primary" data-testid="share-create" onClick={() => reportsApi.share(ws, { ...body, expiresInDays: days }).then((x) => setOut({ url: x.relative ? location.origin + x.url : x.url, relative: x.relative, expiresAt: x.expiresAt }), (e) => setError(e.message))}>Create link</Btn></div>}
-          {out && <div className="space-y-1"><input data-testid="share-url" readOnly className="inp font-mono" value={out.url} onFocus={(e) => e.target.select()} />
+          {!out && <div className="flex items-end gap-2"><Field title="After this the link stops working" label="Expires after (days)"><input type="number" min={1} max={90} className="inp w-24" value={days} onChange={(e) => setDays(Number(e.target.value))} /></Field>
+            <Btn title="Make the link" variant="primary" data-testid="share-create" onClick={() => reportsApi.share(ws, { ...body, expiresInDays: days }).then((x) => setOut({ url: x.relative ? location.origin + x.url : x.url, relative: x.relative, expiresAt: x.expiresAt }), (e) => setError(e.message))}>Create link</Btn></div>}
+          {out && <div className="space-y-1"><input title="Anyone with this link can read the report" data-testid="share-url" readOnly className="inp font-mono" value={out.url} onFocus={(e) => e.target.select()} />
             <p className="text-xs text-slate-500">Copy it now: it is shown only once. Expires {new Date(out.expiresAt).toLocaleDateString()}.{out.relative ? ' Set PUBLIC_URL so links use the address people reach the studio at.' : ''}</p></div>}
           {error && <p className="text-sm text-red-700">{error}</p>}
         </Modal>
@@ -310,9 +310,9 @@ function ReportsPanel({ ws, owner, editor }: { ws: string; owner: boolean; edito
     <section className="border-t pt-5 space-y-3" data-testid="reports">
       <div className="flex items-center gap-2 flex-wrap">
         <h2 className="text-sm font-semibold text-slate-900 mr-auto">Stakeholder digests</h2>
-        <div className="seg">{(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => <button key={a} data-testid={`aud-${a}`} onClick={() => setAudience(a)} aria-pressed={a === audience}>{AUDIENCE_LABEL[a]}</button>)}</div>
-        <select className="inp !w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))}>{[7, 14, 30].map((d) => <option key={d} value={d}>last {d} days</option>)}</select>
-        <a className="text-xs underline text-slate-600" href={reportsApi.printUrl(ws, audience, days)} target="_blank" rel="noreferrer">Print / PDF</a>
+        <div className="seg">{(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => <button title={`The report in words for: ${AUDIENCE_LABEL[a]}`} key={a} data-testid={`aud-${a}`} onClick={() => setAudience(a)} aria-pressed={a === audience}>{AUDIENCE_LABEL[a]}</button>)}</div>
+        <select title="How far back the report looks" className="inp !w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))}>{[7, 14, 30].map((d) => <option key={d} value={d}>last {d} days</option>)}</select>
+        <a title="A version to print or save as PDF" className="text-xs underline text-slate-600" href={reportsApi.printUrl(ws, audience, days)} target="_blank" rel="noreferrer">Print / PDF</a>
         {editor && <ShareButton ws={ws} body={{ kind: 'digest', audience, days }} />}
       </div>
       {digest && (
@@ -326,12 +326,12 @@ function ReportsPanel({ ws, owner, editor }: { ws: string; owner: boolean; edito
         </div>
       )}
       {msg && <p className="text-xs text-slate-600" role="status">{msg}</p>}
-      <div className="flex items-center gap-2"><h3 className="text-xs font-semibold text-slate-600 mr-auto">Sent on a schedule</h3>{owner && <Btn data-testid="add-digest" onClick={() => setAdding(true)}>+ Schedule a digest</Btn>}</div>
+      <div className="flex items-center gap-2"><h3 className="text-xs font-semibold text-slate-600 mr-auto">Sent on a schedule</h3>{owner && <Btn title="Send this report by itself, for example every Monday" data-testid="add-digest" onClick={() => setAdding(true)}>+ Schedule a digest</Btn>}</div>
       {schedules.length === 0 ? <p className="text-xs text-slate-500">None yet. Owners can send any audience's digest to Slack, Teams, email or a webhook on a schedule, with a read-only link to the full report.</p> : (
         <table className="w-full text-xs"><tbody>{schedules.map((s) => (
           <tr key={s.id} className="border-t"><td className="py-1">{s.name}</td><td>{AUDIENCE_LABEL[s.audience]}</td><td>{s.when} ({s.timezone})</td><td>{s.integrations.map((i) => i.name).join(', ')}</td>
             <td className="text-slate-500">{s.lastSent ? `${s.lastSent.ok ? '✓' : '✗'} ${new Date(s.lastSent.at).toLocaleString()}: ${s.lastSent.detail}` : 'not sent yet'}</td>
-            <td className="text-right space-x-1">{editor && <Btn onClick={() => reportsApi.sendNow(ws, s.id).then((r) => { setMsg(r.ok ? `Sent: ${r.detail}` : `Not sent: ${r.detail}`); setTick((t) => t + 1); }, (e) => setMsg(e.message))}>Send now</Btn>}{owner && <Btn onClick={() => reportsApi.removeSchedule(ws, s.id).then(() => setTick((t) => t + 1))}>Remove</Btn>}</td></tr>
+            <td className="text-right space-x-1">{editor && <Btn title="Send the report right away" onClick={() => reportsApi.sendNow(ws, s.id).then((r) => { setMsg(r.ok ? `Sent: ${r.detail}` : `Not sent: ${r.detail}`); setTick((t) => t + 1); }, (e) => setMsg(e.message))}>Send now</Btn>}{owner && <Btn title="Stop sending this report" onClick={() => reportsApi.removeSchedule(ws, s.id).then(() => setTick((t) => t + 1))}>Remove</Btn>}</td></tr>
         ))}</tbody></table>
       )}
       {editor && links.length > 0 && (
@@ -339,7 +339,7 @@ function ReportsPanel({ ws, owner, editor }: { ws: string; owner: boolean; edito
           <h3 className="text-xs font-semibold text-slate-600">Read-only links</h3>
           <table className="w-full text-xs" data-testid="share-links"><tbody>{links.slice(0, 30).map((l) => (
             <tr key={l.id} className="border-t"><td className="py-1">{l.label}</td><td>{l.createdByName}</td><td>{l.active ? `expires ${new Date(l.expiresAt).toLocaleDateString()}` : l.revokedAt ? 'withdrawn' : 'expired'}</td><td>{l.views} view{l.views === 1 ? '' : 's'}</td>
-              <td className="text-right">{l.active && <Btn onClick={() => reportsApi.revoke(ws, l.id).then(() => setTick((t) => t + 1))}>Withdraw</Btn>}</td></tr>
+              <td className="text-right">{l.active && <Btn title="Stop this link from working" onClick={() => reportsApi.revoke(ws, l.id).then(() => setTick((t) => t + 1))}>Withdraw</Btn>}</td></tr>
           ))}</tbody></table>
         </>
       )}
@@ -359,16 +359,16 @@ function ScheduleDialog({ ws, onClose, onDone }: { ws: string; onClose: () => vo
   useEffect(() => { integrationsApi.list(ws).then((l) => setIntegrations(l.map((i) => ({ id: i.id, name: i.name, kind: i.kind }))), () => undefined); }, [ws]);
   return (
     <Modal title="Schedule a digest" onClose={onClose}>
-      <Field label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <Field title="What your team calls this report" label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
       <div className="grid grid-cols-3 gap-2">
-        <Field label="Audience"><select className="inp" value={audience} onChange={(e) => setAudience(e.target.value as Audience)}>{(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => <option key={a} value={a}>{AUDIENCE_LABEL[a]}</option>)}</select></Field>
-        <Field label="When (cron)"><input className="inp font-mono" value={cron} onChange={(e) => setCron(e.target.value)} /></Field>
-        <Field label="Time zone"><input className="inp" value={timezone} onChange={(e) => setTimezone(e.target.value)} /></Field>
+        <Field title="Who reads it decides how it is written" label="Audience"><select className="inp" value={audience} onChange={(e) => setAudience(e.target.value as Audience)}>{(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => <option key={a} value={a}>{AUDIENCE_LABEL[a]}</option>)}</select></Field>
+        <Field title="Minute, hour, day, month and weekday, as cron writes them" label="When (cron)"><input className="inp font-mono" value={cron} onChange={(e) => setCron(e.target.value)} /></Field>
+        <Field title="The clock the schedule follows, such as Europe/Paris" label="Time zone"><input className="inp" value={timezone} onChange={(e) => setTimezone(e.target.value)} /></Field>
       </div>
       <p className="text-xs text-slate-500">"0 8 * * 1" is Mondays at 08:00. Each message has a read-only link to the full report that expires after 14 days.</p>
-      <Field label="Send to">{integrations.length ? integrations.map((i) => <label key={i.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(i.id)} onChange={(e) => setIds(e.target.checked ? [...ids, i.id] : ids.filter((x) => x !== i.id))} />{i.name} <span className="text-xs text-slate-500">{i.kind}</span></label>) : <p className="text-sm text-slate-500">Add a Slack, Teams, email or webhook integration first (Alerts).</p>}</Field>
+      <Field label="Send to">{integrations.length ? integrations.map((i) => <label title={`Send the report to ${i.name}`} key={i.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ids.includes(i.id)} onChange={(e) => setIds(e.target.checked ? [...ids, i.id] : ids.filter((x) => x !== i.id))} />{i.name} <span className="text-xs text-slate-500">{i.kind}</span></label>) : <p className="text-sm text-slate-500">Add a Slack, Teams, email or webhook integration first (Alerts).</p>}</Field>
       {error && <p className="text-sm text-red-700">{error}</p>}
-      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn variant="primary" disabled={!ids.length} onClick={() => reportsApi.createSchedule(ws, { name, audience, cron, timezone, days: 7, integrationIds: ids, includeLink: true, linkDays: 14 }).then(onDone, (e) => setError(e.message))}>Save</Btn></div>
+      <div className="flex justify-end gap-2"><Btn onClick={onClose}>Cancel</Btn><Btn title="Send the report on this schedule from now on" variant="primary" disabled={!ids.length} onClick={() => reportsApi.createSchedule(ws, { name, audience, cron, timezone, days: 7, integrationIds: ids, includeLink: true, linkDays: 14 }).then(onDone, (e) => setError(e.message))}>Save</Btn></div>
     </Modal>
   );
 }
