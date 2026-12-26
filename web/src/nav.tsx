@@ -12,12 +12,12 @@ import { setTheme, useTheme, type ThemeChoice } from './theme';
  * pages existed; `?dashboard=<workspace>` (used in alert and CI links) still
  * opens the dashboard.
  */
-export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents' | 'readiness' | 'features' | 'mcp';
-const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents', 'readiness', 'features', 'mcp'];
+export type Page = 'start' | 'planner' | 'tests' | 'studio' | 'runs' | 'scripts' | 'dashboard' | 'ci' | 'bugs' | 'environments' | 'flows' | 'network' | 'grid' | 'exceptions' | 'defects' | 'logs' | 'monitors' | 'ai' | 'agents' | 'readiness' | 'features' | 'mcp' | 'export';
+const PAGES: Page[] = ['start', 'planner', 'tests', 'studio', 'runs', 'scripts', 'dashboard', 'ci', 'bugs', 'environments', 'flows', 'network', 'grid', 'exceptions', 'defects', 'logs', 'monitors', 'ai', 'agents', 'readiness', 'features', 'mcp', 'export'];
 /** The sidebar, grouped by what someone came to do. */
 const GROUPS: Array<{ label?: string; pages: Page[] }> = [
   { pages: ['start', 'dashboard'] },
-  { label: 'Build', pages: ['tests', 'studio', 'planner', 'flows', 'environments', 'network'] },
+  { label: 'Build', pages: ['tests', 'studio', 'planner', 'flows', 'environments', 'network', 'export'] },
   { label: 'Run', pages: ['runs', 'scripts', 'agents', 'monitors', 'grid', 'ci'] },
   { label: 'Review', pages: ['bugs', 'logs', 'readiness'] },
   { label: 'Settings', pages: ['exceptions', 'defects', 'ai', 'mcp', 'features'] },
@@ -65,6 +65,7 @@ export const PAGE_INFO: Record<Page, { label: string; title: string; blurb: stri
   environments: { label: 'Environments', title: 'Environments', blurb: 'Run the same tests on dev, staging or production' },
   flows: { label: 'Shared steps', title: 'Shared steps', blurb: 'Steps like Log in, recorded once and used in many tests' },
   grid: { label: 'Grid', title: 'Grid', blurb: 'Run Selenium, WebdriverIO and Appium tests from any language here, with logs, screenshots and video' },
+  export: { label: 'Export as code', title: 'Export as code', blurb: 'Turn recorded tests into a complete project in Java, TypeScript or Python: feature files, step definitions, locators and helpers, ready to run without healwright' },
   network: { label: 'Network', title: 'Network', blurb: 'Block, fake or slow down what the page talks to' },
   logs: { label: 'Server logs', title: 'Server logs', blurb: 'Errors from Splunk, Grafana Loki, Datadog or Elasticsearch next to the step they happened in, and what the team decided about each one' },
   defects: { label: 'Defect style', title: 'Team defect style', blurb: 'Learn how your team writes bugs in Jira, and file new ones the same way' },

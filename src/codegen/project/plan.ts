@@ -140,7 +140,10 @@ class Planner {
       for (const e of this.elements) { const k = e.phrase.toLowerCase(); by.set(k, [...(by.get(k) ?? []), e]); }
       return [...by.values()].filter((g) => g.length > 1);
     };
-    for (const g of dup()) if (new Set(g.map((e) => e.page)).size > 1) for (const e of g) if (e.page !== 'Shared') e.phrase = `${e.base} on the ${e.page} page`;
+    for (const g of dup()) if (new Set(g.map((e) => e.page)).size > 1) for (const e of g) if (e.page !== 'Shared') {
+      e.phrase = `${e.base} on the ${e.page} page`;
+      if (this.input.layout === 'single') e.words = [...words(e.page), ...e.words]; // all elements share one file
+    }
     for (let round = 0; round < 5; round++) {
       const again = dup();
       if (!again.length) break;

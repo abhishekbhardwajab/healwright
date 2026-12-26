@@ -1,6 +1,6 @@
 import {
   Accessibility, Activity, AppWindow, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Ban, Bandage, Bell, Bot, Brain, Bug, CalendarClock, Camera, Check, ChevronDown, ChevronLeft,
-  ChevronRight, CircleDot, Clock, CloudOff, Copy, Cpu, Download, Ellipsis, EyeOff, FileText, FlaskConical, FolderGit2, Gauge, Globe, Hand, HeartPulse, History, Keyboard, Laptop, LayoutDashboard,
+  ChevronRight, CircleDot, Clock, CloudOff, Copy, Cpu, Download, Ellipsis, EyeOff, FileCode, FileText, FlaskConical, FolderGit2, Gauge, Globe, Hand, HeartPulse, History, Keyboard, Laptop, LayoutDashboard,
   Lightbulb, Link, ListChecks, ListVideo, Lock, MessageSquare, Monitor, MousePointer2, MousePointerClick, Move, MoveVertical, Network, NotebookPen, Package, PanelLeft, Paperclip, Pause, Pencil, Play,
   Plug, Puzzle, Rocket, RotateCw, ScrollText, Server, Settings2, ShieldCheck, SkipForward, SlidersHorizontal, Smartphone, Sparkles, Square, SquareCheck, SquareDashed, Stethoscope, Target,
   TextCursorInput, Trash2, TriangleAlert, User, Users, Webhook, Workflow, X, Zap, CornerDownLeft, List, Eraser, BookOpen, Megaphone, Flag, Sun, Moon, SunMoon, type LucideIcon,
@@ -16,7 +16,7 @@ const ICONS = {
   // pages
   start: Rocket, planner: Brain, tests: ListChecks, studio: CircleDot, runs: History, scripts: FlaskConical, dashboard: LayoutDashboard, ci: Workflow, bugs: Bug,
   environments: Globe, flows: Puzzle, network: Network, grid: Server, exceptions: Zap, defects: NotebookPen, logs: ScrollText, monitors: Activity, ai: Cpu, agents: Bot,
-  readiness: Flag, features: SlidersHorizontal, mcp: Plug, alerts: Bell, members: Users,
+  readiness: Flag, features: SlidersHorizontal, mcp: Plug, export: FileCode, alerts: Bell, members: Users,
   // actions
   play: Play, pause: Pause, stop: Square, record: CircleDot, back: ArrowLeft, forward: ArrowRight, up: ArrowUp, down: ArrowDown, reload: RotateCw, prev: ChevronLeft, next: ChevronRight,
   close: X, remove: X, more: Ellipsis, chevron: ChevronDown, edit: Pencil, copy: Copy, trash: Trash2, download: Download, camera: Camera, panel: PanelLeft, settings: Settings2,

@@ -11,15 +11,9 @@ import { words } from './words.js';
 import { PROJECT_FRAMEWORKS, PROJECT_LANGUAGES, PROJECT_LAYOUTS, type ProjectFramework, type ProjectLanguage, type ProjectLayout, type ProjectPlan, type ProjectWarning } from './types.js';
 
 export * from './types.js';
+export { PROJECT_CHOICES } from './choices.js';
 export { zip } from './zip.js';
 export { PROJECT_VERSIONS } from './build-files.js';
-
-/** What the export screen and the command line offer. */
-export const PROJECT_CHOICES = {
-  languages: [{ id: 'java', label: 'Java', runner: 'Cucumber, JUnit and Maven' }, { id: 'typescript', label: 'TypeScript', runner: 'Cucumber and npm' }, { id: 'python', label: 'Python', runner: 'behave and pip' }],
-  frameworks: [{ id: 'selenium', label: 'Selenium' }, { id: 'playwright', label: 'Playwright' }, { id: 'appium', label: 'Appium' }],
-  layouts: [{ id: 'split', label: 'One file per page' }, { id: 'single', label: 'One file of each kind' }],
-} satisfies { languages: Array<{ id: ProjectLanguage; label: string; runner: string }>; frameworks: Array<{ id: ProjectFramework; label: string }>; layouts: Array<{ id: ProjectLayout; label: string }> };
 
 export class ProjectOptionError extends Error {}
 

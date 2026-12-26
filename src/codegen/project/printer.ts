@@ -26,9 +26,9 @@ export function elementWords(e: ProjectElement): string[] {
 
 /** Words for the method behind a sentence: "I click the "Log in" button" -> click log in button. */
 export function methodWords(d: StepDef): string[] {
-  const text = d.parts.map((p) => (typeof p === 'string' ? p : 'text' in p ? '' : '')).join(' ');
   const drop = new Set(['i', 'the', 'a', 'an', 'in', 'into', 'is', 'to', 'on', 'of', 'by', 'with', 'as']);
-  let w = words(text.replace(/\bpage\b/g, 'page')).filter((x) => !drop.has(x));
+  // Names in quotes stay whole: the "Sign in" steps.
+  let w = d.parts.map((p) => (typeof p === 'string' ? p : ' ')).join('').split('"').flatMap((t, i) => words(t).filter((x) => i % 2 === 1 || !drop.has(x)));
   if (!w.length) w = ['step'];
   return /^\d/.test(w[0]) ? ['step', ...w] : w;
 }
