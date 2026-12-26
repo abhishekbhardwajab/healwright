@@ -4,6 +4,8 @@ import { api, connectWs, monitorsApi, siteCheckApi, teamApi, type Me, type Monit
 import { useWorkspaceFeatures } from '../features';
 import { Icon, Logo } from '../icons';
 import { ThemeMenu } from '../nav';
+import { SIMPLE_STOPS } from '@features/tour';
+import { Tour, useTour } from '../tour';
 import { Btn } from '../panels';
 import { UserMenu } from '../team';
 import { CheckPage } from './CheckPage';
@@ -82,6 +84,11 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
   const listen = useCallback((fn: Listener) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; }, []);
 
   const shared: Shared | null = ws ? { ws, canEdit, me, on, features, setFeatures, tests, checks, watches, monitors, reload, send: socket.send, listen } : null;
+  const tour = useTour(me.user!.id, 'simple');
+  const [welcome, setWelcome] = useState(false);
+  useEffect(() => { api.status().then((s) => setWelcome(!!s.welcome), () => {}); }, []);
+  const tourOn = !!shared && loaded && on('simple') && on('tour');
+  const startTour = () => tour.start(SIMPLE_STOPS.filter((s) => on(s.feature) && (canEdit || !s.edit)));
   const wide = route?.at === 'new' || route?.at === 'again';
   return (
     <div className="flex h-full flex-col text-slate-800" data-testid="simple-view">
@@ -93,6 +100,7 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
           </select>
         )}
         <div className="flex-1" />
+        {tourOn && !wide && <Btn data-testid="simple-tour" onClick={startTour}>Show me around</Btn>}
         <Btn data-testid="show-all-tools" onClick={() => setView('full')} title="The full studio, for people who build and maintain tests">Show all tools</Btn>
         <ThemeMenu />
         {me.mode !== 'none' && <UserMenu me={me} onSignOut={() => void teamApi.logout().then(refreshMe)} />}
@@ -110,10 +118,11 @@ export function SimpleApp({ me, refreshMe }: { me: Me; refreshMe: () => Promise<
               : route?.at === 'again' ? <RecordPage key={`${ws}-${route.id}`} s={shared} testId={route.id} />
                 : route?.at === 'check' ? <CheckPage key={route.id} s={shared} id={route.id} />
                   : route?.at === 'site' ? <SitePage key={route.id} s={shared} id={route.id} />
-                    : <Home key={ws} s={shared} />
+                    : <Home key={ws} s={shared} hello={tourOn && welcome && !tour.asked ? { show: startTour, hide: tour.answered } : undefined} />
           )}
         </div>
       </main>
+      <Tour tour={tour} show={() => { if (route?.at !== 'home') location.hash = '/simple'; }} />
     </div>
   );
 }

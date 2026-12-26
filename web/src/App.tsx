@@ -28,7 +28,7 @@ import { ActivityPanel, AuthScreen, CommentsPanel, PeopleModal, ShareModal, Team
 import { FileChooserDialog, SelectOptions, toBase64 } from './pageDialogs';
 import { SimpleApp, Welcome } from './simple/SimpleApp';
 import { setView, simpleRoute, viewChoice } from './simple/view';
-import { MenuButton, MenuItem, PAGE_INFO, Sidebar, ThemeMenu, useRoute } from './nav';
+import { MenuButton, MenuItem, PAGE_INFO, Sidebar, ThemeMenu, useRoute, type Page } from './nav';
 import { FeatureOff, FeatureProvider, FeaturesPage, PAGE_FEATURE, useFeatures, type FeatureCheck, useWorkspaceFeatures } from './features';
 import { TestsPage } from './pages/tests';
 import { RunsPage } from './pages/runs';
@@ -41,6 +41,8 @@ import { AgentsPage } from './pages/agents';
 import { ReadinessPage } from './pages/readiness';
 import { PlannerPage } from './pages/planner';
 import { ExportPage } from './pages/export';
+import { Tour, TourIntro, TourPage, useTour } from './tour';
+import { stopsFor } from '@features/tour';
 
 type Draft = Pick<TestCase, 'name' | 'actions' | 'variables'> & Partial<Pick<TestCase, 'platform' | 'app' | 'device' | 'viewport' | 'dataRows' | 'network' | 'exceptions' | 'updatedAt'>> & { id?: string };
 const EMPTY: Draft = { name: 'Untitled test', actions: [], variables: {} };
@@ -102,6 +104,10 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   // Deep link from the Chrome extension: ?workspace=<id>&test=<id> opens a saved recording.
   const linkedTest = useRef(params.get('test'));
   const [workspaceId, setWorkspaceId] = useState<string>(() => dashParam || params.get('workspace') || localStorage.getItem('workspace') || 'default');
+  // The tour is offered to somebody who opens the studio itself, not to somebody who followed a link into it.
+  const [plainVisit] = useState(() => /^(#\/?(start)?)?$/.test(location.hash) && !location.search.replace(/[?&]token=[^&]*/, ''));
+  const [welcome, setWelcome] = useState(false);
+  const tour = useTour(me.user!.id);
   const [page, go] = useRoute();
   const [envVersion, setEnvVersion] = useState(0);
   // Environment for runs: undefined = workspace default, '' = recorded site.
@@ -236,7 +242,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   }, [current?.id, panel, activityScope, draft.id]);
   useEffect(() => {
     void refreshTests();
-    api.status().then((s) => { setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); setChannels(s.channels ?? []); }).catch(() => {});
+    api.status().then((s) => { setLiveAvailable(s.liveBrowser); setBrowsers(s.browsers ?? []); setChannels(s.channels ?? []); setWelcome(!!s.welcome); }).catch(() => {});
     api.devices().then((d) => { setDevices(d.devices); setAppiumServers(d.appium.servers); }).catch(() => {});
   }, [refreshTests]);
   useEffect(() => { localStorage.setItem('liveBrowser', liveWanted ? '1' : '0'); }, [liveWanted]);
@@ -434,6 +440,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const required = steps.filter((s) => !s.optional);
   const setupLeft = required.filter((s) => !s.done).length;
 
+  const tourStops = stopsFor(on, canEdit);
+
   return (
     <FeatureProvider value={on}>
     <McpToolsProvider tools={mcpTools}>
@@ -465,7 +473,8 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
         {page === 'features' && current && <FeaturesPage workspace={current} view={featureView} onChanged={setFeatureView} />}
         {current && featuresLoaded && !pageOn && <FeatureOff id={pageFeature!} view={featureView} workspace={current} onChanged={setFeatureView} onFeatures={() => go('features')} />}
-        {page === 'start' && (pageOn || !current) && <GetStartedPage steps={steps} ai={aiStatus.enabled} go={go} />}
+        {page === 'start' && (pageOn || !current) && <GetStartedPage steps={steps} ai={aiStatus.enabled} go={go} onTour={current && on('tour') ? () => tour.start(tourStops, 'start') : undefined} />}
+        {page === 'tour' && current && pageOn && <TourPage stops={tourStops} tour={tour} onFeatures={() => go('features')} />}
         {page === 'tests' && current && (
           <TestsPage workspace={current} tests={tests} canEdit={canEdit} refreshKey={runsVersion} onOpen={openTest} onNew={newTest}
             onExport={exportAsCode}
@@ -698,6 +707,10 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
         await api.fileChooser(sessionId, chooser.id, payload).catch((e) => setError(e.message));
         setChooser(null);
       }} />}
+      {welcome && plainVisit && current && featuresLoaded && on('tour') && !tour.asked && !recording && (
+        <TourIntro full={tourStops} short={tourStops.filter((s) => s.short)} onClose={tour.answered} onStart={(stops) => tour.start(stops, on('start') ? 'start' : 'studio')} />
+      )}
+      <Tour tour={tour} show={(s) => { go(s.page as Page, true); if (s.panel) setPanel(s.panel); }} onFinish={(then) => { if (then) go(then, true); }} />
     </div>
     </McpToolsProvider>
     </FeatureProvider>
@@ -826,7 +839,7 @@ function RunOptions({ value, onChange, liveAvailable, rows, browsers, channels, 
   const on = useFeatures();
   const installedChannels = channels.filter((c) => c.installed);
   return (
-    <details className="px-3 py-2 border-t border-slate-100">
+    <details className="px-3 py-2 border-t border-slate-100" data-testid="run-settings">
       <summary className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
       <div className="grid grid-cols-2 gap-2 mt-2">
         {on('browsers') && <Field label="Browser">

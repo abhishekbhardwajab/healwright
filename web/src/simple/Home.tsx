@@ -11,7 +11,7 @@ import { openSimple } from './view';
 /** Web tests only: shared steps and app tests are for all tools. */
 export const isCheck = (t: { kind?: string; platform?: string }) => t.kind !== 'flow' && (!t.platform || t.platform === 'web');
 
-export function Home({ s }: { s: Shared }) {
+export function Home({ s, hello }: { s: Shared; /** Offers the tour, on somebody's first visits. */ hello?: { show: () => void; hide: () => void } }) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +34,13 @@ export function Home({ s }: { s: Shared }) {
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{s.canEdit ? 'What would you like to check?' : 'Is everything working?'}</h1>
+      {hello && (
+        <section className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-100 px-4 py-3" aria-label="New here?" data-testid="simple-hello">
+          <p className="min-w-0 flex-1 basis-60 text-sm text-slate-700">New here? We can show you around in under a minute.</p>
+          <Btn onClick={hello.show} data-testid="simple-hello-show">Show me</Btn>
+          <Btn onClick={hello.hide} data-testid="simple-hello-hide">No thanks</Btn>
+        </section>
+      )}
       {error && <Problem>{error}</Problem>}
       {s.canEdit && s.on('sitecheck') && (
         <section className="card space-y-3 p-5" aria-labelledby="site-title">
@@ -57,7 +64,7 @@ export function Home({ s }: { s: Shared }) {
         </section>
       )}
 
-      <section className="space-y-2" aria-labelledby="mine-title">
+      <section className="space-y-2" aria-labelledby="mine-title" data-testid="simple-mine">
         <h2 id="mine-title" className="text-sm font-semibold text-slate-900">Your checks</h2>
         {s.tests === null ? <p className="text-sm text-slate-500">Loading…</p> : !tests.length ? <p className="text-sm text-slate-600">{s.canEdit ? 'None yet. The checks you make appear here, with a green tick or a red cross.' : 'None yet.'}</p> : (
           <ul className="card divide-y divide-slate-200" data-testid="simple-checks">

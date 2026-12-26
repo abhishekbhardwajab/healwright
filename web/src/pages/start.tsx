@@ -72,7 +72,7 @@ const PROBLEMS: { problem: string; answer: string; page: Page; cta: string }[] =
   { problem: 'Failures are noticed days later', answer: 'Run in CI on every push and send alerts to Slack, Teams or Jira the moment something fails.', page: 'ci', cta: 'Set up CI' },
 ];
 
-export function GetStartedPage({ steps, ai, go }: { steps: SetupStep[]; ai: boolean; go: (p: Page) => void }) {
+export function GetStartedPage({ steps, ai, go, onTour }: { steps: SetupStep[]; ai: boolean; go: (p: Page) => void; onTour?: () => void }) {
   const on = useFeatures();
   const pageOn = (p: Page) => { const f = PAGE_FEATURE[p]; return !f || on(f); };
   const required = steps.filter((s) => !s.optional);
@@ -81,7 +81,7 @@ export function GetStartedPage({ steps, ai, go }: { steps: SetupStep[]; ai: bool
   return (
     <div className="page" data-testid="start-page">
       <div className="page-body">
-        <PageHeader page="start" title="Welcome to healwright" />
+        <PageHeader page="start" title="Welcome to healwright">{onTour && <Btn data-testid="start-tour" onClick={onTour}><Icon name="tour" /> Take the tour</Btn>}</PageHeader>
 
         <section className="card p-4 space-y-3" aria-labelledby="setup-h">
           <div className="flex items-center gap-3">
