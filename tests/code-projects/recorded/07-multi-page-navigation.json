@@ -1,0 +1,301 @@
+{
+ "id": "test-multipage",
+ "name": "07 multi-page navigation",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7bjj-2p-vkzv",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/index.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/index.html"
+   }
+  },
+  {
+   "id": "step-my3x7blv-2q-ms7k",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/index.html",
+    "title": "Demo shop"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "A",
+    "role": "link",
+    "accessibleName": "Login",
+    "text": "Login",
+    "attributes": {
+     "href": "login.html"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "link",
+      "options": {
+       "name": "Login"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": false
+     },
+     {
+      "strategy": "text",
+      "value": "Login",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": false
+     },
+     {
+      "strategy": "css",
+      "value": "a[href=\"login.html\"]",
+      "score": 50,
+      "matchCount": 1,
+      "verified": false
+     },
+     {
+      "strategy": "css",
+      "value": "body > ul > li:nth-of-type(1) > a",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": false
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/ul[1]/li[1]/a[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": false
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 300,
+     "y": 120.4375,
+     "width": 41.78125,
+     "height": 20
+    }
+   },
+   "signals": {
+    "navigation": {
+     "url": "http://app.example/fixtures/login.html"
+    }
+   }
+  },
+  {
+   "id": "step-my3x7bm2-2r-5078",
+   "type": "goBack",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/login.html"
+   }
+  },
+  {
+   "id": "step-my3x7bo1-2s-wlp8",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/index.html",
+    "title": "Demo shop"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "A",
+    "role": "link",
+    "accessibleName": "Search",
+    "text": "Search",
+    "attributes": {
+     "href": "search.html"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "link",
+      "options": {
+       "name": "Search"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": false
+     },
+     {
+      "strategy": "text",
+      "value": "Search",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": false
+     },
+     {
+      "strategy": "css",
+      "value": "a[href=\"search.html\"]",
+      "score": 50,
+      "matchCount": 1,
+      "verified": false
+     },
+     {
+      "strategy": "css",
+      "value": "body > ul > li:nth-of-type(2) > a",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": false
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/ul[1]/li[2]/a[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": false
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 300,
+     "y": 140.4375,
+     "width": 53.09375,
+     "height": 20
+    }
+   },
+   "signals": {
+    "navigation": {
+     "url": "http://app.example/fixtures/search.html"
+    }
+   }
+  },
+  {
+   "id": "step-my3x7boc-2t-5jk8",
+   "type": "goBack",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/search.html"
+   }
+  },
+  {
+   "id": "step-my3x7bom-2u-9ioo",
+   "type": "goForward",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/index.html",
+    "screenshot": "rec-my3x7bir-2o-kyda-step-my3x7bom-2u-9ioo.jpg"
+   }
+  },
+  {
+   "id": "assert-1798259377486",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Product search"
+   },
+   "target": {
+    "tagName": "H1",
+    "role": "heading",
+    "accessibleName": "Product search",
+    "text": "Product search",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "heading",
+      "options": {
+       "name": "Product search"
+      },
+      "score": 50,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Product search",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > h1",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/h1[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 24,
+     "width": 760,
+     "height": 39
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/search.html"
+   }
+  },
+  {
+   "id": "url-check",
+   "type": "assert",
+   "assertion": {
+    "kind": "url",
+    "expected": "search\\.html$",
+    "regex": true
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": ""
+   }
+  }
+ ]
+}

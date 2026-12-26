@@ -1,0 +1,212 @@
+{
+ "id": "test-fallback",
+ "name": "13 selector fallback",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7kt8-4l-la8e",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/dynamic.html?v=3",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dynamic.html?v=1"
+   }
+  },
+  {
+   "id": "step-my3x7kvv-4n-kzbn",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dynamic.html?v=1",
+    "title": "Dynamic"
+   },
+   "type": "fill",
+   "target": {
+    "tagName": "INPUT",
+    "role": "textbox",
+    "accessibleName": "Work email",
+    "inputType": "text",
+    "attributes": {
+     "id": "em",
+     "name": "workEmail"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Work email"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Work email",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#em",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "input[name=\"workEmail\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#root > div:nth-of-type(1) > input",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/div[1]/div[1]/input[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 108.4375,
+     "width": 197,
+     "height": 32
+    }
+   },
+   "value": "ops@example.com"
+  },
+  {
+   "id": "step-my3x7kxs-52-p2f5",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dynamic.html?v=1",
+    "title": "Dynamic"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Sign in",
+    "text": "Sign in",
+    "attributes": {
+     "id": "submit-btn",
+     "name": "submit",
+     "class": "el-wy714sc"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Sign in"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Sign in",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#submit-btn",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "button[name=\"submit\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#root > div:nth-of-type(2) > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/div[1]/div[2]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 144.4375,
+     "width": 68.765625,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "chk",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Hello ops@example.com"
+   },
+   "target": {
+    "tagName": "P",
+    "selectors": [
+     {
+      "strategy": "css",
+      "value": "#msg",
+      "score": 60
+     }
+    ]
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": ""
+   }
+  }
+ ]
+}

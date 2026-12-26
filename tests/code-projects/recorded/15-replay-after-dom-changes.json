@@ -1,0 +1,256 @@
+{
+ "id": "test-dom-change",
+ "name": "15 replay after DOM changes",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7mwv-6c-359f",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/dynamic.html?v=2",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dynamic.html?v=1"
+   }
+  },
+  {
+   "id": "step-my3x7mz7-6e-61wy",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dynamic.html?v=1",
+    "title": "Dynamic"
+   },
+   "type": "fill",
+   "target": {
+    "tagName": "INPUT",
+    "role": "textbox",
+    "accessibleName": "Work email",
+    "inputType": "text",
+    "attributes": {
+     "id": "em",
+     "name": "workEmail"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Work email"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Work email",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#em",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "input[name=\"workEmail\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#root > div:nth-of-type(1) > input",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/div[1]/div[1]/input[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 108.4375,
+     "width": 197,
+     "height": 32
+    }
+   },
+   "value": "dom@example.com"
+  },
+  {
+   "id": "step-my3x7n0r-6t-3ybn",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dynamic.html?v=1",
+    "title": "Dynamic",
+    "screenshot": "rec-my3x7mw2-6b-imut-step-my3x7n0r-6t-3ybn.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Sign in",
+    "text": "Sign in",
+    "attributes": {
+     "id": "submit-btn",
+     "name": "submit",
+     "class": "el-xz2ufcl"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Sign in"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Sign in",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#submit-btn",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "button[name=\"submit\"]",
+      "score": 62,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "button.el-xz2ufcl",
+      "score": 45,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#root > div:nth-of-type(2) > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 144.4375,
+     "width": 68.765625,
+     "height": 31
+    }
+   }
+  },
+  {
+   "id": "assert-1798259392149",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Hello dom@example.com"
+   },
+   "target": {
+    "tagName": "P",
+    "text": "Hello dom@example.com",
+    "attributes": {
+     "id": "msg"
+    },
+    "selectors": [
+     {
+      "strategy": "css",
+      "value": "#msg",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Hello dom@example.com",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#root > p",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/div[1]/p[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 260,
+     "y": 195.4375,
+     "width": 760,
+     "height": 20
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/dynamic.html?v=1"
+   }
+  }
+ ]
+}

@@ -1,0 +1,340 @@
+{
+ "id": "test-iframe",
+ "name": "10 iframe interaction",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7h17-3m-pzfr",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/iframe.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/iframe.html"
+   }
+  },
+  {
+   "id": "step-my3x7h4q-3o-64cv",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/frame-inner.html",
+    "title": ""
+   },
+   "type": "fill",
+   "target": {
+    "tagName": "INPUT",
+    "role": "textbox",
+    "accessibleName": "Card holder",
+    "inputType": "text",
+    "attributes": {
+     "id": "holder"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Card holder"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "label",
+      "value": "Card holder",
+      "score": 86,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "#holder",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > input",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/input[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 16,
+     "y": 51,
+     "width": 197,
+     "height": 32
+    },
+    "framePath": [
+     {
+      "selectors": [
+       {
+        "strategy": "css",
+        "value": "iframe[name=\"payment\"]",
+        "score": 62,
+        "matchCount": 1
+       },
+       {
+        "strategy": "css",
+        "value": "body > iframe",
+        "score": 30,
+        "matchCount": 1,
+        "notes": [
+         "structural path (brittle)"
+        ]
+       },
+       {
+        "strategy": "xpath",
+        "value": "/html[1]/body[1]/iframe[1]",
+        "score": 10,
+        "matchCount": 1,
+        "notes": [
+         "absolute xpath (last resort)"
+        ]
+       }
+      ],
+      "url": "http://app.example/fixtures/frame-inner.html",
+      "name": "payment"
+     }
+    ]
+   },
+   "value": "Grace Hopper"
+  },
+  {
+   "id": "step-my3x7h67-40-cqmm",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/frame-inner.html",
+    "title": "",
+    "screenshot": "rec-my3x7h0f-3l-slmz-step-my3x7h67-40-cqmm.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Pay now",
+    "text": "Pay now",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Pay now"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Pay now",
+      "options": {
+       "exact": true
+      },
+      "score": 70,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/button[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 217.5,
+     "y": 52,
+     "width": 79.125,
+     "height": 31
+    },
+    "framePath": [
+     {
+      "selectors": [
+       {
+        "strategy": "css",
+        "value": "iframe[name=\"payment\"]",
+        "score": 62,
+        "matchCount": 1
+       },
+       {
+        "strategy": "css",
+        "value": "body > iframe",
+        "score": 30,
+        "matchCount": 1,
+        "notes": [
+         "structural path (brittle)"
+        ]
+       },
+       {
+        "strategy": "xpath",
+        "value": "/html[1]/body[1]/iframe[1]",
+        "score": 10,
+        "matchCount": 1,
+        "notes": [
+         "absolute xpath (last resort)"
+        ]
+       }
+      ],
+      "url": "http://app.example/fixtures/frame-inner.html",
+      "name": "payment"
+     }
+    ]
+   }
+  },
+  {
+   "id": "assert-1798259384572",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Paid by Grace Hopper"
+   },
+   "target": {
+    "tagName": "P",
+    "role": "status",
+    "text": "Paid by Grace Hopper",
+    "attributes": {
+     "id": "r"
+    },
+    "selectors": [
+     {
+      "strategy": "css",
+      "value": "#r",
+      "score": 68,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "role",
+      "value": "status",
+      "score": 55,
+      "matchCount": 1,
+      "notes": [
+       "no accessible name"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Paid by Grace Hopper",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "body > p",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "xpath",
+      "value": "/html[1]/body[1]/p[1]",
+      "score": 10,
+      "matchCount": 1,
+      "notes": [
+       "absolute xpath (last resort)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": false,
+    "boundingBox": {
+     "x": 16,
+     "y": 103,
+     "width": 728,
+     "height": 20
+    },
+    "framePath": [
+     {
+      "selectors": [
+       {
+        "strategy": "css",
+        "value": "iframe[name=\"payment\"]",
+        "score": 62,
+        "matchCount": 1
+       },
+       {
+        "strategy": "css",
+        "value": "body > iframe",
+        "score": 30,
+        "matchCount": 1,
+        "notes": [
+         "structural path (brittle)"
+        ]
+       },
+       {
+        "strategy": "xpath",
+        "value": "/html[1]/body[1]/iframe[1]",
+        "score": 10,
+        "matchCount": 1,
+        "notes": [
+         "absolute xpath (last resort)"
+        ]
+       }
+      ],
+      "url": "http://app.example/fixtures/frame-inner.html",
+      "name": "payment"
+     }
+    ]
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/frame-inner.html"
+   }
+  }
+ ]
+}

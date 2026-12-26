@@ -1,0 +1,202 @@
+{
+ "id": "test-shadow",
+ "name": "16 shadow DOM",
+ "projectId": "tests",
+ "createdAt": 0,
+ "updatedAt": 0,
+ "viewport": {
+  "width": 1280,
+  "height": 800
+ },
+ "variables": {},
+ "actions": [
+  {
+   "id": "step-my3x7nq1-6w-ymc9",
+   "type": "navigate",
+   "url": "http://app.example/fixtures/shadow.html",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/shadow.html"
+   }
+  },
+  {
+   "id": "step-my3x7nsa-6y-hhyt",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/shadow.html",
+    "title": "Shadow"
+   },
+   "type": "fill",
+   "target": {
+    "tagName": "INPUT",
+    "role": "textbox",
+    "accessibleName": "Your email",
+    "inputType": "text",
+    "attributes": {
+     "placeholder": "Your email"
+    },
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "textbox",
+      "options": {
+       "name": "Your email"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "placeholder",
+      "value": "Your email",
+      "score": 80,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "div > input",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": true,
+    "boundingBox": {
+     "x": 260,
+     "y": 85.4375,
+     "width": 185,
+     "height": 21
+    }
+   },
+   "value": "sub@example.com"
+  },
+  {
+   "id": "step-my3x7nud-7d-1ppp",
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/shadow.html",
+    "title": "Shadow",
+    "screenshot": "rec-my3x7np8-6v-d6yj-step-my3x7nud-7d-1ppp.jpg"
+   },
+   "type": "click",
+   "target": {
+    "tagName": "BUTTON",
+    "role": "button",
+    "accessibleName": "Subscribe",
+    "text": "Subscribe",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "button",
+      "options": {
+       "name": "Subscribe"
+      },
+      "score": 90,
+      "matchCount": 1,
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "div > button",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Subscribe",
+      "options": {
+       "exact": true,
+       "nth": 1
+      },
+      "score": 20,
+      "matchCount": 2,
+      "notes": [
+       "ambiguous (2 matches), index 1"
+      ],
+      "verified": false
+     }
+    ],
+    "inShadowDom": true,
+    "boundingBox": {
+     "x": 445,
+     "y": 85.4375,
+     "width": 75.28125,
+     "height": 21
+    }
+   }
+  },
+  {
+   "id": "assert-1798259393216",
+   "type": "assert",
+   "assertion": {
+    "kind": "hasText",
+    "expected": "Subscribed sub@example.com"
+   },
+   "target": {
+    "tagName": "P",
+    "role": "status",
+    "text": "Subscribed sub@example.com",
+    "attributes": {},
+    "selectors": [
+     {
+      "strategy": "role",
+      "value": "status",
+      "score": 55,
+      "matchCount": 1,
+      "notes": [
+       "no accessible name"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "text",
+      "value": "Subscribed sub@example.com",
+      "options": {
+       "exact": true
+      },
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "content-derived: demoted for assertions"
+      ],
+      "verified": true
+     },
+     {
+      "strategy": "css",
+      "value": "div > p",
+      "score": 30,
+      "matchCount": 1,
+      "notes": [
+       "structural path (brittle)"
+      ],
+      "verified": true
+     }
+    ],
+    "inShadowDom": true,
+    "boundingBox": {
+     "x": 260,
+     "y": 122.4375,
+     "width": 760,
+     "height": 20
+    }
+   },
+   "timestamp": 0,
+   "pageAlias": "page",
+   "metadata": {
+    "url": "http://app.example/fixtures/shadow.html"
+   }
+  }
+ ]
+}
