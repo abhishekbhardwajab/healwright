@@ -1,42 +1,37 @@
-import { EventEmitter } from 'node:events';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { request as playwrightRequest, type APIRequestContext, type BrowserContext, type Locator, type Page } from 'playwright';
 import { browserLabel, getBrowser, channelLabel } from '../recorder/browser.js';
 import {
-  newId, describeAction, type Action, type ElementTarget, type Execution, type ExecutionOptions,
-  type SelectorCandidate, type StepResult, type TestCase,
+  describeAction, type Action, type ElementTarget, type ExecutionOptions, type SelectorCandidate, type StepResult, type TestCase,
 } from '../model/actions.js';
 import { checkElement, checkPage } from './check.js';
-import { buildLocator, frameRoot, selectorLabel } from '../selectors/locator.js';
+import { buildLocator, frameRoot } from '../selectors/locator.js';
 import { assertNavigable } from '../net/navigation.js';
 import { assertRequestAllowed, browserNetworkFromEnv, guardContext, type BrowserNetworkPolicy } from '../net/browserGuard.js';
 import { SecretVault } from '../recorder/secrets.js';
 import { clip, evaluate, extractValue, type ApiResponseView } from '../api/checks.js';
 import type { ApiAction, ApiResult } from '../model/actions.js';
 import { INJECTED } from '../recorder/RecorderSession.js';
-import type { AiModel } from '../ai/types.js';
-import { AiHealer, HealRejected } from '../ai/heal.js';
-import type { HealProposal, SnapshotAction, UseFlowAction, VisualResult } from '../model/actions.js';
-import { checkIdentity, healFlags, identifiesElement, readLiveElement, type IdentityVerdict } from './identity.js';
+import { AiHealer } from '../ai/heal.js';
+import type { SnapshotAction, UseFlowAction, VisualResult } from '../model/actions.js';
+import { checkIdentity, readLiveElement, type IdentityVerdict } from './identity.js';
 import { SessionCache, type SavedSession } from '../flows/sessions.js';
 import { A11yCollector, a11ySummary } from '../a11y/scan.js';
-import { createDataContext, interpolate, type DataContext } from '../data/generators.js';
-import { rowLabel } from '../data/csv.js';
 import { installNetworkRules } from '../network/rules.js';
 import type { ReplayProbe } from '../bugscore/probe.js';
 import type { StepEvidence } from '../triage/types.js';
-import { triageExecution } from '../triage/classify.js';
 import { deviceContextOptions, deviceLabel, effectiveDevice } from '../mobile/devices.js';
 import { swipe } from '../mobile/touch.js';
 import type { SnapshotStore } from '../visual/store.js';
 import { changedRegions, comparePng } from '../visual/compare.js';
-import { ExceptionHandler, describeRecovery, targetText, type Counters, type Decision } from '../exceptions/handler.js';
-import { classifyError, type StepFailure } from '../exceptions/classify.js';
-import type { ExceptionPolicy, HandledException, RecoveryStep } from '../exceptions/types.js';
+import type { Counters } from '../exceptions/handler.js';
+import { classifyError } from '../exceptions/classify.js';
+import type { ErrorKind, RecoveryStep } from '../exceptions/types.js';
 import { safeRegExp } from '../net/safeRegex.js';
 import { runMcpStep } from '../mcp/step.js';
 import type { McpStepRunner } from '../mcp/service.js';
+import { BaseReplayEngine, cleanError, safeUrl, type AiPick, type BaseReplayDeps, type Look } from './BaseReplayEngine.js';
 
 /** Baselines for visual snapshot steps. */
 export interface SnapshotDeps {
@@ -53,13 +48,9 @@ export interface SnapshotDeps {
 /** Auto mode lets the AI pass a visual difference as noise only up to this share of pixels (or 5x the step's limit, if larger). */
 export const AUTO_NOISE_MAX_RATIO = 0.005;
 
-export interface ReplayDeps {
-  artifactsDir: string;
-  vault?: SecretVault;
+export interface ReplayDeps extends BaseReplayDeps {
   /** Run against an existing page (live recording session) instead of a fresh context. */
   livePages?: Map<string, Page>;
-  /** Enables stage-2 (AI) healing when set. */
-  ai?: AiModel;
   /** The company MCP servers MCP tool steps call (the workspace's, or healwright.mcp.json in the CLI). */
   mcp?: McpStepRunner;
   /**
@@ -81,255 +72,160 @@ export interface ReplayDeps {
   sessions?: SessionCache;
   /** Baseline store for visual snapshot steps. Without it, snapshot steps fail with an explanation. */
   snapshots?: SnapshotDeps;
-  /** The workspace's exception rules and built-in handler choices (level "workspace"). */
-  exceptions?: ExceptionPolicy;
   /** Watches the run from inside its browser context (healwright bug-score). */
   probe?: ReplayProbe;
 }
 
-const DEFAULTS: Required<Omit<ExecutionOptions, 'onlyStep' | 'fromStep' | 'variables' | 'aiHealing' | 'accessibility' | 'seed' | 'dataRow' | 'device' | 'browser' | 'channel' | 'environment' | 'confirmProtected' | 'network' | 'engine' | 'webdriver' | 'exceptions' | 'builtinHandlers' | 'testRetries' | 'retryOn' | 'retryDelayMs'>> = {
-  stepTimeoutMs: 10_000,
-  stepRetries: 1,
-  continueOnFailure: false,
-  screenshots: 'every-step',
-  settle: 'domcontentloaded',
-  headless: true,
-  stepDelayMs: 0,
-};
-
-class ResolveError extends Error {}
-
 /**
- * Executes the action model directly with Playwright (no code generation
- * round-trip), so it can report per-step status, use fallback selectors, and
- * start from any step.
- *
- * Events: 'update' (Execution) after every state change.
+ * Replays web tests with Playwright, straight from the action model (no code
+ * generation round-trip). The run itself is in BaseReplayEngine; here are the
+ * browser, its tabs and evidence, and the web-only parts: network rules,
+ * accessibility scans, visual snapshots, API steps, saved sign-ins and AI
+ * healing over the page.
  */
-export class ReplayEngine extends EventEmitter {
-  private stopped = false;
+export class ReplayEngine extends BaseReplayEngine<Locator, ReplayDeps & { vault: SecretVault }, Page> {
   private context?: BrowserContext;
   private pages = new Map<string, Page>();
   /** The browser context has touch input (mobile device emulation). */
   private touch = false;
-  readonly execution: Execution;
-  /** Generated data for this run (${fake.email}, ${unique}…): fresh per run, stable within it. */
-  private data: DataContext;
-  private row?: Record<string, string>;
-  /** Shared steps currently running (innermost last): heals found inside them are fixes to that flow. */
-  private flowStack: string[] = [];
   /** The first useFlow step starts from a saved sign-in. */
   private reuse?: { actionId: string; key: string; session: SavedSession };
   /** Evidence seen since the last step finished; handed to the step that finishes next. */
   private evidence: StepEvidence[] = [];
-
-  /** Variables set by API steps during this run (extract rules), usable as ${name} in later steps. */
-  private runVars: Record<string, string> = {};
-
-  /** The exception chain (step, group, test, run, workspace, built-in, default). */
-  private guard: ExceptionHandler;
-  /** Shared-steps groups around the running step (innermost last). */
-  private groupStack: UseFlowAction[] = [];
-  /** Recovery steps run without exception handling of their own (no loops). */
-  private inRecovery = 0;
-  /** Steps started so far, and the step during which the last unexpected dialog opened. */
-  private stepSeq = 0;
+  /** The step during which the last unexpected dialog opened. */
   private dialogSeq = 0;
   /** A dialog the current step recorded (accept / dismiss as recorded). */
   private expectedDialog?: NonNullable<Action['signals']>['dialog'];
-
-  constructor(private test: TestCase, private options: ExecutionOptions, private deps: ReplayDeps) {
-    super();
-    this.data = createDataContext(options.seed || undefined);
-    const rowIndex = options.dataRow ?? 0;
-    this.row = test.dataRows?.length ? test.dataRows[rowIndex] : undefined;
-    // API steps can read secrets (${secret.NAME}); they are registered here so every log and result masks them.
-    this.deps = { ...deps, vault: deps.vault ?? new SecretVault() };
-    this.execution = {
-      id: newId('exec'),
-      testId: test.id,
-      status: 'queued',
-      startedAt: Date.now(),
-      options,
-      steps: test.actions.map((a, i) => ({ actionId: a.id, index: i, status: 'pending' })),
-      logs: [],
-      healProposals: [],
-      data: {
-        seed: this.data.seed, generated: this.data.values,
-        ...(this.row ? { row: rowIndex, rowLabel: rowLabel(this.row, rowIndex) } : {}),
-      },
-      browser: deps.livePages ? 'chromium' : options.browser ?? 'chromium',
-      ...(!deps.livePages && (options.browser ?? 'chromium') === 'chromium' && options.channel ? { channel: options.channel } : {}),
-    };
-    this.guard = new ExceptionHandler({
-      test, run: options.exceptions, workspace: deps.exceptions, builtinsOff: options.builtinHandlers === false,
-      platform: 'web', defaultRetries: Math.max(0, options.stepRetries ?? DEFAULTS.stepRetries),
-    });
-  }
-
-  private get o() { return { ...DEFAULTS, ...this.options }; }
-  private _network?: BrowserNetworkPolicy;
-  private get network(): BrowserNetworkPolicy { return (this._network ??= this.deps.network ?? browserNetworkFromEnv()); }
-  private get aiHealing() { return this.deps.ai ? (this.options.aiHealing ?? 'suggest') : 'off'; }
   private healer?: AiHealer;
   private a11y?: A11yCollector;
   /** False while a step still has retries left (expensive AI reviews wait for the last attempt). */
   private finalAttempt = true;
+  protected override readonly firstPollMs = 50;
 
-  stop() {
-    this.stopped = true;
-    this.log('warn', 'Execution stopped by user');
+  constructor(test: TestCase, options: ExecutionOptions, deps: ReplayDeps) {
+    // API steps can read secrets (${secret.NAME}); they are registered in the vault so every log and result masks them.
+    super(test, options, { ...deps, vault: deps.vault ?? new SecretVault() }, {
+      platform: 'web',
+      execution: {
+        browser: deps.livePages ? 'chromium' : options.browser ?? 'chromium',
+        ...(!deps.livePages && (options.browser ?? 'chromium') === 'chromium' && options.channel ? { channel: options.channel } : {}),
+      },
+    });
+  }
+
+  private _network?: BrowserNetworkPolicy;
+  private get network(): BrowserNetworkPolicy { return (this._network ??= this.deps.network ?? browserNetworkFromEnv()); }
+
+  /** The step's tab, or the main one. */
+  private pageOf(a: Action): Page | undefined {
+    const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
+    return page && !page.isClosed() ? page : undefined;
+  }
+
+  override stop() {
+    super.stop();
     if (!this.deps.livePages) void this.context?.close().catch(() => {});
   }
 
-  private log(level: 'info' | 'warn' | 'error', message: string) {
-    const masked = this.deps.vault ? this.deps.vault.mask(message) : message;
-    this.execution.logs.push({ ts: Date.now(), level, message: masked });
-    this.emitUpdate();
-  }
-  private emitUpdate() { this.emit('update', this.execution); }
-
-  async run(): Promise<Execution> {
+  protected async open(first: Action | undefined) {
     const ex = this.execution;
-    const dir = path.join(this.deps.artifactsDir, ex.id);
-    mkdirSync(dir, { recursive: true });
-    ex.status = 'running';
-    this.emitUpdate();
-    if (this.test.dataRows?.length && !this.row) {
-      ex.status = 'failed';
-      ex.finishedAt = Date.now();
-      this.log('error', `Data row ${(this.options.dataRow ?? 0) + 1} does not exist; the test has ${this.test.dataRows.length} row(s)`);
-      return ex;
-    }
-    if (this.row) this.log('info', `Using data ${ex.data!.rowLabel}`);
-
-    const actions = this.test.actions;
-    const indices = this.selectIndices();
     const ao = this.options.accessibility;
     if (ao && ao.mode !== 'off') {
-      this.a11y = new A11yCollector(ao, (s) => (this.deps.vault ? this.deps.vault.mask(s) : s));
+      this.a11y = new A11yCollector(ao, (s) => this.mask(s));
       this.log('info', `Accessibility checks on (${this.a11y.standard}, ${this.a11y.mode})`);
     }
-    try {
-      if (this.deps.livePages) {
-        this.pages = new Map(this.deps.livePages);
-        this.touch = !!this.deps.liveHasTouch;
-      } else {
-        const headed = this.o.headless === false;
-        const name = this.execution.browser!;
-        const channel = this.execution.channel;
-        const browser = await getBrowser({ headed, browser: name, channel });
-        this.execution.browserVersion = browser.version();
-        if (channel) this.log('info', `Replaying in ${channelLabel(channel)} ${browser.version()}`);
-        else if (name !== 'chromium') this.log('info', `Replaying in ${browserLabel(name)} ${browser.version()}`);
-        if (headed) this.log('info', 'Replaying in a live browser window');
-        this.reuse = this.findReusableSession(actions, indices);
-        const device = effectiveDevice(this.test, this.options.device);
-        const emulation = device ? deviceContextOptions(device, browser.browserType().name()) : { viewport: this.test.viewport };
-        if (device) {
-          this.execution.device = deviceLabel(device);
-          this.log('info', `Emulating ${this.execution.device} (${emulation.viewport!.width}x${emulation.viewport!.height}, touch)`);
-        }
-        this.context = await browser.newContext({ ...emulation, acceptDownloads: true, ...(this.reuse ? { storageState: this.reuse.session.storageState as never } : {}) });
-        this.touch = !!emulation.hasTouch;
-        if (this.reuse) await this.context.addInitScript(restoreSessionStorage, this.reuse.session.sessionStorage);
-        this.context.setDefaultTimeout(this.o.stepTimeoutMs);
-        await guardContext(this.context, this.network);
-        await this.deps.probe?.attach(this.context, this.network);
-        // The recorder script is loaded only for its selector engine (used by AI healing);
-        // without the recording binding it captures nothing.
-        if (this.aiHealing !== 'off') await this.context.addInitScript({ content: INJECTED });
-        // Network rules: the test's own, then this run's (later ones win for the same request).
-        const rules = [...(this.test.network ?? []), ...(this.options.network ?? [])];
-        if (rules.some((r) => !r.disabled)) {
-          ex.network = await installNetworkRules(this.context, rules, (r, req) => this.log('info', `Network rule "${r.url}" (${r.action}) matched ${req.method()} ${req.url().split('?')[0]}`));
-          this.log('info', `${ex.network.length} network rule(s) active`);
-        }
-        const page = await this.context.newPage();
-        this.attach('page', page);
-        // Replay from a step (or a single step) starts at the URL the step was recorded on.
-        const first = actions[indices[0]];
-        if (first && first.type !== 'navigate' && first.type !== 'api' && first.type !== 'mcp' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
-          this.log('info', `Opening ${first.metadata.url} to start from step ${indices[0] + 1}`);
-          assertNavigable(first.metadata.url, { network: this.network });
-          await page.goto(first.metadata.url, { waitUntil: 'domcontentloaded' });
-        }
-      }
-      let failed = false;
-      for (let i = 0; i < actions.length; i++) {
-        const step = ex.steps[i];
-        if (!indices.includes(i) || actions[i].disabled) { step.status = 'skipped'; continue; }
-        if (this.stopped) { step.status = 'skipped'; continue; }
-        // Clean-up steps (always) still run after a failure.
-        if (failed && !this.o.continueOnFailure && !actions[i].always) { step.status = 'skipped'; continue; }
-        if (this.o.stepDelayMs > 0 && i !== indices[0]) await this.pause(this.o.stepDelayMs);
-        const ok = await this.runAny(actions[i], step, dir, String(i + 1));
-        if (!ok && !actions[i].optional) failed = true;
-        if (this.deps.probe && !this.stopped) {
-          const page = this.pages.get(actions[i].pageAlias) ?? this.pages.get('page');
-          if (page && !page.isClosed()) await this.deps.probe.afterStep(page, i);
-        }
-        if (this.a11y && !this.stopped) await this.scanAfter(actions[i], step);
-      }
-      // "Must be called" rules: the run fails when the expected request never happened.
-      for (const r of ex.network ?? []) {
-        if (r.expectCalled && r.hits === 0 && !this.stopped && this.options.onlyStep === undefined) {
-          failed = true;
-          this.log('error', `Expected a request matching "${r.url}" but none was made`);
-        }
-      }
-      // A saved sign-in that led to a failed run may be stale: the next run signs in for real.
-      if (failed && this.reuse) { this.deps.sessions?.drop(this.reuse.key); this.log('info', 'Dropped the saved sign-in because this run failed'); }
-      this.emitUpdate();
-      ex.status = this.stopped ? 'stopped' : failed ? 'failed' : 'passed';
-      if (this.guard.handledCount) ex.exceptionsHandled = this.guard.handledCount;
-      if (this.a11y) {
-        const rep = this.a11y.report();
-        ex.accessibility = rep;
-        this.log(rep.totals.nodes ? 'warn' : 'info', `Accessibility (${rep.standardLabel}): ${a11ySummary(rep)} across ${rep.scans.length} page scan${rep.scans.length === 1 ? '' : 's'}`);
-        if (rep.failed && ex.status === 'passed') {
-          ex.status = 'failed';
-          this.log('error', `Accessibility gate failed: violations at or above "${rep.failOn}" impact`);
-        }
-      }
-      // Leave a live window up briefly so the end state can be seen.
-      if (this.o.headless === false && !this.deps.livePages && !this.stopped) await this.pause(1500);
-    } catch (e) {
-      ex.status = this.stopped ? 'stopped' : 'failed';
-      this.log('error', `Execution error: ${(e as Error).message}`);
-    } finally {
-      ex.finishedAt = Date.now();
-      if (ex.status === 'failed' || ex.status === 'stopped') {
-        try { ex.triage = triageExecution({ execution: ex, stepNames: actions.map((a) => a.name || describeAction(a)) }); } catch { /* triage is best-effort */ }
-      }
-      if (!this.deps.livePages) await this.context?.close().catch(() => {});
-      this.log('info', `Execution ${ex.status} in ${ex.finishedAt - ex.startedAt}ms`);
+    if (this.deps.livePages) {
+      this.pages = new Map(this.deps.livePages);
+      this.touch = !!this.deps.liveHasTouch;
+      return;
     }
-    return ex;
+    const headed = this.o.headless === false;
+    const name = ex.browser!;
+    const channel = ex.channel;
+    const browser = await getBrowser({ headed, browser: name, channel });
+    ex.browserVersion = browser.version();
+    if (channel) this.log('info', `Replaying in ${channelLabel(channel)} ${browser.version()}`);
+    else if (name !== 'chromium') this.log('info', `Replaying in ${browserLabel(name)} ${browser.version()}`);
+    if (headed) this.log('info', 'Replaying in a live browser window');
+    this.reuse = this.findReusableSession();
+    const device = effectiveDevice(this.test, this.options.device);
+    const emulation = device ? deviceContextOptions(device, browser.browserType().name()) : { viewport: this.test.viewport };
+    if (device) {
+      ex.device = deviceLabel(device);
+      this.log('info', `Emulating ${ex.device} (${emulation.viewport!.width}x${emulation.viewport!.height}, touch)`);
+    }
+    this.context = await browser.newContext({ ...emulation, acceptDownloads: true, ...(this.reuse ? { storageState: this.reuse.session.storageState as never } : {}) });
+    this.touch = !!emulation.hasTouch;
+    if (this.reuse) await this.context.addInitScript(restoreSessionStorage, this.reuse.session.sessionStorage);
+    this.context.setDefaultTimeout(this.o.stepTimeoutMs);
+    await guardContext(this.context, this.network);
+    await this.deps.probe?.attach(this.context, this.network);
+    // The recorder script is loaded only for its selector engine (used by AI healing);
+    // without the recording binding it captures nothing.
+    if (this.aiHealing !== 'off') await this.context.addInitScript({ content: INJECTED });
+    // Network rules: the test's own, then this run's (later ones win for the same request).
+    const rules = [...(this.test.network ?? []), ...(this.options.network ?? [])];
+    if (rules.some((r) => !r.disabled)) {
+      ex.network = await installNetworkRules(this.context, rules, (r, req) => this.log('info', `Network rule "${r.url}" (${r.action}) matched ${req.method()} ${req.url().split('?')[0]}`));
+      this.log('info', `${ex.network.length} network rule(s) active`);
+    }
+    const page = await this.context.newPage();
+    this.attach('page', page);
+    // Replay from a step (or a single step) starts at the URL the step was recorded on.
+    if (first && first.type !== 'navigate' && first.type !== 'api' && first.type !== 'mcp' && (this.options.fromStep !== undefined || this.options.onlyStep !== undefined)) {
+      this.log('info', `Opening ${first.metadata.url} to start from step ${this.test.actions.indexOf(first) + 1}`);
+      assertNavigable(first.metadata.url, { network: this.network });
+      await page.goto(first.metadata.url, { waitUntil: 'domcontentloaded' });
+    }
+  }
+
+  protected async close() {
+    if (!this.deps.livePages) await this.context?.close();
+  }
+
+  protected override async afterStep(a: Action, step: StepResult) {
+    const page = this.pageOf(a);
+    if (!page) return;
+    await this.deps.probe?.afterStep(page, step.index);
+    if (this.a11y) await this.scanAfter(a, page, step);
+  }
+
+  protected override async verdict(failed: boolean) {
+    // "Must be called" rules: the run fails when the expected request never happened.
+    for (const r of this.execution.network ?? []) {
+      if (r.expectCalled && r.hits === 0 && !this.stopped && this.options.onlyStep === undefined) {
+        failed = true;
+        this.log('error', `Expected a request matching "${r.url}" but none was made`);
+      }
+    }
+    // A saved sign-in that led to a failed run may be stale: the next run signs in for real.
+    if (failed && this.reuse) { this.deps.sessions?.drop(this.reuse.key); this.log('info', 'Dropped the saved sign-in because this run failed'); }
+    this.emitUpdate();
+    return failed;
+  }
+
+  protected override async finish() {
+    const ex = this.execution;
+    if (this.a11y) {
+      const rep = this.a11y.report();
+      ex.accessibility = rep;
+      this.log(rep.totals.nodes ? 'warn' : 'info', `Accessibility (${rep.standardLabel}): ${a11ySummary(rep)} across ${rep.scans.length} page scan${rep.scans.length === 1 ? '' : 's'}`);
+      if (rep.failed && ex.status === 'passed') {
+        ex.status = 'failed';
+        this.log('error', `Accessibility gate failed: violations at or above "${rep.failOn}" impact`);
+      }
+    }
+    // Leave a live window up briefly so the end state can be seen.
+    if (this.o.headless === false && !this.deps.livePages && !this.stopped) await this.pause(1500);
   }
 
   /** Accessibility scan of the page the step left us on; counts what was new. */
-  private async scanAfter(a: Action, step: StepResult) {
-    const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
-    if (!page || page.isClosed()) return;
+  private async scanAfter(a: Action, page: Page, step: StepResult) {
     if (a.type === 'dragTo') this.a11y!.noteDrag();
     const before = this.a11y!.findings;
     await this.a11y!.maybeScan(page, step.index, this.a11y!.mode === 'every-step');
     const added = this.a11y!.findings - before;
     if (added > 0) { step.a11yFindings = (step.a11yFindings ?? 0) + added; this.emitUpdate(); }
-  }
-
-  /** Sleep that ends early when the run is stopped. */
-  private async pause(ms: number) {
-    const until = Date.now() + ms;
-    while (!this.stopped && Date.now() < until) await new Promise((r) => setTimeout(r, Math.min(50, until - Date.now())));
-  }
-
-  private selectIndices(): number[] {
-    const n = this.test.actions.length;
-    if (this.options.onlyStep !== undefined) return [this.options.onlyStep];
-    const from = this.options.fromStep ?? 0;
-    return Array.from({ length: n - from }, (_, k) => k + from);
   }
 
   private attach(alias: string, page: Page) {
@@ -372,15 +268,10 @@ export class ReplayEngine extends EventEmitter {
   /** Keeps a masked, bounded record of what the page did, for failure triage. */
   private note(e: StepEvidence) {
     if (this.evidence.length >= 30) return;
-    const mask = (s: string) => (this.deps.vault ? this.deps.vault.mask(s) : s);
-    const ev: StepEvidence = { ...e, message: mask(e.message).slice(0, 300) };
-    if (e.url) ev.url = mask(stripQuery(e.url));
+    const ev: StepEvidence = { ...e, message: this.mask(e.message).slice(0, 300) };
+    if (e.url) ev.url = this.mask(stripQuery(e.url));
     if (this.evidence.some((x) => x.message === ev.message)) return;
     this.evidence.push(ev);
-  }
-
-  private runAny(a: Action, step: StepResult, dir: string, label: string): Promise<boolean> {
-    return a.type === 'useFlow' ? this.runFlow(a, step, dir, label) : this.runStep(a, step, dir, label);
   }
 
   /** Key for the saved sign-in of a flow step (workspace, flow, filled-in steps, variables). */
@@ -389,95 +280,41 @@ export class ReplayEngine extends EventEmitter {
   }
 
   /** A run whose first step is reusable shared steps with a saved sign-in starts from it. */
-  private findReusableSession(actions: Action[], indices: number[]): ReplayEngine['reuse'] {
+  private findReusableSession(): ReplayEngine['reuse'] {
     if (!this.deps.sessions || this.options.onlyStep !== undefined || this.options.fromStep !== undefined) return undefined;
-    const first = actions[indices.find((i) => !actions[i].disabled) ?? -1];
+    const first = this.test.actions.find((a) => !a.disabled);
     if (!first || first.type !== 'useFlow' || !first.reuseSession || !first.steps) return undefined;
     const key = this.sessionKey(first);
     const session = this.deps.sessions.get(key);
     return session ? { actionId: first.id, key, session } : undefined;
   }
 
-  /**
-   * Shared steps: each step of the flow runs (with its own retries and
-   * screenshots) and is reported as a child of the useFlow step. A failing
-   * step skips the rest of the flow, except its clean-up steps.
-   */
-  private async runFlow(a: UseFlowAction, step: StepResult, dir: string, label: string): Promise<boolean> {
-    step.status = 'running';
-    step.startedAt = Date.now();
-    step.logs = [];
-    const children = a.steps ?? [];
-    step.children = children.map((c, k) => ({ actionId: c.id, index: k, status: 'pending' }));
-    this.emitUpdate();
-    if (!a.steps) {
-      step.status = 'failed';
-      step.error = `Shared steps "${a.flowName}" were not loaded for this run`;
-      step.durationMs = 0;
-      this.log('error', `Step ${label} failed: ${step.error}`);
+  /** Starts from the saved sign-in instead of running the shared steps that sign in. */
+  protected override async skipFlow(a: UseFlowAction, step: StepResult, label: string): Promise<boolean> {
+    if (this.reuse?.actionId !== a.id) return false;
+    const { session, key } = this.reuse;
+    try {
+      assertNavigable(session.url);
+      await this.pages.get('page')!.goto(session.url, { waitUntil: 'domcontentloaded', timeout: this.o.stepTimeoutMs });
+      for (const c of step.children!) c.status = 'skipped';
+      step.status = 'passed';
+      step.reusedSession = true;
+      step.logs!.push(`reused the sign-in saved ${Math.round((Date.now() - session.savedAt) / 1000)}s ago`);
+      step.durationMs = Date.now() - step.startedAt!;
+      this.log('info', `Step ${label} passed (${step.durationMs}ms): ${describeAction(a)} [reused saved sign-in]`);
+      return true;
+    } catch (e) {
+      // Could not open the saved page: run the flow for real.
+      this.log('warn', `Step ${label}: saved sign-in could not be used (${cleanError(e).split('\n')[0]}); running the shared steps`);
+      this.deps.sessions?.drop(key);
+      this.reuse = undefined;
       return false;
     }
-    if (this.reuse?.actionId === a.id) {
-      const page = this.pages.get('page')!;
-      try {
-        assertNavigable(this.reuse.session.url);
-        await page.goto(this.reuse.session.url, { waitUntil: 'domcontentloaded', timeout: this.o.stepTimeoutMs });
-        for (const c of step.children) c.status = 'skipped';
-        step.status = 'passed';
-        step.reusedSession = true;
-        step.logs.push(`reused the sign-in saved ${Math.round((Date.now() - this.reuse.session.savedAt) / 1000)}s ago`);
-        step.durationMs = Date.now() - step.startedAt;
-        this.log('info', `Step ${label} passed (${step.durationMs}ms): ${describeAction(a)} [reused saved sign-in]`);
-        return true;
-      } catch (e) {
-        // Could not open the saved page: run the flow for real.
-        this.log('warn', `Step ${label}: saved sign-in could not be used (${cleanError(e).split('\n')[0]}); running the shared steps`);
-        this.deps.sessions?.drop(this.reuse.key);
-        this.reuse = undefined;
-      }
-    }
-    const seq = ++this.stepSeq;
-    const counters: Counters = new Map();
-    let failed = false;
-    let bad: StepResult | undefined;
-    for (let round = 1; ; round++) {
-      if (round > 1) step.children = children.map((c, k) => ({ actionId: c.id, index: k, status: 'pending' }));
-      step.attempts = round;
-      failed = false;
-      this.flowStack.push(a.flowId);
-      this.groupStack.push(a);
-      try {
-        for (let k = 0; k < children.length; k++) {
-          const c = children[k];
-          const cs = step.children![k];
-          if (c.disabled || this.stopped) { cs.status = 'skipped'; continue; }
-          if (failed && !c.always) { cs.status = 'skipped'; continue; }
-          const ok = await this.runAny(c, cs, dir, `${label}.${k + 1}`);
-          if (!ok && !c.optional) failed = true;
-        }
-      } finally { this.flowStack.pop(); this.groupStack.pop(); }
-      bad = step.children!.find((c) => c.status === 'failed' && !c.continued && !children[c.index]?.optional);
-      if (!failed || this.stopped || this.inRecovery) break;
-      // The whole group failed: rules for "the whole shared steps" (appliesTo flow) may run it again.
-      const next = await this.handleFailure(a, step, {
-        attempt: round, counters, dir, label, seq, scope: 'flow',
-        inner: { error: bad?.error ?? 'a step failed', type: children[bad?.index ?? 0]?.type ?? 'useFlow' },
-      });
-      if (next === 'retry') continue;
-      if (next === 'continue') step.continued = true;
-      break;
-    }
-    step.status = failed ? 'failed' : 'passed';
-    if (bad) { step.error = `Shared step ${label}.${bad.index + 1} failed: ${(bad.error ?? '').split('\n')[0]}`; step.screenshot = bad.screenshot; }
-    else step.error = undefined;
-    step.healed = step.children!.some((c) => c.healed) || undefined;
-    step.durationMs = Date.now() - step.startedAt!;
-    if (!failed && a.reuseSession && this.deps.sessions && this.context && !this.deps.livePages) await this.saveSession(a);
-    this.log(failed ? (step.continued ? 'warn' : 'error') : 'info', `Step ${label} ${step.status}${step.continued ? ' (continuing: exception rule)' : ''} (${step.durationMs}ms): ${describeAction(a)}`);
-    return !failed || !!step.continued;
   }
 
-  private async saveSession(a: UseFlowAction) {
+  /** Keeps the sign-in a reusable flow just made, for later runs. */
+  protected override async flowPassed(a: UseFlowAction) {
+    if (!a.reuseSession || !this.deps.sessions || !this.context || this.deps.livePages) return;
     try {
       const page = this.pages.get('page');
       if (!page || page.isClosed()) return;
@@ -494,120 +331,35 @@ export class ReplayEngine extends EventEmitter {
     }
   }
 
-  private async runStep(a: Action, step: StepResult, dir: string, label = String(step.index + 1)): Promise<boolean> {
-    step.status = 'running';
-    step.startedAt = Date.now();
-    step.logs = [];
-    const seq = ++this.stepSeq;
-    const counters: Counters = new Map();
-    this.emitUpdate();
-    for (let attempt = 1; ; attempt++) {
-      step.attempts = attempt;
-      // Expensive AI visual reviews wait for the attempt after which nothing retries.
-      this.finalAttempt = a.type !== 'snapshot' || this.inRecovery > 0
-        || !this.guard.mayRetry({ message: 'Visual change', kinds: ['visual'], stepType: a.type }, a, this.groups(), counters);
-      try {
-        await this.perform(a, step);
-        step.status = 'passed';
-        step.error = undefined;
-        break;
-      } catch (e) {
-        step.error = this.deps.vault ? this.deps.vault.mask(cleanError(e)) : cleanError(e);
-        step.logs.push(`attempt ${attempt} failed: ${step.error.split('\n')[0]}`);
-        if (this.stopped || this.inRecovery) { step.status = 'failed'; break; }
-        const next = await this.handleFailure(a, step, { attempt, counters, dir, label, seq, scope: 'step' });
-        if (next === 'retry') continue;
-        step.status = 'failed';
-        if (next === 'continue') step.continued = true;
-        break;
-      }
-    }
-    step.durationMs = Date.now() - step.startedAt!;
+  protected override beforeAttempt(a: Action, counters: Counters) {
+    // Expensive AI visual reviews wait for the attempt after which nothing retries.
+    this.finalAttempt = a.type !== 'snapshot' || this.inRecovery > 0
+      || !this.guard.mayRetry({ message: 'Visual change', kinds: ['visual'], stepType: a.type }, a, this.groups(), counters);
+  }
+
+  protected override async attemptsDone(step: StepResult) {
     // Let responses to the step's last request arrive, so a failing step carries its server errors.
     if (step.status === 'failed') await new Promise((r) => setTimeout(r, 100));
     if (this.evidence.length) { step.evidence = this.evidence.slice(0, 10); this.evidence = []; }
-    const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
-    const shot = this.o.screenshots === 'every-step' || (this.o.screenshots === 'on-failure' && step.status === 'failed');
-    if (page && shot && !page.isClosed()) {
-      const file = `${label}.${step.status === 'failed' ? 'png' : 'jpg'}`;
-      await page.screenshot({ path: path.join(dir, file), type: step.status === 'failed' ? 'png' : 'jpeg', quality: step.status === 'failed' ? undefined : 50, timeout: 5000 })
-        .then(() => { step.screenshot = `${this.execution.id}/${file}`; })
-        .catch(() => {});
-    }
-    this.log(step.status === 'passed' ? 'info' : step.continued ? 'warn' : 'error', `Step ${label} ${step.status}${step.continued ? ' (continuing: exception rule)' : ''} (${step.durationMs}ms): ${describeAction(a)}${step.healed ? ' [healed selector]' : ''}`);
-    return step.status === 'passed' || !!step.continued;
   }
 
-  /** Groups around the running step, innermost first. */
-  private groups(): UseFlowAction[] { return [...this.groupStack].reverse(); }
-
-  /**
-   * One failed attempt through the exception chain: classify it, find the
-   * deciding rule, run its recovery, take its screenshot, wait its delay.
-   * Returns what the step does next.
-   */
-  private async handleFailure(a: Action, step: StepResult, c: {
-    attempt: number; counters: Counters; dir: string; label: string; seq: number; scope: 'step' | 'flow';
-    /** For a group: the failing inner step (its error and type decide the kinds). */
-    inner?: { error: string; type: Action['type'] };
-  }): Promise<'retry' | 'continue' | 'fail'> {
-    const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
-    const message = c.inner?.error ?? step.error ?? '';
-    const f: StepFailure = {
-      message,
-      kinds: classifyError(message, c.inner?.type ?? a.type, { evidence: this.evidence, unexpectedDialog: this.dialogSeq > 0 && this.dialogSeq >= c.seq - 1, apiStatus: step.api?.status }),
-      stepType: a.type,
-      url: page && !page.isClosed() ? page.url() : a.metadata.url,
-      targetText: targetText(a.target),
-    };
-    if (f.kinds.includes('dialog')) this.dialogSeq = 0; // one dialog explains one failure
-    const d = this.guard.decide(f, a, this.groups(), c.scope, c.counters);
-    const outcome = d.action === 'retry' ? 'retried' : d.action === 'continue' ? 'continued' : 'failed';
-    // The default level failing (no retries left, no rule) is just a failure, not a handled exception.
-    if (d.level === 'default' && d.action === 'fail' && !d.passedUp.length) return 'fail';
-    const h: HandledException = {
-      attempt: c.attempt, kinds: f.kinds, error: message.split('\n')[0].slice(0, 300), level: d.level, source: d.source,
-      ruleId: d.rule.id, ruleName: d.rule.name, action: d.rule.action, outcome,
-    };
-    for (const p of d.passedUp) step.logs?.push(`${p.source} rule "${p.rule.name}" passed the error up`);
-    if (d.recovery.length) h.recovery = await this.recover(d.recovery, a, c.dir, c.label);
-    if (d.screenshot && page && !page.isClosed()) {
-      const file = `${c.label}.exception-${c.attempt}.png`;
-      await page.screenshot({ path: path.join(c.dir, file), timeout: 5000 }).then(() => { h.screenshot = `${this.execution.id}/${file}`; }).catch(() => {});
-    }
-    (step.exceptions ??= []).push(h);
-    const why = `${d.source} rule "${d.rule.name}"${d.exhausted ? ' (retries used up)' : ''}`;
-    if (d.action === 'retry') {
-      if (d.delayMs) await this.pause(d.delayMs);
-      this.log('warn', `Step ${c.label} attempt ${c.attempt} failed (${f.kinds.join(', ')}); ${c.scope === 'flow' ? 'running the shared steps again' : 'retrying'}: ${why}`);
-    } else if (d.action === 'continue') {
-      this.log('warn', `Step ${c.label} failed (${f.kinds.join(', ')}); continuing: ${why}`);
-    } else {
-      this.log('error', `Step ${c.label} failed (${f.kinds.join(', ')}); not retried: ${why}`);
-    }
-    this.emitUpdate();
-    return d.action;
+  protected async capture(a: Action, file: string, full: boolean) {
+    const ext = full ? 'png' : 'jpg';
+    const page = this.pageOf(a);
+    if (!page) return undefined;
+    await page.screenshot({ path: `${file}.${ext}`, type: full ? 'png' : 'jpeg', quality: full ? undefined : 50, timeout: 5000 });
+    return ext;
   }
 
-  /** Runs recovery steps; a failing one is noted and the rest still run. */
-  private async recover(list: Decision['recovery'], a: Action, dir: string, label: string): Promise<string[]> {
-    const out: string[] = [];
-    this.inRecovery++;
-    try {
-      for (const [k, { step: r }] of list.entries()) {
-        if (this.stopped) break;
-        try {
-          const note = await this.recoverOne(r, a, dir, `${label}.r${k + 1}`);
-          out.push(`${describeRecovery(r)}: ${note}`);
-        } catch (e) {
-          out.push(`${describeRecovery(r)}: failed (${cleanError(e).split('\n')[0].slice(0, 200)})`);
-        }
-      }
-    } finally { this.inRecovery--; }
-    return out.map((x) => (this.deps.vault ? this.deps.vault.mask(x) : x));
+  protected override currentUrl(a: Action) { return this.pageOf(a)?.url() ?? a.metadata.url; }
+
+  protected override classify(message: string, type: Action['type'], step: StepResult, seq: number): ErrorKind[] {
+    const kinds = classifyError(message, type, { evidence: this.evidence, unexpectedDialog: this.dialogSeq > 0 && this.dialogSeq >= seq - 1, apiStatus: step.api?.status });
+    if (kinds.includes('dialog')) this.dialogSeq = 0; // one dialog explains one failure
+    return kinds;
   }
 
-  private async recoverOne(r: RecoveryStep, a: Action, dir: string, label: string): Promise<string> {
+  protected override async recoverOne(r: RecoveryStep, a: Action, dir: string, label: string): Promise<string> {
     const page = this.pages.get(a.pageAlias) ?? this.pages.get('page');
     if (!page || page.isClosed()) throw new Error('no open tab');
     const timeout = Math.min(a.timeoutMs ?? this.o.stepTimeoutMs, 15_000);
@@ -645,134 +397,39 @@ export class ReplayEngine extends EventEmitter {
     }
   }
 
-  /** Resolve a target to a unique locator, trying fallbacks in score order. */
-  async resolve(page: Page, t: ElementTarget, step: StepResult, timeoutMs: number, a?: Action, field: 'target' | 'destination' = 'target'): Promise<Locator> {
-    const start = Date.now();
-    const deadline = start + timeoutMs;
-    // Grace period: during page transitions a weaker fallback (e.g. css 'h1') can match the
-    // *previous* page's element. Fallbacks are only considered once the primary has had time.
-    const graceUntil = start + Math.min(2000, timeoutMs / 2);
-    const cands = t.selectors;
-    let delay = 50;
-    let lastCounts: string[] = [];
-    while (true) {
-      lastCounts = [];
-      const ambiguous: Array<{ loc: Locator; sel: SelectorCandidate; idx: number }> = [];
-      const hopCount = t.framePath?.length ?? 0;
-      const hopChoices: number[][] = hopCount ? frameHopChoices(t) : [[]];
-      const inGrace = Date.now() < graceUntil;
-      for (const hopChoice of inGrace ? hopChoices.slice(0, 1) : hopChoices) {
-        const root = frameRoot(page, t.framePath, hopChoice);
-        for (let idx = 0; idx < (inGrace ? 1 : cands.length); idx++) {
-          const sel = cands[idx];
+  protected async looks(t: ElementTarget, primaryOnly: boolean, page: Page): Promise<Array<Look<Locator>>> {
+    const hops = t.framePath?.length ? frameHopChoices(t) : [[]];
+    return (primaryOnly ? hops.slice(0, 1) : hops).flatMap((hop) => {
+      const root = frameRoot(page, t.framePath, hop);
+      return (primaryOnly ? t.selectors.slice(0, 1) : t.selectors).map((sel, idx) => ({
+        sel, idx, viaFallback: hop.some((c) => c > 0),
+        find: async () => {
           const loc = buildLocator(root, sel);
-          let n = 0;
-          try { n = await loc.count(); } catch { n = 0; }
-          lastCounts.push(`${selectorLabel(sel)} -> ${n}`);
-          if (n === 1) {
-            // A fallback that only knows a position may now point at a neighbour of a removed element.
-            const id = idx > 0 ? await this.identity(t, sel, loc) : { ok: true };
-            if (!id.ok) { lastCounts[lastCounts.length - 1] += ` (not used: ${id.reason})`; continue; }
-            step.usedSelector = sel;
-            step.healed = idx > 0 || hopChoice.some((c) => c > 0);
-            if (step.healed) {
-              step.logs?.push(`primary selector failed; healed with ${selectorLabel(sel)}`);
-              if (a && idx > 0) this.propose({ actionId: a.id, stepIndex: step.index, field, source: 'fallback', selectors: [sel, ...cands.filter((c) => c !== sel)], previousPrimary: cands[0], reasoning: `Recorded fallback locator ${selectorLabel(sel)} still matches exactly one element; the primary did not.`, ...healFlags(a.type, id.flag) });
-            }
-            return loc;
-          }
-          if (n > 1) ambiguous.push({ loc, sel, idx });
-        }
-      }
-      if (Date.now() > deadline) {
-        const failure = ambiguous.length
-          ? `No recorded locator matches exactly one element (first ambiguous: ${selectorLabel(ambiguous[0].sel)}).`
-          : `No recorded locator matches. Tried: ${lastCounts.join('; ')}`;
-        if (a && this.aiHealing !== 'off') {
-          const healed = await this.aiHeal(page, t, step, a, field, failure);
-          if (healed) return healed;
-        }
-        for (const c of ambiguous) {
-          // The primary still names its element, there are just several of it now: take the first, as before.
-          const first = c.idx === 0 && identifiesElement(c.sel) ? c.loc.first() : await this.firstIdentified(t, c.sel, c.loc);
-          if (!first) { lastCounts.push(`${selectorLabel(c.sel)} (not used: none of its matches is the recorded element)`); continue; }
-          step.usedSelector = c.sel;
-          step.healed = true;
-          step.logs?.push(`no unique match; using first of ${selectorLabel(c.sel)}`);
-          return first;
-        }
-        throw new ResolveError(`Element not found: ${describeTarget(t)}. Tried:\n  ${lastCounts.join('\n  ')}`);
-      }
-      if (this.stopped) throw new Error('stopped');
-      await new Promise((r) => setTimeout(r, delay));
-      delay = Math.min(delay * 2, 500);
-    }
+          const count = await loc.count().catch(() => 0);
+          return { count, one: count === 1 ? loc : undefined, nth: (i: number) => loc.nth(i) };
+        },
+      }));
+    });
   }
 
-  /** Compares the element behind a fallback locator with the recorded one. */
-  private async identity(t: ElementTarget, sel: SelectorCandidate, loc: Locator): Promise<IdentityVerdict> {
+  protected async identity(t: ElementTarget, sel: SelectorCandidate, loc: Locator): Promise<IdentityVerdict> {
     try {
       return checkIdentity(t, sel, await loc.evaluate(readLiveElement, undefined, { timeout: 1000 }));
     } catch (e) { return { ok: false, reason: `it could not be compared with the recorded one: ${cleanError(e).split('\n')[0]}` }; }
   }
 
-  /** First match of an ambiguous locator that is recognisably the recorded element. */
-  private async firstIdentified(t: ElementTarget, sel: SelectorCandidate, loc: Locator): Promise<Locator | null> {
-    const n = Math.min(await loc.count().catch(() => 0), 25);
-    // It matches several elements now, so on its own it no longer identifies one: the name has to match too.
-    const weak = { ...sel, matchCount: n };
-    for (let i = 0; i < n; i++) if ((await this.identity(t, weak, loc.nth(i))).ok) return loc.nth(i);
-    return null;
-  }
-
-  private async aiHeal(page: Page, t: ElementTarget, step: StepResult, a: Action, field: 'target' | 'destination', failure: string): Promise<Locator | null> {
+  protected override async askAi(t: ElementTarget, a: Action, failure: string, page: Page): Promise<AiPick<Locator>> {
     this.healer ??= new AiHealer(this.deps.ai!);
-    this.log('info', `Step ${step.index + 1}: asking ${this.deps.ai!.name} to locate the element`);
-    try {
-      const out = await this.healer.heal(page, t, { step: describeAction(a), actionType: a.type, failure, recordedUrl: a.metadata.url });
-      step.usedSelector = out.chosen;
-      step.healed = true;
-      step.ai = { model: this.deps.ai!.name, confidence: out.response.confidence, reasoning: out.response.reasoning };
-      step.logs?.push(`AI healed (${Math.round(out.response.confidence * 100)}%): ${selectorLabel(out.chosen)} - ${out.response.reasoning}`);
-      if (out.riskFlags.length) {
-        step.logs?.push(`AI heal flagged for review: ${out.riskFlags.join('; ')}`);
-        this.log('warn', `Step ${step.index + 1}: AI heal flagged for review (${out.riskFlags.join('; ')})`);
-      }
-      this.propose({
-        actionId: a.id, stepIndex: step.index, field, source: 'ai',
-        // new verified locators first, the old ones kept as last-resort fallbacks
-        selectors: [...out.selectors, ...t.selectors.map((s) => ({ ...s, notes: [...(s.notes ?? []), 'failed during replay'] }))].slice(0, 10),
-        previousPrimary: t.selectors[0], reasoning: out.response.reasoning, confidence: out.response.confidence, model: this.deps.ai!.name,
-        ...healFlags(a.type, ...out.riskFlags),
-      });
-      return out.locator;
-    } catch (e) {
-      const msg = e instanceof HealRejected ? e.message : `AI healing failed: ${(e as Error).message}`;
-      step.logs?.push(msg);
-      if (e instanceof HealRejected && e.response) step.ai = { model: this.deps.ai!.name, confidence: e.response.confidence, reasoning: e.response.reasoning };
-      this.log('warn', `Step ${step.index + 1}: ${msg}`);
-      return null;
-    }
-  }
-
-  private propose(p: Omit<HealProposal, 'id' | 'status'>) {
-    const list = this.execution.healProposals!;
-    if (list.some((x) => x.actionId === p.actionId && x.field === p.field)) return;
-    const flowId = this.flowStack[this.flowStack.length - 1];
-    list.push({ ...p, ...(flowId ? { flowId } : {}), id: newId('heal'), status: 'pending' });
-    this.emitUpdate();
-  }
-
-  private value(v: string): string {
-    return interpolate(v, { ...this.test.variables, ...this.row, ...this.options.variables, ...this.runVars }, this.data);
+    const { locator, ...pick } = await this.healer.heal(page, t, { step: describeAction(a), actionType: a.type, failure, recordedUrl: a.metadata.url });
+    return { el: locator, ...pick };
   }
 
   /** ${variables} plus ${secret.NAME} from the vault or environment (registered for masking). */
   private valueWithSecrets(v: string): string {
     return this.value(v.replace(/\$\{secret\.(\w+)\}/g, (_m, name: string) => {
-      const s = this.deps.vault!.get(name);
+      const s = this.deps.vault.get(name);
       if (s === undefined) throw new Error(`Secret ${name} is not available. Set the environment variable ${name}.`);
-      this.deps.vault!.set(name, s);
+      this.deps.vault.set(name, s);
       return s;
     }));
   }
@@ -783,7 +440,7 @@ export class ReplayEngine extends EventEmitter {
    * Without checks, a 4xx/5xx answer fails the step.
    */
   private async api(a: ApiAction, page: Page, step: StepResult, timeout: number) {
-    const mask = (s: string) => this.deps.vault!.mask(s);
+    const mask = (s: string) => this.deps.vault.mask(s);
     const r = a.request;
     const url = this.valueWithSecrets(r.url);
     const result: ApiResult = { method: r.method, url: mask(url), checks: [] };
@@ -839,11 +496,11 @@ export class ReplayEngine extends EventEmitter {
     }
   }
 
-  private async perform(a: Action, step: StepResult) {
+  protected async perform(a: Action, step: StepResult) {
     const timeout = a.timeoutMs ?? this.o.stepTimeoutMs;
     const page = this.pages.get(a.pageAlias);
     if (!page) throw new Error(`Tab "${a.pageAlias}" is not open`);
-    const L = (t: ElementTarget) => this.resolve(page, t, step, timeout, a, t === (a as { destination?: ElementTarget }).destination ? 'destination' : 'target');
+    const L = (t: ElementTarget) => this.locate(t, step, timeout, page, a, t === (a as { destination?: ElementTarget }).destination ? 'destination' : 'target');
     // Elements the test operates on must be keyboard-operable too (WCAG 2.1.1).
     const I = async (t: ElementTarget) => {
       const loc = await L(t);
@@ -879,9 +536,9 @@ export class ReplayEngine extends EventEmitter {
         let v = a.value;
         const field = await I(a.target);
         if (a.secretVariable) {
-          let s = this.deps.vault?.get(a.secretVariable) ?? process.env[a.secretVariable];
+          let s = this.deps.vault.get(a.secretVariable) ?? process.env[a.secretVariable];
           // A remembered password is only typed into a page (or frame) of the site it was recorded on.
-          if (s === undefined && this.deps.vault?.isBound(a.secretVariable)) {
+          if (s === undefined && this.deps.vault.isBound(a.secretVariable)) {
             const frame = await (await field.elementHandle({ timeout }))?.ownerFrame();
             const url = frame?.url() ?? '';
             s = this.deps.vault.valueFor(a.secretVariable, url);
@@ -939,7 +596,7 @@ export class ReplayEngine extends EventEmitter {
       case 'closeTab': await page.close(); this.pages.delete(a.pageAlias); break;
       case 'useFlow': throw new Error('Shared steps run through runFlow');
       case 'api': await this.api(a, page, step, timeout); break;
-      case 'mcp': await runMcpStep(a, { runner: this.deps.mcp, fill: (v) => this.valueWithSecrets(v), mask: (v) => this.deps.vault!.mask(v), vars: this.runVars, timeoutMs: timeout, step, log: (l) => step.logs?.push(l) }); break;
+      case 'mcp': await runMcpStep(a, { runner: this.deps.mcp, fill: (v) => this.valueWithSecrets(v), mask: (v) => this.deps.vault.mask(v), vars: this.runVars, timeoutMs: timeout, step, log: (l) => step.logs?.push(l) }); break;
       case 'snapshot': await this.snapshot(a, page, step, timeout); break;
       default: throw new Error(`Unknown step type "${(a as Action).type}"`);
     }
@@ -977,7 +634,7 @@ export class ReplayEngine extends EventEmitter {
     if (!cfg) throw new Error('Visual snapshots are not set up for this run (no baseline store).');
     const browser = this.execution.browser ?? 'chromium';
     const max = a.maxDiffRatio ?? 0.001;
-    const subject = a.target ? await this.resolve(page, a.target, step, timeout, a) : page;
+    const subject = a.target ? await this.locate(a.target, step, timeout, page, a) : page;
     const mask = (a.masks ?? []).filter((m) => m.selectors[0]).map((m) => buildLocator(frameRoot(page, m.framePath), m.selectors[0]));
     // Focus rings come from whichever element an earlier step left focused, and
     // whether they paint at all depends on window focus, so they are hidden too.
@@ -1053,7 +710,7 @@ export class ReplayEngine extends EventEmitter {
     if (as.kind === 'hidden' || as.negate || as.kind === 'count') {
       loc = buildLocator(frameRoot(page, a.target.framePath), a.target.selectors[0]);
       step.usedSelector = a.target.selectors[0];
-    } else loc = await this.resolve(page, a.target, step, timeout, a);
+    } else loc = await this.locate(a.target, step, timeout, page, a);
     await checkElement(loc, as, value, timeout);
   }
 }
@@ -1079,25 +736,12 @@ function shortUrl(u: string): string {
 const looksJson = (s: string) => /^\s*[[{]/.test(s);
 const pct = (r: number) => `${(r * 100).toFixed(r < 0.01 ? 2 : 1)}%`;
 
-function safeUrl(u: string): URL | null {
-  try { return new URL(u); } catch { return null; }
-}
-
 function frameHopChoices(t: ElementTarget): number[][] {
   // Primary choice for every hop first, then try each hop's fallbacks one at a time.
   const hops = t.framePath ?? [];
   const out: number[][] = [hops.map(() => 0)];
   hops.forEach((h, i) => { for (let k = 1; k < Math.min(h.selectors.length, 3); k++) { const c = hops.map(() => 0); c[i] = k; out.push(c); } });
   return out;
-}
-
-function describeTarget(t: ElementTarget) {
-  return `${t.role ?? t.tagName.toLowerCase()}${t.accessibleName ? ` "${t.accessibleName}"` : ''}`;
-}
-
-function cleanError(e: unknown): string {
-  // eslint-disable-next-line no-control-regex
-  return String((e as Error)?.message ?? e).replace(/\u001b\[[0-9;]*m/g, '').slice(0, 2000);
 }
 
 /**

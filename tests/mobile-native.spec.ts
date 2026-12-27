@@ -12,7 +12,7 @@ import { createEngine } from '../src/replay/engines.js';
 import { NativeRecorderSession } from '../src/mobile/NativeRecorderSession.js';
 import { parseSource, elementAt, describeNode, toW3C } from '../src/mobile/source.js';
 import { resolveAppiumUrl, sessionCapabilities } from '../src/mobile/appium.js';
-import { WebDriverClient } from '../src/mobile/webdriver.js';
+import { WebDriverClient } from '../src/webdriver/client.js';
 import { generateAppiumTest } from '../src/codegen/appium.js';
 import { SecretVault } from '../src/recorder/secrets.js';
 import type { Action, ElementTarget, TestCase } from '../src/model/actions.js';

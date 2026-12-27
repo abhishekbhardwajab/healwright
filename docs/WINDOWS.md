@@ -140,6 +140,7 @@ The rest of the desktop code is covered on every OS by `tests/desktop.spec.ts` a
 
 ## Limits and next steps
 
+- Clean-up steps, shared steps, `${variables}`, generated data (`${fake.email}`), data rows and failure triage work as they do for web tests. Reusing a saved sign-in, and recovery steps other than waiting and pressing a key, are web-only.
 - WinAppDriver is no longer actively developed; Appium's `novawindows` driver is the forward path and needs no Developer Mode. Both speak the same protocol to healwright.
 - The recorder sees what UIA reports. Custom-drawn controls without UIA support (some games, canvas-style UIs) record nothing; use image-based steps there (not built yet).
 - Recording from the studio UI (instead of the CLI) needs a small agent on the Windows machine; for now record with the CLI and import the JSON.

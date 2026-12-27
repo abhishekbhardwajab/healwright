@@ -6,7 +6,7 @@ import { newId, type Action, type AppTarget, type ElementTarget, type TestPlatfo
 import { SecretVault } from '../recorder/secrets.js';
 import { mergeAction, secretVariableName } from '../recorder/normalize.js';
 import type { InputEvent, RecorderMode } from '../recorder/RecorderSession.js';
-import { WebDriverClient } from './webdriver.js';
+import { WebDriverClient } from '../webdriver/client.js';
 import { resolveAppiumUrl, sessionCapabilities } from './appium.js';
 import { describeNode, elementAt, parseSource, toW3C, walk, type NativeNode } from './source.js';
 import { classifySwipe, type Point } from './touch.js';

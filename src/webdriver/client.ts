@@ -1,16 +1,20 @@
 /**
- * Minimal W3C WebDriver client (no dependencies, fetch-based).
+ * The one W3C WebDriver client (no dependencies, fetch-based): Appium for
+ * native apps, Selenium-style servers for web tests, and, through the subclass
+ * in src/desktop/webdriver.ts, the Windows desktop drivers. Only the commands
+ * the replay engines and recorders need are implemented.
  *
- * Talks to Appium 2+/3 (UiAutomator2, XCUITest, Espresso drivers) and to any
- * W3C endpoint that fronts them, such as a device cloud. Only the commands the
- * native replay engine and recorder need are implemented.
+ * Answers in the older JSON Wire shape (WinAppDriver) are read as well.
  */
-import { stripUnsafeAppiumCaps } from './settings.js';
+import { stripUnsafeAppiumCaps } from '../mobile/settings.js';
 
 export const ELEMENT_KEY = 'element-6066-11e4-a52e-4f735466cecf';
 
 export class WebDriverError extends Error {
   constructor(readonly status: number, readonly error: string, message: string) { super(message); }
+  /** The driver does not implement the command (so a fallback may be tried). */
+  get unsupported() { return this.status === 405 || this.status === 501 || /unknown (command|method)|not implemented/i.test(this.message); }
+  get noSuchElement() { return this.error === 'no such element' || /no such element|could not be located|unable to find/i.test(this.message); }
 }
 
 export interface Rect { x: number; y: number; width: number; height: number }
@@ -42,7 +46,7 @@ export class WebDriverClient {
   private readonly base: string;
   private readonly auth?: string;
 
-  constructor(serverUrl: string, private opts: WebDriverOptions = {}) {
+  constructor(serverUrl: string, protected opts: WebDriverOptions = {}) {
     const u = new URL(serverUrl);
     // Credentials in the URL (device clouds) go into a header, never into logs or error messages.
     if (u.username || u.password) {
@@ -55,7 +59,7 @@ export class WebDriverClient {
   /** Server URL without credentials, safe to show. */
   get displayUrl() { return this.base; }
 
-  private async call<T = unknown>(method: string, path: string, body?: unknown, timeoutMs = this.opts.timeoutMs ?? 30_000): Promise<T> {
+  protected async call<T = unknown>(method: string, path: string, body?: unknown, timeoutMs = this.opts.timeoutMs ?? 30_000): Promise<T> {
     const f = this.opts.fetch ?? fetch;
     let res: Response;
     try {
@@ -71,30 +75,38 @@ export class WebDriverClient {
       throw new WebDriverError(0, 'unreachable', `Cannot reach the ${this.opts.label ?? 'app driver'} at ${this.base} (${why}).${this.opts.hint ?? ' Is Appium running?'}`);
     }
     const text = await res.text();
-    let json: { value?: unknown } = {};
+    let json: { value?: unknown; status?: number; sessionId?: string } = {};
     try { json = text ? JSON.parse(text) : {}; } catch { /* non-JSON error page */ }
     const v = json.value as { error?: string; message?: string } | undefined;
-    if (!res.ok || (v && typeof v === 'object' && typeof v.error === 'string')) {
-      throw new WebDriverError(res.status, v?.error ?? 'unknown error', `${v?.error ?? `HTTP ${res.status}`}: ${(v?.message ?? text).split('\n')[0].slice(0, 300)}`);
+    // JSON Wire reports errors as a non-zero status in the body, sometimes with HTTP 200.
+    const wire = typeof json.status === 'number' ? json.status : 0;
+    if (!res.ok || wire !== 0 || (v && typeof v === 'object' && typeof v.error === 'string')) {
+      const error = v?.error ?? (wire === 7 ? 'no such element' : undefined);
+      throw new WebDriverError(res.ok && wire ? (wire === 7 ? 404 : 500) : res.status, error ?? 'unknown error', `${error ?? `HTTP ${res.status}`}: ${(v?.message ?? text).split('\n')[0].slice(0, 300)}`);
     }
+    if (json.sessionId && !this.sessionId) this.sessionId = json.sessionId;
     return json.value as T;
   }
 
-  private s(path = '') {
+  protected s(path = '') {
     if (!this.sessionId) throw new Error('No app session');
     return `/session/${this.sessionId}${path}`;
   }
 
-  async newSession(capabilities: Record<string, unknown>): Promise<string> {
-    const value = await this.call<{ sessionId: string; capabilities: Record<string, unknown> }>(
-      'POST', '/session', { capabilities: { alwaysMatch: stripUnsafeAppiumCaps(capabilities), firstMatch: [{}] } }, this.opts.sessionTimeoutMs ?? 300_000,
-    );
-    this.sessionId = value.sessionId;
-    this.capabilities = value.capabilities ?? {};
-    return value.sessionId;
+  /** Body of the "new session" request. */
+  protected sessionBody(capabilities: Record<string, unknown>): Record<string, unknown> {
+    return { capabilities: { alwaysMatch: stripUnsafeAppiumCaps(capabilities), firstMatch: [{}] } };
   }
 
-  async deleteSession() {
+  async newSession(capabilities: Record<string, unknown>): Promise<string> {
+    const value = await this.call<{ sessionId?: string; capabilities?: Record<string, unknown> } | null>('POST', '/session', this.sessionBody(capabilities), this.opts.sessionTimeoutMs ?? 300_000);
+    if (value?.sessionId) this.sessionId = value.sessionId;
+    this.capabilities = value?.capabilities ?? {};
+    if (!this.sessionId) throw new WebDriverError(500, 'session not created', 'The driver did not return a session id');
+    return this.sessionId;
+  }
+
+  async deleteSession(): Promise<void> {
     if (!this.sessionId) return;
     await this.call('DELETE', this.s()).catch(() => {});
     this.sessionId = undefined;
@@ -103,7 +115,7 @@ export class WebDriverClient {
   async findElements(using: string, value: string, from?: string): Promise<string[]> {
     const path = from ? this.s(`/element/${from}/elements`) : this.s('/elements');
     const list = await this.call<Array<Record<string, string>>>('POST', path, { using, value });
-    return (list ?? []).map((e) => e[ELEMENT_KEY] ?? e.ELEMENT).filter(Boolean);
+    return (list ?? []).map((e) => e?.[ELEMENT_KEY] ?? e?.ELEMENT).filter(Boolean);
   }
 
   click(el: string) { return this.call('POST', this.s(`/element/${el}/click`), {}); }
@@ -133,7 +145,7 @@ export class WebDriverClient {
   windowHandles() { return this.call<string[]>('GET', this.s('/window/handles')); }
   switchWindow(handle: string) { return this.call('POST', this.s('/window'), { handle }); }
   /** Closes the current window; returns the handles still open. */
-  closeWindow() { return this.call<string[]>('DELETE', this.s('/window')); }
+  closeWindow(): Promise<string[]> { return this.call<string[]>('DELETE', this.s('/window')); }
   /** Into an iframe element, or back to the top document with null. */
   switchFrame(el: string | null) { return this.call('POST', this.s('/frame'), { id: el === null ? null : elementRef(el) }); }
   alertText() { return this.call<string>('GET', this.s('/alert/text')); }
