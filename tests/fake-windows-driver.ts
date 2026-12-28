@@ -19,7 +19,7 @@ export interface FakeNode {
   parent?: FakeNode;
 }
 
-const W3C = 'element-6066-11e4-a07c-4d3352a0b1bb';
+const W3C = 'element-6066-11e4-a52e-4f735466cecf';
 
 function node(tag: string, attrs: Record<string, string>, children: FakeNode[] = []): FakeNode {
   const n: FakeNode = { tag, attrs: { IsEnabled: 'True', IsOffscreen: 'False', ClassName: defaultClass(tag), ...attrs }, children };

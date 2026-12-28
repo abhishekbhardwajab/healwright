@@ -274,7 +274,7 @@ test.describe('desktop replay', () => {
     const t = signInTest();
     const noDriver = await new DesktopReplayEngine(t, {}, { artifactsDir: ART, driverUrl: 'http://127.0.0.1:9' }).run();
     expect(noDriver.status).toBe('failed');
-    expect(noDriver.logs.map((l) => l.message).join('\n')).toMatch(/not reachable.*WinAppDriver or Appium/);
+    expect(noDriver.logs.map((l) => l.message).join('\n')).toMatch(/Cannot reach the Windows driver.*WinAppDriver or Appium/);
     const noApp = await new DesktopReplayEngine({ ...t, app: undefined }, {}, { artifactsDir: ART }).run();
     expect(noApp.logs.map((l) => l.message).join('\n')).toMatch(/no app set/);
     const driver = await new FakeWindowsDriver().start();

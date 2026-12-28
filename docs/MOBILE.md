@@ -101,6 +101,7 @@ Native tests run with the same `healwright run` command; the runner picks the Ap
 
 ## Limits and next steps
 
+- Clean-up steps, shared steps, `${variables}`, generated data (`${fake.email}`), data rows and failure triage work as they do for web tests. Reusing a saved sign-in, and recovery steps other than waiting, are web-only.
 - Native recording refreshes the screen every 1.5 s and after each action (screenshots, not a video stream).
 - AI healing and the AI editor's page snapshot are web-only; native AI healing would send the UI hierarchy instead of the DOM.
 - The CLI runs one device per run (`--device`); a device matrix in one run would follow the cross-browser matrix.

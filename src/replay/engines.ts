@@ -4,7 +4,7 @@ import { ReplayEngine, type ReplayDeps } from './ReplayEngine.js';
 import { DesktopReplayEngine, type DesktopDeps } from '../desktop/DesktopReplayEngine.js';
 import { NativeReplayEngine } from '../mobile/NativeReplayEngine.js';
 import { isNativeMobile } from '../mobile/appium.js';
-import type { WebDriverClient } from '../mobile/webdriver.js';
+import type { WebDriverClient } from '../webdriver/client.js';
 import { WebDriverReplayEngine } from './WebDriverReplayEngine.js';
 import { allowedWebDriverUrls } from './webdriverTarget.js';
 
@@ -57,7 +57,7 @@ export function createEngine(test: TestCase, options: ExecutionOptions, deps: En
       return new ReplayEngine(test, options, deps);
     case 'windows':
       if (deps.livePages) throw new Error('A Windows desktop test cannot replay inside a browser recording session');
-      return new DesktopReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, ai: deps.ai, exceptions: deps.exceptions, ...deps.desktop });
+      return new DesktopReplayEngine(test, options, { artifactsDir: deps.artifactsDir, vault: deps.vault, ai: deps.ai, env: deps.env, exceptions: deps.exceptions, ...deps.desktop });
     default: throw new Error(`Tests for platform "${test.platform}" are not supported by this build`);
   }
 }
