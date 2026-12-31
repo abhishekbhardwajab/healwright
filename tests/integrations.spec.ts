@@ -1,7 +1,7 @@
 /**
  * Alerts and integrations: Slack, Teams, Jira and signed webhooks fed by CI
  * uploads and studio runs. Covers the outbound-request guard (SSRF), escaping
- * of user content, secrets never leaving the server (API, db.json, delivery
+ * of user content, secrets never leaving the server (API, database, delivery
  * log, warnings), workspace roles, real-failure vs flaky classification,
  * cool-downs, Jira issue de-duplication, retries, and the settings UI.
  *
@@ -10,7 +10,7 @@
  */
 import { test, expect, type Page } from '@playwright/test';
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { hostname } from 'node:os';
 import { lookup } from 'node:dns/promises';
@@ -24,6 +24,7 @@ import type { Alert } from '../src/integrations/types.js';
 import type { RunReport, TestRunResult } from '../src/ci/types.js';
 import type { Execution } from '../src/model/actions.js';
 import { TMP, type Server } from './helpers.js';
+import { storedText } from './stored.js';
 
 const PW = 'correct horse battery';
 const SLACK_SECRET_PATH = '/services/T000/B000/sEcReTpAtHxyz123';
@@ -255,12 +256,12 @@ test.describe('integration settings', () => {
     // An integration is only reachable through its own workspace.
     expect((await admin.get(`/api/workspaces/default/integrations/${i.id}`)).status).toBe(404);
 
-    // Even with db.json in plaintext, the webhook URL is sealed.
+    // Even with the database in plaintext, the webhook URL is sealed.
     await new Promise((r) => setTimeout(r, 200));
-    const db = readFileSync(path.join(dataDir, 'db.json'), 'utf8');
+    const db = storedText(dataDir);
     expect(db).toContain('"QA channel"');
     expect(db).not.toContain('sEcReT');
-    expect(db).toContain('"healwright": "enc-v1"');
+    expect(db).toContain('"healwright":"enc-v1"');
 
     // Patching without secrets keeps them; the test message still reaches the saved URL.
     expect((await own.patch(`${url}/${i.id}`, { name: 'QA alerts', events: ['test.failed', 'ci.summary'], filters: { sources: ['ci', 'studio'], branches: ['main'] } })).status).toBe(200);
@@ -295,8 +296,8 @@ test.describe('integration settings', () => {
     expect((await own.del(`${url}/${i.id}`)).status).toBe(200);
     expect((await own.get(url)).json).toHaveLength(1);
     expect((await admin.del(`/api/workspaces/${ws}`)).status).toBe(200);
-    const after = await new Promise<string>((r) => setTimeout(() => r(readFileSync(path.join(dataDir, 'db.json'), 'utf8')), 200));
-    expect(JSON.parse(after).integrations).toEqual({});
+    const after = await new Promise<string>((r) => setTimeout(() => r(storedText(dataDir)), 200));
+    expect(after).not.toMatch(/^integrations /m);
   });
 });
 

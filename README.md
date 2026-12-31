@@ -405,6 +405,7 @@ The studio is also a W3C WebDriver hub. Set your tests' remote URL to `http://<u
 | [docs/PARALLEL.md](docs/PARALLEL.md) | Parallel runs: how many at once, what limits it, settings |
 | [docs/ROBUSTNESS.md](docs/ROBUSTNESS.md) | Malformed input: what the API fuzzer sends, found and fixed |
 | [docs/SECURITY.md](docs/SECURITY.md) | Security reviews: findings, fixes, residual risks, hardening checklist |
+| [docs/STORAGE.md](docs/STORAGE.md) | The studio's database: upgrading, going back, speed, encryption |
 | [docs/schema.sql](docs/schema.sql) | PostgreSQL schema (target design) |
 
 ## How to run (step by step)
@@ -580,8 +581,9 @@ The AI features work with Anthropic (Claude), OpenAI, Azure OpenAI, Google Gemin
 | `AI_HEAL_MIN_CONFIDENCE` | `0.7` | Minimum model confidence for an AI heal to be used |
 | `AI_AUTO_HEAL_MIN_CONFIDENCE` | `0.85` | In *auto* mode, minimum confidence for a heal to be saved without review |
 | `AI_AUTO_HEAL_MAX_PER_RUN` | `3` | In *auto* mode, at most this many AI heals are saved per run; the rest wait for review |
-| `ENCRYPT_AT_REST` | `true` | `false` stores `db.json` in plain text (not recommended) |
-| `DATA_KEY` | unset | Key for encrypting `db.json` (32 bytes as base64/hex, or a passphrase). Unset: a random key is created in `DATA_DIR/.data-key` |
+| `STORAGE` | `sqlite` | Where data is kept: a SQLite database, or `json` for the `db.json` file of earlier versions. Existing data is moved over. See [docs/STORAGE.md](docs/STORAGE.md) |
+| `ENCRYPT_AT_REST` | `true` | `false` stores the database in plain text (not recommended) |
+| `DATA_KEY` | unset | Key for encrypting the database (32 bytes as base64/hex, or a passphrase). Unset: a random key is created in `DATA_DIR/.data-key` |
 | `DATA_KEY_PREVIOUS` | unset | Comma-separated old keys, so data written before a key change can still be read |
 | `HEAL_MINUTES_SAVED` | `15` | Dashboard: minutes of manual work one accepted locator fix saves |
 | `MAX_EXECUTIONS` | 2 per CPU core, at least 4 | Studio runs at once. Further runs wait in a queue (`MAX_QUEUED_EXECUTIONS`, default 200, 50 per workspace). See [docs/PARALLEL.md](docs/PARALLEL.md). |
@@ -630,7 +632,7 @@ The studio drives a real browser and stores your tests, so it is built to be saf
 - **Safe navigation.** Recorded and replayed steps may only open `http(s)` pages; `file://` and other schemes are blocked, and cloud metadata endpoints (169.254.169.254 and friends) are never opened. For a shared studio, `BROWSER_NETWORK=public` also keeps the browser off the server's own network.
 - **Safe code export.** Every value from a test (names, selectors, numbers, page variables, regexes) is escaped or validated before it is written into an exported `.spec.ts`, so an imported or teammate-edited test cannot smuggle code into a file someone later runs.
 - **Standard headers.** Responses set a Content-Security-Policy, `X-Frame-Options: DENY`, and `nosniff`.
-- **Encrypted at rest.** `data/db.json` is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. An existing plain-text `db.json` is encrypted on the next start.
+- **Encrypted at rest.** The database, `data/healwright.db`, is encrypted with AES-256-GCM. On first start the studio creates a random key in `data/.data-key` (owner-only permissions), so nothing changes for you. To keep the key away from the data (backups, synced folders, shared disks), set `DATA_KEY` instead. Data from an earlier version or in plain text is encrypted on the next start ([docs/STORAGE.md](docs/STORAGE.md)).
 - **Backed up daily.** The newest 14 backups are kept, as encrypted as the original. `npx healwright backup restore latest` goes back to one. The key is not in them, so keep a copy of it ([docs/BACKUPS.md](docs/BACKUPS.md)).
 - **Rate limited.** Each client gets a budget of API calls (300 burst, 10/s), a tighter one for starting recordings, runs and AI calls (20 burst, one every 2 s), and at most 20 WebSocket connections. JSON bodies are capped at 2 MB (15 MB for file uploads) and WebSocket messages at 256 KB. Normal use never hits these.
 - **AI heals can't be steered by the page.** Page text sent to the model is escaped and labelled untrusted. Heals are checked without trusting the model: a typing step can only land on a text field, a check step on a checkbox, a select step on a list; and heals from pages with instruction-like text, hidden targets, changed element kinds or a different site are flagged and never saved automatically. Neither are fixes on check steps or fixes found only by position.

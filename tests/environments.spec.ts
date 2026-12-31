@@ -18,6 +18,7 @@ import { applyEnvironment, missingSecrets } from '../src/envs/apply.js';
 import type { Action, ElementTarget, Execution, TestCase } from '../src/model/actions.js';
 import type { RunReport } from '../src/ci/types.js';
 import { ROOT, TMP, type Server } from './helpers.js';
+import { storedText } from './stored.js';
 
 const PW = 'correct horse battery';
 const SECRET = 's3cret!';
@@ -143,10 +144,10 @@ test('roles, validation, and secrets that are write-only and sealed at rest', as
   expect(exp.json.environments.find((e: { name: string }) => e.name === 'staging')).toMatchObject({ baseUrl: 'https://staging.example.com', protected: true, secrets: { PASSWORD: 'STAGING_PASSWORD' } });
   expect(JSON.stringify(exp.json)).not.toContain('longer-new-secret');
   expect((await vic.get(`${url}/export`)).status).toBe(403);
-  // sealed at rest even with db.json encryption off
+  // sealed at rest even with database encryption off
   await new Promise((r) => setTimeout(r, 200));
-  const raw = readFileSync(path.join(dataDir, 'db.json'), 'utf8');
-  expect(raw).toContain('"environments"');
+  const raw = storedText(dataDir);
+  expect(raw).toMatch(/^environments /m);
   expect(raw).not.toContain('longer-new-secret');
   expect(raw).not.toContain('hunter2');
   // activity trail records changes without values

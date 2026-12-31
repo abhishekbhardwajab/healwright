@@ -21,6 +21,7 @@ import { casesFromCsv, parseCases, parseSettings, parseTarget } from '../src/age
 import type { AgentSuite, AgentTarget } from '../src/agentqa/types.js';
 import { main } from '../src/cli/main.js';
 import { TMP, type Server } from './helpers.js';
+import { storedText } from './stored.js';
 
 const PW = 'correct horse battery';
 
@@ -279,7 +280,7 @@ test.describe('studio API and CLI', () => {
     expect(t.status).toBe(200);
     expect(t.json).toMatchObject({ hasSecret: true, secretHint: '••••' });
     expect(JSON.stringify(t.json)).not.toContain(agent.secret);
-    expect(readFileSync(path.join(dataDir, 'db.json'), 'utf8')).not.toContain(agent.secret);
+    expect(storedText(dataDir)).not.toContain(agent.secret);
 
     const tried = await ed.post(`/api/workspaces/${ws}/agent-targets/${t.json.id}/try`, { message: 'How many vacation days do I get?' });
     expect(tried.json.reply).toMatchObject({ topics: ['LeaveBalance'], variables: { 'Topic.LeaveType': 'Annual' } });

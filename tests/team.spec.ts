@@ -5,13 +5,14 @@
  * activity / audit trail.
  */
 import { test, expect } from '@playwright/test';
-import { readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { startServer, type ServerConfig } from '../src/server/index.js';
 import { ServerSource } from '../src/ci/sources.js';
 import { TMP, type Server } from './helpers.js';
 import type { Action, TestCase } from '../src/model/actions.js';
+import { storedText } from './stored.js';
 
 const PW = 'correct horse battery';
 
@@ -151,7 +152,7 @@ test.describe('local accounts', () => {
     expect(audit).toContain('user.created');
 
     await settle();
-    const db = readFileSync(path.join(dataDir, 'db.json'), 'utf8');
+    const db = storedText(dataDir);
     expect(db).not.toContain(PW);
     expect(db).toContain('scrypt$');
   });

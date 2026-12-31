@@ -109,7 +109,7 @@ flowchart LR
     SEL["Selector verification<br/>(Playwright engines)"]
     GEN["Code generator<br/>(pure function)"]
     RPL["ReplayEngine<br/>locator resolution + healing"]
-    STORE["Store port<br/>JsonFileStore → PostgreSQL"]
+    STORE["Store port<br/>SQLite (or a JSON file)"]
     VAULT["SecretVault (memory)"]
   end
   subgraph Chromium["Chromium (Playwright)"]
@@ -136,7 +136,7 @@ Key decisions:
 2. **A remote browser with forwarded input as the main recorder, plus a browser extension.** The studio's remote browser works from any browser, and the input arrives as *trusted* CDP events, so the recorder can ignore every synthetic event (`isTrusted === false`), including events from the recording machinery itself. The Chrome extension (docs/EXTENSION.md) is a second front end for people who want to record in their own browser: it loads the same `injected.js` and turns events into steps with the same `normalize.ts`, then saves through a workspace-checked endpoint.
 3. **The replay engine executes the model, not the generated code.** That is what makes per-step status, fallback locators, single-step replay and replay-from-step possible. The generated spec is still checked separately with the real Playwright Test runner, so both paths are known to work.
 4. **Selectors are generated in the page, then checked by Playwright.** The browser side has the DOM context to build semantic candidates. Playwright then re-checks each candidate with its own engines before the page changes. A primary that Playwright does not resolve uniquely is demoted. This step caught real gaps between our accessible-name logic and Playwright's while the PoC was being built (for example, listitems have no name from content).
-5. **Ports and adapters for persistence.** The PoC uses a JSON file store, and `docs/schema.sql` is the PostgreSQL target. Both sit behind `Store`.
+5. **Ports and adapters for persistence.** The studio uses SQLite (`SqliteStore`, [STORAGE.md](STORAGE.md)) or a JSON file, and `docs/schema.sql` is the PostgreSQL target for several servers. All sit behind `Store`.
 
 ## 3. Component design
 
@@ -231,7 +231,7 @@ See [`schema.sql`](schema.sql). It covers tenants, projects, suites, test cases,
 
 - **Hover is not recorded automatically.** You can add a hover step in the code or model, and replay and export both support it, but the recorder does not create one.
 - **One server process.** Executions run in-process with a concurrency cap and a queue (two runs per CPU core by default, see [PARALLEL.md](PARALLEL.md)). There are no separate Docker workers yet. The Dockerfile packages the whole app as one container.
-- **Persistence is a JSON file.** The PostgreSQL schema is designed but not implemented.
+- **One server per database.** Data is in SQLite. The PostgreSQL schema, for several servers, is designed but not implemented.
 - **Secrets survive only as long as the server.** After a restart, replays need `TEST_*` environment variables. This trade-off is intentional.
 - **Sign-in is local accounts, built-in OIDC single sign-on (Google, Microsoft, generic) or an SSO proxy.** SAML is not built yet (the connector interface allows it), and invite links are shown to the admin rather than emailed (docs/TEAM.md, docs/SSO.md).
 - **Accessible names are approximated in the browser.** They are computed with a pragmatic subset of the accname spec. Playwright verification at record time catches mismatches whenever the page has not changed yet. If the step navigates away first, the browser-side ranking is kept without that check.

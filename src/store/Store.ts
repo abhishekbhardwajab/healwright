@@ -27,9 +27,9 @@ import type { DigestSchedule, ShareLink } from '../reports/types.js';
 import type { WorkspaceFeatures } from '../features/catalog.js';
 
 /**
- * Persistence port. The PoC ships a JSON-file adapter; docs/schema.sql holds
- * the PostgreSQL schema that a production adapter implements behind the same
- * interface.
+ * Persistence port. The studio keeps its data in SQLite (SqliteStore.ts), or in
+ * one JSON file where that is not available. docs/schema.sql holds the
+ * PostgreSQL schema for an adapter that several servers share.
  */
 export interface Store extends TestStore, TeamStore, RunHistoryStore, IntegrationStore, EnvironmentStore, PlannerStore, ExceptionStore, ScriptStore, DefectStyleStore, LogStore, MonitorStore, AiSettingsStore, AgentStore, ReadinessStore, ReportStore, FeatureStore, McpStore, RememberedStore, SiteCheckStore, DataSetStore {}
 
@@ -335,7 +335,7 @@ export interface PlannerStore {
   deletePlan(id: string): boolean;
 }
 
-interface Db {
+export interface Db {
   tests: Record<string, TestCase>;
   executions: Record<string, Execution>;
   users: Record<string, User>;
@@ -394,7 +394,17 @@ interface Db {
   siteWatches: Record<string, SiteWatch>;
 }
 
-const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, dataSets: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {}, remembered: {}, siteChecks: {}, siteWatches: {} });
+/** Collections that are lists, or lists per workspace; the rest are records by key. */
+type ListCollection = 'activity' | 'deliveries' | 'audit';
+/** Every collection a MemoryStore holds. Studio runs (executions) are kept by each store its own way. */
+export type Collection = Exclude<keyof Db, 'executions'>;
+type RecordCollection = Exclude<Collection, ListCollection>;
+type ReadonlyDb = { readonly [K in RecordCollection]: Readonly<Db[K]> } & Pick<Db, ListCollection | 'executions'>;
+export const auditKey = (e: Pick<AuditEntry, 'workspaceId' | 'seq'>) => `${e.workspaceId}|${e.seq}`;
+
+export const JSON_FILE = 'db.json';
+
+export const emptyDb = (): Db => ({ tests: {}, executions: {}, users: {}, credentials: {}, tokens: {}, invites: {}, workspaces: {}, memberships: {}, comments: {}, activity: [], runs: {}, batches: {}, integrations: {}, alertState: {}, deliveries: [], environments: {}, dataSets: {}, planDocs: {}, domainPacks: {}, plans: {}, exceptionPolicies: {}, suites: {}, scriptRuns: {}, defectStyles: {}, defectDrafts: {}, logSources: {}, knownErrors: {}, monitors: {}, monitorRuns: {}, monitorLocations: {}, workspaceAi: {}, workspaceJudging: {}, agentTargets: {}, agentSuites: {}, agentRuns: {}, readinessTemplates: {}, releases: {}, audit: {}, digestSchedules: {}, shareLinks: {}, workspaceFeatures: {}, mcpServers: {}, remembered: {}, siteChecks: {}, siteWatches: {} });
 
 /** Oldest activity is dropped past this many events (the JSON file is not an archive; a database adapter keeps everything). */
 export const MAX_ACTIVITY_EVENTS = 20_000;
@@ -421,62 +431,58 @@ export const DEFAULT_KEEP_EXECUTIONS = 5000;
 /** After a failed save, how long until the next try. */
 const SAVE_RETRY_MS = 10_000;
 
-export class JsonFileStore implements Store {
-  private db: Db = emptyDb();
-  private file: string;
+/**
+ * The studio's data held in memory, and every query over it. Subclasses decide
+ * how it reaches the disk: JsonFileStore rewrites one file, SqliteStore writes
+ * the records that changed. Every change goes through put(), drop() or, for the
+ * lists, changed(); `db` is read-only to the compiler so none can be forgotten.
+ * Studio runs with all their steps are the bulk of the data, so where those
+ * live is up to the subclass too.
+ */
+export abstract class MemoryStore implements Store {
+  protected db: ReadonlyDb = emptyDb();
   private timer?: NodeJS.Timeout;
   private runCount?: number;
   private lastWriteMs = 0;
-  private executionCount = 0;
-  private keepExecutions: number;
-  private onExecutionsRemoved?: (ids: string[]) => void;
   /** Why the last save failed; undefined while saving works. The changes stay in memory and are tried again. */
   saveError?: string;
-  private keys?: KeyProvider;
-  private scope: string;
-  /** True when the file on disk is (or, after the first write, will be) encrypted. */
-  readonly encrypted: boolean;
+  /** True when the data on disk is (or, after the first write, will be) encrypted. */
+  abstract readonly encrypted: boolean;
 
-  constructor(dir: string, opts: JsonFileStoreOptions = {}) {
-    mkdirSync(dir, { recursive: true });
-    this.file = path.join(dir, 'db.json');
-    this.keys = opts.keys ?? undefined;
-    this.scope = opts.scope ?? 'default';
-    this.encrypted = !!this.keys;
-    this.keepExecutions = opts.keepExecutions ?? DEFAULT_KEEP_EXECUTIONS;
-    this.onExecutionsRemoved = opts.onExecutionsRemoved;
-    if (existsSync(this.file)) {
-      const raw = JSON.parse(readFileSync(this.file, 'utf8'));
-      if (isSealed(raw)) {
-        if (!this.keys) throw new Error('db.json is encrypted but encryption at rest is turned off. Set DATA_KEY (or remove ENCRYPT_AT_REST=false).');
-        this.db = { ...emptyDb(), ...JSON.parse(unseal(raw, this.keys, this.scope)) };
-      } else {
-        this.db = { ...emptyDb(), ...raw };
-        if (this.keys) this.writeNow(); // migrate an existing plaintext store on first start
-      }
-      // Tests saved before steps were checked on input may hold steps that crash readers: repair them once.
-      let repaired = 0;
-      for (const t of Object.values(this.db.tests ?? {})) if (t && typeof t === 'object') repaired += repairStoredTest(t as unknown as Record<string, unknown>);
-      for (const [id, t] of Object.entries(this.db.tests ?? {})) if (!t || typeof t !== 'object') { delete this.db.tests[id]; repaired++; }
-      this.executionCount = Object.keys(this.db.executions).length;
-      if (this.trimExecutions() || repaired) this.flush();
-    }
+  /** Writes everything that changed since the last time. Throws when it cannot, and keeps the changes. */
+  protected abstract write(): void;
+  /** One record was set, or removed when there is no value. */
+  protected abstract changed(collection: Collection, key: string, value?: unknown): void;
+  /** Everything in the store, to move it to another kind of store. */
+  abstract snapshot(): Db;
+
+  abstract saveExecution(e: Execution): void;
+  abstract listExecutions(testId: string): Execution[];
+  abstract getExecution(id: string): Execution | undefined;
+
+  protected put<C extends RecordCollection>(collection: C, key: string, value: Db[C][string]) {
+    (this.db[collection] as Record<string, Db[C][string]>)[key] = value;
+    this.changed(collection, key, value);
+  }
+  protected drop(collection: RecordCollection, key: string) {
+    delete (this.db[collection] as Record<string, unknown>)[key];
+    this.changed(collection, key);
   }
 
-  private serialize(): string {
-    // Pretty-printed only when people may read the file; ciphertext gains nothing from it.
-    if (!this.keys) return JSON.stringify(this.db, null, 2);
-    // `data` is base64, which JSON never escapes: adding it as is saves a scan of the whole file.
-    const { data, ...head } = seal(JSON.stringify(this.db), this.keys, this.scope);
-    return `${JSON.stringify(head).slice(0, -1)},"data":"${data}"}`;
+  /** Tests saved before steps were checked on input may hold steps that crash readers: repairs them, and says how many. */
+  protected repairTests(): number {
+    let repaired = 0;
+    for (const [id, t] of Object.entries(this.db.tests)) {
+      if (!t || typeof t !== 'object') { this.drop('tests', id); repaired++; continue; }
+      const n = repairStoredTest(t as unknown as Record<string, unknown>);
+      if (n) { this.put('tests', id, t); repaired += n; }
+    }
+    return repaired;
   }
 
   private writeNow() {
     const t0 = performance.now();
-    const tmp = this.file + '.tmp';
-    writeFileSync(tmp, this.serialize(), { mode: 0o600 });
-    try { chmodSync(tmp, 0o600); } catch { /* not supported on this filesystem */ }
-    renameAtomic(tmp, this.file);
+    this.write();
     this.lastWriteMs = performance.now() - t0;
     if (this.saveError) { this.saveError = undefined; console.log('Saving works again.'); }
   }
@@ -495,27 +501,30 @@ export class JsonFileStore implements Store {
    * changes made under constant load (autosave, CI uploads) still reach disk
    * within ~50 ms instead of waiting for a quiet moment that may never come.
    */
-  private flush() {
+  protected flush() {
     if (this.timer) return;
-    // Each write rewrites the whole file and blocks the event loop while it does. Waiting 4x as
-    // long as the last write took keeps writing under ~20% of the server's time as the file grows.
+    // A write blocks the event loop (JsonFileStore rewrites its whole file). Waiting 4x as long as
+    // the last one took keeps writing under ~20% of the server's time as the data grows.
     this.timer = setTimeout(() => { this.timer = undefined; this.writeOrRetry(); }, Math.max(50, Math.min(5000, 4 * this.lastWriteMs)));
   }
 
   /** Write pending changes immediately (on shutdown). */
   flushNow() { if (this.timer) { clearTimeout(this.timer); this.timer = undefined; this.writeNow(); } }
 
+  /** Writes what is pending and lets go of the files. */
+  close() { this.flushNow(); }
+
   listTests(projectId?: string) {
     return Object.values(this.db.tests).filter((t) => !projectId || t.projectId === projectId).sort((a, b) => b.updatedAt - a.updatedAt);
   }
   getTest(id: string) { return this.db.tests[id]; }
   // updatedAt doubles as the optimistic-locking version, so it must change on every save, even twice in one millisecond.
-  saveTest(t: TestCase) { t.updatedAt = Math.max(Date.now(), (this.db.tests[t.id]?.updatedAt ?? 0) + 1); this.db.tests[t.id] = t; this.flush(); return t; }
+  saveTest(t: TestCase) { t.updatedAt = Math.max(Date.now(), (this.db.tests[t.id]?.updatedAt ?? 0) + 1); this.put('tests', t.id, t); this.flush(); return t; }
   deleteTest(id: string) {
     const had = !!this.db.tests[id];
-    delete this.db.tests[id];
-    delete this.db.remembered[id];
-    for (const [k, c] of Object.entries(this.db.comments)) if (c.testId === id) delete this.db.comments[k];
+    this.drop('tests', id);
+    this.drop('remembered', id);
+    for (const [k, c] of Object.entries(this.db.comments)) if (c.testId === id) this.drop('comments', k);
     this.flush();
     return had;
   }
@@ -526,6 +535,502 @@ export class JsonFileStore implements Store {
     c.id = newId('test'); c.name = `${t.name} (copy)`; c.createdAt = Date.now();
     return this.saveTest(c);
   }
+  // --- team ---------------------------------------------------------------------
+  listUsers() { return Object.values(this.db.users).sort((a, b) => a.createdAt - b.createdAt); }
+  getUser(id: string) { return this.db.users[id]; }
+  findUserByEmail(email: string) { const e = email.trim().toLowerCase(); return Object.values(this.db.users).find((u) => u.email === e); }
+  findUserBySubject(subject: string) { return Object.values(this.db.users).find((u) => u.subject === subject || !!u.identities?.includes(subject)); }
+  saveUser(u: User) { this.put('users', u.id, u); this.flush(); return u; }
+
+  getCredential(userId: string) { return this.db.credentials[userId]; }
+  saveCredential(c: Credential) { this.put('credentials', c.userId, c); this.flush(); }
+
+  saveToken(t: AuthToken) { this.put('tokens', t.id, t); this.flush(); }
+  findToken(tokenHash: string) { return Object.values(this.db.tokens).find((t) => t.tokenHash === tokenHash); }
+  listTokens(userId: string) { return Object.values(this.db.tokens).filter((t) => t.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
+  deleteToken(id: string) { const had = !!this.db.tokens[id]; this.drop('tokens', id); this.flush(); return had; }
+
+  saveInvite(i: Invite) { this.put('invites', i.codeHash, i); this.flush(); }
+  takeInvite(codeHash: string) {
+    const i = this.db.invites[codeHash];
+    if (i) { this.drop('invites', codeHash); this.flush(); }
+    return i;
+  }
+
+  listWorkspaces() { return Object.values(this.db.workspaces).sort((a, b) => a.createdAt - b.createdAt); }
+  getWorkspace(id: string) { return this.db.workspaces[id]; }
+  saveWorkspace(w: Workspace) { this.put('workspaces', w.id, w); this.flush(); return w; }
+  deleteWorkspace(id: string) {
+    const had = !!this.db.workspaces[id];
+    this.drop('workspaces', id);
+    for (const [k, m] of Object.entries(this.db.memberships)) if (m.workspaceId === id) this.drop('memberships', k);
+    for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) this.drop('comments', k);
+    this.deleteRuns(id);
+    for (const i of this.listIntegrations(id)) this.deleteIntegration(i.id);
+    for (const l of this.listLogSources(id)) this.drop('logSources', l.id);
+    for (const k of Object.keys(this.db.knownErrors)) if (k.startsWith(id + '|')) this.drop('knownErrors', k);
+    for (const e of this.listEnvironments(id)) this.drop('environments', e.id);
+    for (const d of this.listDataSets(id)) this.drop('dataSets', d.id);
+    for (const [k, r] of Object.entries(this.db.remembered)) if (r.workspaceId === id) this.drop('remembered', k);
+    for (const [k, c] of Object.entries(this.db.siteChecks)) if (c.workspaceId === id) this.drop('siteChecks', k);
+    for (const [k, w] of Object.entries(this.db.siteWatches)) if (w.workspaceId === id) this.drop('siteWatches', k);
+    for (const d of this.listDocs(id)) this.drop('planDocs', d.id);
+    for (const p of this.listDomainPacks(id)) this.drop('domainPacks', p.id);
+    for (const p of this.listPlans(id)) this.drop('plans', p.id);
+    this.drop('exceptionPolicies', id);
+    this.drop('workspaceAi', id);
+    for (const s of this.listMcpServers(id)) this.drop('mcpServers', s.id);
+    this.drop('workspaceJudging', id);
+    this.drop('workspaceFeatures', id);
+    for (const s of this.listSuites(id)) this.deleteSuite(s.id);
+    for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
+    for (const l of this.listMonitorLocations(id)) this.drop('monitorLocations', l.id);
+    for (const x of this.listAgentSuites(id)) this.deleteAgentSuite(x.id);
+    for (const x of this.listAgentTargets(id)) this.drop('agentTargets', x.id);
+    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.workspaceId === id) this.drop('agentRuns', k);
+    this.drop('readinessTemplates', id);
+    for (const [k, r] of Object.entries(this.db.releases)) if (r.workspaceId === id) this.drop('releases', k);
+    for (const e of this.db.audit[id] ?? []) this.changed('audit', auditKey(e));
+    delete this.db.audit[id];
+    for (const [k, x] of Object.entries(this.db.digestSchedules)) if (x.workspaceId === id) this.drop('digestSchedules', k);
+    for (const [k, x] of Object.entries(this.db.shareLinks)) if (x.workspaceId === id) this.drop('shareLinks', k);
+    this.drop('defectStyles', id);
+    for (const d of this.listDefectDrafts(id, Infinity)) this.drop('defectDrafts', d.id);
+    this.flush();
+    return had;
+  }
+
+  listMembers(workspaceId: string) { return Object.values(this.db.memberships).filter((m) => m.workspaceId === workspaceId).sort((a, b) => a.addedAt - b.addedAt); }
+  listMemberships(userId: string) { return Object.values(this.db.memberships).filter((m) => m.userId === userId); }
+  getMembership(workspaceId: string, userId: string) { return this.db.memberships[`${workspaceId}/${userId}`]; }
+  saveMembership(m: Membership) { this.put('memberships', `${m.workspaceId}/${m.userId}`, m); this.flush(); }
+  removeMembership(workspaceId: string, userId: string) {
+    const k = `${workspaceId}/${userId}`;
+    const had = !!this.db.memberships[k];
+    this.drop('memberships', k);
+    this.flush();
+    return had;
+  }
+
+  listComments(testId: string) { return Object.values(this.db.comments).filter((c) => c.testId === testId).sort((a, b) => a.createdAt - b.createdAt); }
+  getComment(id: string) { return this.db.comments[id]; }
+  saveComment(c: Comment) { this.put('comments', c.id, c); this.flush(); return c; }
+  deleteComment(id: string) { const had = !!this.db.comments[id]; this.drop('comments', id); this.flush(); return had; }
+
+  appendActivity(e: ActivityEvent) {
+    this.db.activity.push(e);
+    this.changed('activity', e.id, e);
+    if (this.db.activity.length > MAX_ACTIVITY_EVENTS) for (const old of this.db.activity.splice(0, this.db.activity.length - MAX_ACTIVITY_EVENTS)) this.changed('activity', old.id);
+    this.flush();
+  }
+  listActivity(q: ActivityQuery) {
+    const limit = Math.min(Math.max(q.limit ?? 100, 1), 500);
+    const out: ActivityEvent[] = [];
+    for (let i = this.db.activity.length - 1; i >= 0 && out.length < limit; i--) {
+      const e = this.db.activity[i];
+      if (q.workspaceId !== undefined && e.workspaceId !== q.workspaceId) continue;
+      if (q.testId && e.testId !== q.testId) continue;
+      if (q.before !== undefined && e.at >= q.before) continue;
+      out.push(e);
+    }
+    return out;
+  }
+
+  // --- run history ------------------------------------------------------------------
+  /** Bumped on every change to run history (lets readers cache what they computed from it). */
+  runsVersion = 0;
+
+  saveRun(r: RunRecord) {
+    this.runsVersion++;
+    const isNew = !this.db.runs[r.id];
+    this.put('runs', r.id, r);
+    if (isNew) this.runCount = (this.runCount ?? Object.keys(this.db.runs).length - 1) + 1;
+    if (this.runCount! > MAX_RUN_RECORDS) {
+      // Trim to 95% in one go, so the sort happens once per few thousand saves instead of on every save.
+      const ids = Object.keys(this.db.runs);
+      const keep = Math.floor(MAX_RUN_RECORDS * 0.95);
+      const oldest = Object.values(this.db.runs).sort((a, b) => a.startedAt - b.startedAt).slice(0, Math.max(0, ids.length - keep));
+      this.runCount = ids.length - oldest.length;
+      for (const o of oldest) this.drop('runs', o.id);
+    }
+    this.flush();
+  }
+  getRun(id: string) { return this.db.runs[id]; }
+  listRuns(q: RunQuery) {
+    const limit = Math.min(Math.max(q.limit ?? 5000, 1), MAX_RUN_RECORDS);
+    const name = q.name?.trim().toLowerCase();
+    return Object.values(this.db.runs)
+      .filter((r) => r.workspaceId === q.workspaceId && (q.since === undefined || r.startedAt >= q.since) && (!q.testId || r.testId === q.testId) && (!q.source || r.source === q.source) && (!q.browser || (r.browser ?? 'chromium') === q.browser)
+        && (!q.outcome || r.outcome === q.outcome) && (!name || r.testName.toLowerCase().includes(name)) && (!q.after || newestFirst(q.after, { at: r.startedAt, id: r.id }) < 0))
+      .sort((a, b) => newestFirst({ at: a.startedAt, id: a.id }, { at: b.startedAt, id: b.id }))
+      .slice(0, limit);
+  }
+  setHealOutcome(runId: string, healId: string, status: HealOutcome, by: string, at: number) {
+    const r = this.db.runs[runId];
+    const h = r?.heals.find((x) => x.id === healId);
+    if (!h) return false;
+    h.status = status; h.decidedBy = by; h.decidedAt = at; delete h.auto;
+    this.put('runs', runId, r);
+    this.runsVersion++;
+    this.flush();
+    return true;
+  }
+  moveRuns(testId: string, fromWorkspace: string, toWorkspace: string) {
+    let n = 0;
+    for (const r of Object.values(this.db.runs)) if (r.testId === testId && r.workspaceId === fromWorkspace) { r.workspaceId = toWorkspace; this.put('runs', r.id, r); n++; }
+    if (n) { this.runsVersion++; this.flush(); }
+    return n;
+  }
+  deleteRuns(workspaceId: string) {
+    let n = 0;
+    for (const [k, r] of Object.entries(this.db.runs)) if (r.workspaceId === workspaceId) { this.drop('runs', k); n++; }
+    for (const [k, b] of Object.entries(this.db.batches)) if (b.workspaceId === workspaceId) this.drop('batches', k);
+    this.runsVersion++; this.runCount = undefined;
+    this.flush();
+    return n;
+  }
+  getBatch(id: string) { return this.db.batches[id]; }
+  saveBatch(b: RunBatch) { this.put('batches', b.id, b); this.runsVersion++; this.flush(); }
+  listBatches(workspaceId: string, limit = 50) {
+    return Object.values(this.db.batches).filter((b) => b.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
+  }
+
+  // --- integrations ------------------------------------------------------------------
+  listIntegrations(workspaceId?: string) {
+    return Object.values(this.db.integrations).filter((i) => !workspaceId || i.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  getIntegration(id: string) { return this.db.integrations[id]; }
+  saveIntegration(i: Integration) { this.put('integrations', i.id, i); this.flush(); return i; }
+  deleteIntegration(id: string) {
+    const had = !!this.db.integrations[id];
+    this.drop('integrations', id);
+    for (const k of Object.keys(this.db.alertState)) if (k.startsWith(id + '|')) this.drop('alertState', k);
+    this.dropDeliveries((d) => d.integrationId === id);
+    this.flush();
+    return had;
+  }
+  getAlertState(integrationId: string, key: string) { return this.db.alertState[`${integrationId}|${key}`]; }
+  setAlertState(integrationId: string, key: string, v: AlertState | undefined) {
+    const k = `${integrationId}|${key}`;
+    if (v) this.put('alertState', k, v); else this.drop('alertState', k);
+    this.flush();
+  }
+  appendDelivery(d: Delivery) {
+    this.db.deliveries.push(d);
+    this.changed('deliveries', d.id, d);
+    const mine = this.db.deliveries.filter((x) => x.integrationId === d.integrationId);
+    if (mine.length > MAX_DELIVERIES_PER_INTEGRATION) {
+      const drop = new Set(mine.slice(0, mine.length - MAX_DELIVERIES_PER_INTEGRATION));
+      this.dropDeliveries((x) => drop.has(x));
+    }
+    this.flush();
+  }
+  private dropDeliveries(which: (d: Delivery) => boolean) {
+    this.db.deliveries = this.db.deliveries.filter((d) => {
+      if (!which(d)) return true;
+      this.changed('deliveries', d.id);
+      return false;
+    });
+  }
+  listDeliveries(integrationId: string, limit = MAX_DELIVERIES_PER_INTEGRATION) {
+    return this.db.deliveries.filter((d) => d.integrationId === integrationId).reverse().slice(0, limit);
+  }
+
+  // --- environments ------------------------------------------------------------------
+  getRemembered(testId: string) { return this.db.remembered[testId]; }
+  saveRemembered(r: RememberedSecrets) { this.put('remembered', r.testId, r); this.flush(); }
+  deleteRemembered(testId: string) { const had = !!this.db.remembered[testId]; this.drop('remembered', testId); if (had) this.flush(); return had; }
+
+  listSiteChecks(workspaceId?: string) { return Object.values(this.db.siteChecks).filter((c) => !workspaceId || c.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt); }
+  getSiteCheck(id: string) { return this.db.siteChecks[id]; }
+  saveSiteCheck(c: SiteCheck) {
+    this.put('siteChecks', c.id, c);
+    const all = this.listSiteChecks(c.workspaceId);
+    // A weekly check-up compares with the one before (so two are kept), however many others were made in between.
+    const compared = new Set(this.listSiteWatches(c.workspaceId).flatMap((w) => all.filter((x) => x.url === w.url && comparable(x)).slice(0, 2).map((x) => x.id)));
+    const old = all.slice(SITE_CHECK_LIMITS.kept).map((x) => x.id).filter((id) => !compared.has(id));
+    for (const id of old) this.drop('siteChecks', id);
+    this.flush();
+    return old;
+  }
+  deleteSiteCheck(id: string) { const had = !!this.db.siteChecks[id]; this.drop('siteChecks', id); if (had) this.flush(); return had; }
+  listSiteWatches(workspaceId?: string) { return Object.values(this.db.siteWatches).filter((w) => !workspaceId || w.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getSiteWatch(id: string) { return this.db.siteWatches[id]; }
+  saveSiteWatch(w: SiteWatch) { this.put('siteWatches', w.id, w); this.flush(); }
+  deleteSiteWatch(id: string) { const had = !!this.db.siteWatches[id]; this.drop('siteWatches', id); if (had) this.flush(); return had; }
+
+  listDataSets(workspaceId: string) {
+    return Object.values(this.db.dataSets).filter((d) => d.workspaceId === workspaceId).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  getDataSet(id: string) { return this.db.dataSets[id]; }
+  saveDataSet(d: DataSet) { this.put('dataSets', d.id, d); this.flush(); return d; }
+  deleteDataSet(id: string) { const had = !!this.db.dataSets[id]; this.drop('dataSets', id); this.flush(); return had; }
+
+  listEnvironments(workspaceId: string) {
+    return Object.values(this.db.environments).filter((e) => e.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  getEnvironment(id: string) { return this.db.environments[id]; }
+  saveEnvironment(e: Environment) { this.put('environments', e.id, e); this.flush(); return e; }
+  deleteEnvironment(id: string) { const had = !!this.db.environments[id]; this.drop('environments', id); this.flush(); return had; }
+  // --- QA planner ----------------------------------------------------------------------
+  // --- exception handling ------------------------------------------------------------
+  // --- workspace AI settings ---------------------------------------------------------
+  listMcpServers(workspaceId?: string) { return Object.values(this.db.mcpServers).filter((s) => !workspaceId || s.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getMcpServer(id: string) { return this.db.mcpServers[id]; }
+  saveMcpServer(s: McpServer) { this.put('mcpServers', s.id, s); this.flush(); return s; }
+  deleteMcpServer(id: string) { const had = !!this.db.mcpServers[id]; this.drop('mcpServers', id); this.flush(); return had; }
+  getWorkspaceFeatures(workspaceId: string) { return this.db.workspaceFeatures[workspaceId]; }
+  saveWorkspaceFeatures(f: WorkspaceFeatures) { this.put('workspaceFeatures', f.workspaceId, f); this.flush(); return f; }
+
+  getWorkspaceAi(workspaceId: string) { return this.db.workspaceAi[workspaceId]; }
+  saveWorkspaceAi(a: WorkspaceAi) { this.put('workspaceAi', a.workspaceId, a); this.flush(); return a; }
+  deleteWorkspaceAi(workspaceId: string) { const had = !!this.db.workspaceAi[workspaceId]; this.drop('workspaceAi', workspaceId); this.flush(); return had; }
+  getWorkspaceJudging(workspaceId: string) { return this.db.workspaceJudging[workspaceId]; }
+  saveWorkspaceJudging(j: WorkspaceJudging) { this.put('workspaceJudging', j.workspaceId, j); this.flush(); return j; }
+  deleteWorkspaceJudging(workspaceId: string) { const had = !!this.db.workspaceJudging[workspaceId]; this.drop('workspaceJudging', workspaceId); this.flush(); return had; }
+
+  getExceptionPolicy(workspaceId: string) { return this.db.exceptionPolicies[workspaceId]; }
+  saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy) { this.put('exceptionPolicies', workspaceId, p); this.flush(); return p; }
+
+  // --- server logs ---------------------------------------------------------------------
+  listLogSources(workspaceId?: string) {
+    return Object.values(this.db.logSources).filter((l) => !workspaceId || l.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  getLogSource(id: string) { return this.db.logSources[id]; }
+  saveLogSource(l: LogSource) { this.put('logSources', l.id, l); this.flush(); return l; }
+  deleteLogSource(id: string) { const had = !!this.db.logSources[id]; this.drop('logSources', id); this.flush(); return had; }
+  listKnownErrors(workspaceId: string) {
+    return Object.values(this.db.knownErrors).filter((k) => k.workspaceId === workspaceId).sort((a, b) => b.lastSeen - a.lastSeen);
+  }
+  getKnownError(workspaceId: string, fingerprint: string) { return this.db.knownErrors[`${workspaceId}|${fingerprint}`]; }
+  saveKnownError(k: KnownLogError) {
+    this.put('knownErrors', `${k.workspaceId}|${k.fingerprint}`, k);
+    const mine = this.listKnownErrors(k.workspaceId);
+    if (mine.length > LOG_LIMITS.knownPerWorkspace) {
+      const drop = mine.filter((x) => !x.decision && x.fingerprint !== k.fingerprint).reverse().slice(0, mine.length - LOG_LIMITS.knownPerWorkspace);
+      for (const x of drop) this.drop('knownErrors', `${x.workspaceId}|${x.fingerprint}`);
+    }
+    this.flush();
+    return k;
+  }
+  deleteKnownError(workspaceId: string, fingerprint: string) {
+    const key = `${workspaceId}|${fingerprint}`;
+    const had = !!this.db.knownErrors[key]; this.drop('knownErrors', key); this.flush(); return had;
+  }
+
+  // --- team defect style ----------------------------------------------------------------
+  getDefectStyle(workspaceId: string) { return this.db.defectStyles[workspaceId]; }
+  saveDefectStyle(p: DefectStyleProfile) { this.put('defectStyles', p.workspaceId, p); this.flush(); return p; }
+  deleteDefectStyle(workspaceId: string) { const had = !!this.db.defectStyles[workspaceId]; this.drop('defectStyles', workspaceId); this.flush(); return had; }
+  getDefectDraft(id: string) { return this.db.defectDrafts[id]; }
+  saveDefectDraft(d: DefectDraft) {
+    this.put('defectDrafts', d.id, d);
+    const mine = this.listDefectDrafts(d.workspaceId, Infinity);
+    for (const old of mine.slice(MAX_DRAFTS_PER_WORKSPACE)) this.drop('defectDrafts', old.id);
+    this.flush();
+    return d;
+  }
+  listDefectDrafts(workspaceId: string, limit = 50) {
+    return Object.values(this.db.defectDrafts).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+  }
+
+  listDocs(workspaceId: string) { return Object.values(this.db.planDocs).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getDoc(id: string) { return this.db.planDocs[id]; }
+  saveDoc(d: SourceDoc) { d.updatedAt = Date.now(); this.put('planDocs', d.id, d); this.flush(); return d; }
+  deleteDoc(id: string) { const had = !!this.db.planDocs[id]; this.drop('planDocs', id); this.flush(); return had; }
+  listDomainPacks(workspaceId: string) { return Object.values(this.db.domainPacks).filter((p) => p.workspaceId === workspaceId).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)); }
+  getDomainPack(id: string) { return this.db.domainPacks[id]; }
+  saveDomainPack(p: DomainPack) { this.put('domainPacks', p.id, p); this.flush(); return p; }
+  deleteDomainPack(id: string) { const had = !!this.db.domainPacks[id]; this.drop('domainPacks', id); this.flush(); return had; }
+  listPlans(workspaceId: string) { return Object.values(this.db.plans).filter((p) => p.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getPlan(id: string) { return this.db.plans[id]; }
+  savePlan(p: TestPlan) { p.updatedAt = Date.now(); this.put('plans', p.id, p); this.flush(); return p; }
+  deletePlan(id: string) { const had = !!this.db.plans[id]; this.drop('plans', id); this.flush(); return had; }
+
+  listSuites(workspaceId?: string) { return Object.values(this.db.suites).filter((s) => !workspaceId || s.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getSuite(id: string) { return this.db.suites[id]; }
+  saveSuite(s: ScriptSuite) { this.put('suites', s.id, s); this.flush(); return s; }
+  deleteSuite(id: string) {
+    const had = !!this.db.suites[id];
+    this.drop('suites', id);
+    for (const [k, r] of Object.entries(this.db.scriptRuns)) if (r.suiteId === id) this.drop('scriptRuns', k);
+    this.flush();
+    return had;
+  }
+  saveScriptRun(r: ScriptRun) {
+    const isNew = !this.db.scriptRuns[r.id];
+    this.put('scriptRuns', r.id, r);
+    if (isNew) {
+      const mine = Object.values(this.db.scriptRuns).filter((x) => x.suiteId === r.suiteId);
+      if (mine.length > MAX_SCRIPT_RUNS_PER_SUITE) {
+        mine.sort((a, b) => a.queuedAt - b.queuedAt);
+        for (const old of mine.slice(0, mine.length - MAX_SCRIPT_RUNS_PER_SUITE)) this.drop('scriptRuns', old.id);
+      }
+    }
+    this.flush();
+    return r;
+  }
+  getScriptRun(id: string) { return this.db.scriptRuns[id]; }
+  listScriptRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
+    return Object.values(this.db.scriptRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
+      .sort((a, b) => b.queuedAt - a.queuedAt).slice(0, q.limit ?? 100);
+  }
+
+  listMonitors(workspaceId?: string) { return Object.values(this.db.monitors).filter((m) => !workspaceId || m.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getMonitor(id: string) { return this.db.monitors[id]; }
+  saveMonitor(m: Monitor) { this.put('monitors', m.id, m); this.flush(); return m; }
+  deleteMonitor(id: string) {
+    const had = !!this.db.monitors[id];
+    this.drop('monitors', id);
+    for (const [k, r] of Object.entries(this.db.monitorRuns)) if (r.monitorId === id) this.drop('monitorRuns', k);
+    this.flush();
+    return had;
+  }
+  saveMonitorRun(r: MonitorRun) {
+    const isNew = !this.db.monitorRuns[r.id];
+    this.put('monitorRuns', r.id, r);
+    if (isNew) {
+      const mine = Object.values(this.db.monitorRuns).filter((x) => x.monitorId === r.monitorId);
+      if (mine.length > MONITOR_LIMITS.runsPerMonitor) {
+        mine.sort((a, b) => a.queuedAt - b.queuedAt);
+        for (const old of mine.slice(0, mine.length - MONITOR_LIMITS.runsPerMonitor)) this.drop('monitorRuns', old.id);
+      }
+    }
+    this.flush();
+    return r;
+  }
+  getMonitorRun(id: string) { return this.db.monitorRuns[id]; }
+  listMonitorRuns(q: { workspaceId: string; monitorId?: string; limit?: number }) {
+    return Object.values(this.db.monitorRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.monitorId || r.monitorId === q.monitorId))
+      .sort((a, b) => b.queuedAt - a.queuedAt).slice(0, q.limit ?? 100);
+  }
+  listMonitorLocations(workspaceId?: string) { return Object.values(this.db.monitorLocations).filter((l) => !workspaceId || l.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getMonitorLocation(id: string) { return this.db.monitorLocations[id]; }
+  findMonitorLocationByToken(tokenHash: string) { return Object.values(this.db.monitorLocations).find((l) => l.tokenHash === tokenHash); }
+  saveMonitorLocation(l: MonitorLocation) { this.put('monitorLocations', l.id, l); this.flush(); return l; }
+  deleteMonitorLocation(id: string) { const had = !!this.db.monitorLocations[id]; this.drop('monitorLocations', id); this.flush(); return had; }
+
+  // --- AI agent testing -----------------------------------------------------------
+  listAgentTargets(workspaceId?: string) { return Object.values(this.db.agentTargets).filter((t) => !workspaceId || t.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getAgentTarget(id: string) { return this.db.agentTargets[id]; }
+  saveAgentTarget(t: AgentTarget) { this.put('agentTargets', t.id, t); this.flush(); return t; }
+  deleteAgentTarget(id: string) { const had = !!this.db.agentTargets[id]; this.drop('agentTargets', id); this.flush(); return had; }
+  listAgentSuites(workspaceId?: string) { return Object.values(this.db.agentSuites).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getAgentSuite(id: string) { return this.db.agentSuites[id]; }
+  saveAgentSuite(x: AgentSuite) { this.put('agentSuites', x.id, x); this.flush(); return x; }
+  deleteAgentSuite(id: string) {
+    const had = !!this.db.agentSuites[id];
+    this.drop('agentSuites', id);
+    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.suiteId === id) this.drop('agentRuns', k);
+    this.flush();
+    return had;
+  }
+  saveAgentRun(r: AgentRun) {
+    const isNew = !this.db.agentRuns[r.id];
+    this.put('agentRuns', r.id, r);
+    if (isNew) {
+      const mine = Object.values(this.db.agentRuns).filter((x) => x.suiteId === r.suiteId);
+      if (mine.length > AGENT_LIMITS.runsPerSuite) {
+        mine.sort((a, b) => a.startedAt - b.startedAt);
+        for (const old of mine.slice(0, mine.length - AGENT_LIMITS.runsPerSuite)) this.drop('agentRuns', old.id);
+      }
+    }
+    this.flush();
+    return r;
+  }
+  getAgentRun(id: string) { return this.db.agentRuns[id]; }
+  listAgentRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
+    return Object.values(this.db.agentRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
+      .sort((a, b) => b.startedAt - a.startedAt).slice(0, q.limit ?? 100);
+  }
+
+  getReadinessTemplate(workspaceId: string) { return this.db.readinessTemplates[workspaceId]; }
+  saveReadinessTemplate(t: ReadinessTemplate) { this.put('readinessTemplates', t.workspaceId, t); this.flush(); return t; }
+  listReleases(workspaceId: string) { return Object.values(this.db.releases).filter((r) => r.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getRelease(id: string) { return this.db.releases[id]; }
+  saveRelease(r: Release) { this.put('releases', r.id, r); this.flush(); return r; }
+  appendAudit(e: Omit<AuditEntry, 'seq' | 'prevHash' | 'hash'>) {
+    const list = (this.db.audit[e.workspaceId] ??= []);
+    const entry = chain(list[list.length - 1], e);
+    list.push(entry);
+    this.changed('audit', auditKey(entry), entry);
+    // Oldest entries are dropped past the cap; the chain then starts from the first kept entry's prevHash.
+    if (list.length > READINESS_LIMITS.auditPerWorkspace) for (const old of list.splice(0, list.length - READINESS_LIMITS.auditPerWorkspace)) this.changed('audit', auditKey(old));
+    this.flush();
+    return entry;
+  }
+  listDigestSchedules(workspaceId?: string) { return Object.values(this.db.digestSchedules).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
+  getDigestSchedule(id: string) { return this.db.digestSchedules[id]; }
+  saveDigestSchedule(x: DigestSchedule) { this.put('digestSchedules', x.id, x); this.flush(); return x; }
+  deleteDigestSchedule(id: string) { const had = !!this.db.digestSchedules[id]; this.drop('digestSchedules', id); this.flush(); return had; }
+  listShareLinks(workspaceId: string) { return Object.values(this.db.shareLinks).filter((x) => x.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
+  getShareLink(id: string) { return this.db.shareLinks[id]; }
+  findShareLinkByHash(tokenHash: string) { return Object.values(this.db.shareLinks).find((x) => x.tokenHash === tokenHash); }
+  saveShareLink(l: ShareLink) { this.put('shareLinks', l.id, l); this.flush(); return l; }
+  listAudit(q: { workspaceId: string; targetId?: string; since?: number }) {
+    return (this.db.audit[q.workspaceId] ?? []).filter((e) => (!q.targetId || e.targetId === q.targetId) && (!q.since || e.at >= q.since));
+  }
+}
+
+/** Everything in one JSON file, rewritten on every save. Used where SQLite is not available, or with STORAGE=json. */
+export class JsonFileStore extends MemoryStore {
+  private file: string;
+  private executionCount = 0;
+  private keepExecutions: number;
+  private onExecutionsRemoved?: (ids: string[]) => void;
+  private keys?: KeyProvider;
+  private scope: string;
+  readonly encrypted: boolean;
+
+  constructor(dir: string, opts: JsonFileStoreOptions = {}) {
+    super();
+    mkdirSync(dir, { recursive: true });
+    this.file = path.join(dir, JSON_FILE);
+    this.keys = opts.keys ?? undefined;
+    this.scope = opts.scope ?? 'default';
+    this.encrypted = !!this.keys;
+    this.keepExecutions = opts.keepExecutions ?? DEFAULT_KEEP_EXECUTIONS;
+    this.onExecutionsRemoved = opts.onExecutionsRemoved;
+    if (existsSync(this.file)) {
+      const raw = JSON.parse(readFileSync(this.file, 'utf8'));
+      if (isSealed(raw)) {
+        if (!this.keys) throw new Error('db.json is encrypted but encryption at rest is turned off. Set DATA_KEY (or remove ENCRYPT_AT_REST=false).');
+        this.db = { ...emptyDb(), ...JSON.parse(unseal(raw, this.keys, this.scope)) };
+      } else {
+        this.db = { ...emptyDb(), ...raw };
+        if (this.keys) this.write(); // migrate an existing plaintext store on first start
+      }
+      const repaired = this.repairTests();
+      this.executionCount = Object.keys(this.db.executions).length;
+      if (this.trimExecutions() || repaired) this.flush();
+    }
+  }
+
+  private serialize(): string {
+    // Pretty-printed only when people may read the file; ciphertext gains nothing from it.
+    if (!this.keys) return JSON.stringify(this.db, null, 2);
+    // `data` is base64, which JSON never escapes: adding it as is saves a scan of the whole file.
+    const { data, ...head } = seal(JSON.stringify(this.db), this.keys, this.scope);
+    return `${JSON.stringify(head).slice(0, -1)},"data":"${data}"}`;
+  }
+
+  protected write() {
+    const tmp = this.file + '.tmp';
+    writeFileSync(tmp, this.serialize(), { mode: 0o600 });
+    try { chmodSync(tmp, 0o600); } catch { /* not supported on this filesystem */ }
+    renameAtomic(tmp, this.file);
+  }
+  protected changed() { /* the whole file is written anyway */ }
+  snapshot(): Db { return this.db as Db; }
+
+  /** Writes a whole store into a folder that has no db.json, as SqliteStore.create does for its own file. */
+  static create(dir: string, data: Db, opts: JsonFileStoreOptions = {}) {
+    if (existsSync(path.join(dir, JSON_FILE))) throw new Error(`${path.join(dir, JSON_FILE)} exists already`);
+    const s = new JsonFileStore(dir, { ...opts, keepExecutions: Infinity });
+    s.db = data;
+    s.write();
+  }
+
   saveExecution(e: Execution) {
     if (!this.db.executions[e.id]) this.executionCount++;
     this.db.executions[e.id] = e;
@@ -550,429 +1055,6 @@ export class JsonFileStore implements Store {
   }
   listExecutions(testId: string) { return Object.values(this.db.executions).filter((e) => e.testId === testId).sort((a, b) => b.startedAt - a.startedAt); }
   getExecution(id: string) { return this.db.executions[id]; }
-
-  // --- team ---------------------------------------------------------------------
-  listUsers() { return Object.values(this.db.users).sort((a, b) => a.createdAt - b.createdAt); }
-  getUser(id: string) { return this.db.users[id]; }
-  findUserByEmail(email: string) { const e = email.trim().toLowerCase(); return Object.values(this.db.users).find((u) => u.email === e); }
-  findUserBySubject(subject: string) { return Object.values(this.db.users).find((u) => u.subject === subject || !!u.identities?.includes(subject)); }
-  saveUser(u: User) { this.db.users[u.id] = u; this.flush(); return u; }
-
-  getCredential(userId: string) { return this.db.credentials[userId]; }
-  saveCredential(c: Credential) { this.db.credentials[c.userId] = c; this.flush(); }
-
-  saveToken(t: AuthToken) { this.db.tokens[t.id] = t; this.flush(); }
-  findToken(tokenHash: string) { return Object.values(this.db.tokens).find((t) => t.tokenHash === tokenHash); }
-  listTokens(userId: string) { return Object.values(this.db.tokens).filter((t) => t.userId === userId).sort((a, b) => b.createdAt - a.createdAt); }
-  deleteToken(id: string) { const had = !!this.db.tokens[id]; delete this.db.tokens[id]; this.flush(); return had; }
-
-  saveInvite(i: Invite) { this.db.invites[i.codeHash] = i; this.flush(); }
-  takeInvite(codeHash: string) {
-    const i = this.db.invites[codeHash];
-    if (i) { delete this.db.invites[codeHash]; this.flush(); }
-    return i;
-  }
-
-  listWorkspaces() { return Object.values(this.db.workspaces).sort((a, b) => a.createdAt - b.createdAt); }
-  getWorkspace(id: string) { return this.db.workspaces[id]; }
-  saveWorkspace(w: Workspace) { this.db.workspaces[w.id] = w; this.flush(); return w; }
-  deleteWorkspace(id: string) {
-    const had = !!this.db.workspaces[id];
-    delete this.db.workspaces[id];
-    for (const [k, m] of Object.entries(this.db.memberships)) if (m.workspaceId === id) delete this.db.memberships[k];
-    for (const [k, c] of Object.entries(this.db.comments)) if (c.workspaceId === id) delete this.db.comments[k];
-    this.deleteRuns(id);
-    for (const i of this.listIntegrations(id)) this.deleteIntegration(i.id);
-    for (const l of this.listLogSources(id)) delete this.db.logSources[l.id];
-    for (const k of Object.keys(this.db.knownErrors)) if (k.startsWith(id + '|')) delete this.db.knownErrors[k];
-    for (const e of this.listEnvironments(id)) delete this.db.environments[e.id];
-    for (const d of this.listDataSets(id)) delete this.db.dataSets[d.id];
-    for (const [k, r] of Object.entries(this.db.remembered)) if (r.workspaceId === id) delete this.db.remembered[k];
-    for (const [k, c] of Object.entries(this.db.siteChecks)) if (c.workspaceId === id) delete this.db.siteChecks[k];
-    for (const [k, w] of Object.entries(this.db.siteWatches)) if (w.workspaceId === id) delete this.db.siteWatches[k];
-    for (const d of this.listDocs(id)) delete this.db.planDocs[d.id];
-    for (const p of this.listDomainPacks(id)) delete this.db.domainPacks[p.id];
-    for (const p of this.listPlans(id)) delete this.db.plans[p.id];
-    delete this.db.exceptionPolicies[id];
-    delete this.db.workspaceAi[id];
-    for (const s of this.listMcpServers(id)) delete this.db.mcpServers[s.id];
-    delete this.db.workspaceJudging[id];
-    delete this.db.workspaceFeatures[id];
-    for (const s of this.listSuites(id)) this.deleteSuite(s.id);
-    for (const m of this.listMonitors(id)) this.deleteMonitor(m.id);
-    for (const l of this.listMonitorLocations(id)) delete this.db.monitorLocations[l.id];
-    for (const x of this.listAgentSuites(id)) this.deleteAgentSuite(x.id);
-    for (const x of this.listAgentTargets(id)) delete this.db.agentTargets[x.id];
-    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.workspaceId === id) delete this.db.agentRuns[k];
-    delete this.db.readinessTemplates[id];
-    for (const [k, r] of Object.entries(this.db.releases)) if (r.workspaceId === id) delete this.db.releases[k];
-    delete this.db.audit[id];
-    for (const [k, x] of Object.entries(this.db.digestSchedules)) if (x.workspaceId === id) delete this.db.digestSchedules[k];
-    for (const [k, x] of Object.entries(this.db.shareLinks)) if (x.workspaceId === id) delete this.db.shareLinks[k];
-    delete this.db.defectStyles[id];
-    for (const d of this.listDefectDrafts(id, Infinity)) delete this.db.defectDrafts[d.id];
-    this.flush();
-    return had;
-  }
-
-  listMembers(workspaceId: string) { return Object.values(this.db.memberships).filter((m) => m.workspaceId === workspaceId).sort((a, b) => a.addedAt - b.addedAt); }
-  listMemberships(userId: string) { return Object.values(this.db.memberships).filter((m) => m.userId === userId); }
-  getMembership(workspaceId: string, userId: string) { return this.db.memberships[`${workspaceId}/${userId}`]; }
-  saveMembership(m: Membership) { this.db.memberships[`${m.workspaceId}/${m.userId}`] = m; this.flush(); }
-  removeMembership(workspaceId: string, userId: string) {
-    const k = `${workspaceId}/${userId}`;
-    const had = !!this.db.memberships[k];
-    delete this.db.memberships[k];
-    this.flush();
-    return had;
-  }
-
-  listComments(testId: string) { return Object.values(this.db.comments).filter((c) => c.testId === testId).sort((a, b) => a.createdAt - b.createdAt); }
-  getComment(id: string) { return this.db.comments[id]; }
-  saveComment(c: Comment) { this.db.comments[c.id] = c; this.flush(); return c; }
-  deleteComment(id: string) { const had = !!this.db.comments[id]; delete this.db.comments[id]; this.flush(); return had; }
-
-  appendActivity(e: ActivityEvent) {
-    this.db.activity.push(e);
-    if (this.db.activity.length > MAX_ACTIVITY_EVENTS) this.db.activity.splice(0, this.db.activity.length - MAX_ACTIVITY_EVENTS);
-    this.flush();
-  }
-  listActivity(q: ActivityQuery) {
-    const limit = Math.min(Math.max(q.limit ?? 100, 1), 500);
-    const out: ActivityEvent[] = [];
-    for (let i = this.db.activity.length - 1; i >= 0 && out.length < limit; i--) {
-      const e = this.db.activity[i];
-      if (q.workspaceId !== undefined && e.workspaceId !== q.workspaceId) continue;
-      if (q.testId && e.testId !== q.testId) continue;
-      if (q.before !== undefined && e.at >= q.before) continue;
-      out.push(e);
-    }
-    return out;
-  }
-
-  // --- run history ------------------------------------------------------------------
-  /** Bumped on every change to run history (lets readers cache what they computed from it). */
-  runsVersion = 0;
-
-  saveRun(r: RunRecord) {
-    this.runsVersion++;
-    const isNew = !this.db.runs[r.id];
-    this.db.runs[r.id] = r;
-    if (isNew) this.runCount = (this.runCount ?? Object.keys(this.db.runs).length - 1) + 1;
-    if (this.runCount! > MAX_RUN_RECORDS) {
-      // Trim to 95% in one go, so the sort happens once per few thousand saves instead of on every save.
-      const ids = Object.keys(this.db.runs);
-      const keep = Math.floor(MAX_RUN_RECORDS * 0.95);
-      const oldest = Object.values(this.db.runs).sort((a, b) => a.startedAt - b.startedAt).slice(0, Math.max(0, ids.length - keep));
-      this.runCount = ids.length - oldest.length;
-      for (const o of oldest) delete this.db.runs[o.id];
-    }
-    this.flush();
-  }
-  getRun(id: string) { return this.db.runs[id]; }
-  listRuns(q: RunQuery) {
-    const limit = Math.min(Math.max(q.limit ?? 5000, 1), MAX_RUN_RECORDS);
-    const name = q.name?.trim().toLowerCase();
-    return Object.values(this.db.runs)
-      .filter((r) => r.workspaceId === q.workspaceId && (q.since === undefined || r.startedAt >= q.since) && (!q.testId || r.testId === q.testId) && (!q.source || r.source === q.source) && (!q.browser || (r.browser ?? 'chromium') === q.browser)
-        && (!q.outcome || r.outcome === q.outcome) && (!name || r.testName.toLowerCase().includes(name)) && (!q.after || newestFirst(q.after, { at: r.startedAt, id: r.id }) < 0))
-      .sort((a, b) => newestFirst({ at: a.startedAt, id: a.id }, { at: b.startedAt, id: b.id }))
-      .slice(0, limit);
-  }
-  setHealOutcome(runId: string, healId: string, status: HealOutcome, by: string, at: number) {
-    const h = this.db.runs[runId]?.heals.find((x) => x.id === healId);
-    if (!h) return false;
-    h.status = status; h.decidedBy = by; h.decidedAt = at; delete h.auto;
-    this.runsVersion++;
-    this.flush();
-    return true;
-  }
-  moveRuns(testId: string, fromWorkspace: string, toWorkspace: string) {
-    let n = 0;
-    for (const r of Object.values(this.db.runs)) if (r.testId === testId && r.workspaceId === fromWorkspace) { r.workspaceId = toWorkspace; n++; }
-    if (n) { this.runsVersion++; this.flush(); }
-    return n;
-  }
-  deleteRuns(workspaceId: string) {
-    let n = 0;
-    for (const [k, r] of Object.entries(this.db.runs)) if (r.workspaceId === workspaceId) { delete this.db.runs[k]; n++; }
-    for (const [k, b] of Object.entries(this.db.batches)) if (b.workspaceId === workspaceId) delete this.db.batches[k];
-    this.runsVersion++; this.runCount = undefined;
-    this.flush();
-    return n;
-  }
-  getBatch(id: string) { return this.db.batches[id]; }
-  saveBatch(b: RunBatch) { this.db.batches[b.id] = b; this.runsVersion++; this.flush(); }
-  listBatches(workspaceId: string, limit = 50) {
-    return Object.values(this.db.batches).filter((b) => b.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt).slice(0, limit);
-  }
-
-  // --- integrations ------------------------------------------------------------------
-  listIntegrations(workspaceId?: string) {
-    return Object.values(this.db.integrations).filter((i) => !workspaceId || i.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
-  }
-  getIntegration(id: string) { return this.db.integrations[id]; }
-  saveIntegration(i: Integration) { this.db.integrations[i.id] = i; this.flush(); return i; }
-  deleteIntegration(id: string) {
-    const had = !!this.db.integrations[id];
-    delete this.db.integrations[id];
-    for (const k of Object.keys(this.db.alertState)) if (k.startsWith(id + '|')) delete this.db.alertState[k];
-    this.db.deliveries = this.db.deliveries.filter((d) => d.integrationId !== id);
-    this.flush();
-    return had;
-  }
-  getAlertState(integrationId: string, key: string) { return this.db.alertState[`${integrationId}|${key}`]; }
-  setAlertState(integrationId: string, key: string, v: AlertState | undefined) {
-    const k = `${integrationId}|${key}`;
-    if (v) this.db.alertState[k] = v; else delete this.db.alertState[k];
-    this.flush();
-  }
-  appendDelivery(d: Delivery) {
-    this.db.deliveries.push(d);
-    const mine = this.db.deliveries.filter((x) => x.integrationId === d.integrationId);
-    if (mine.length > MAX_DELIVERIES_PER_INTEGRATION) {
-      const drop = new Set(mine.slice(0, mine.length - MAX_DELIVERIES_PER_INTEGRATION));
-      this.db.deliveries = this.db.deliveries.filter((x) => !drop.has(x));
-    }
-    this.flush();
-  }
-  listDeliveries(integrationId: string, limit = MAX_DELIVERIES_PER_INTEGRATION) {
-    return this.db.deliveries.filter((d) => d.integrationId === integrationId).reverse().slice(0, limit);
-  }
-
-  // --- environments ------------------------------------------------------------------
-  getRemembered(testId: string) { return this.db.remembered[testId]; }
-  saveRemembered(r: RememberedSecrets) { this.db.remembered[r.testId] = r; this.flush(); }
-  deleteRemembered(testId: string) { const had = !!this.db.remembered[testId]; delete this.db.remembered[testId]; if (had) this.flush(); return had; }
-
-  listSiteChecks(workspaceId?: string) { return Object.values(this.db.siteChecks).filter((c) => !workspaceId || c.workspaceId === workspaceId).sort((a, b) => b.startedAt - a.startedAt); }
-  getSiteCheck(id: string) { return this.db.siteChecks[id]; }
-  saveSiteCheck(c: SiteCheck) {
-    this.db.siteChecks[c.id] = c;
-    const all = this.listSiteChecks(c.workspaceId);
-    // A weekly check-up compares with the one before (so two are kept), however many others were made in between.
-    const compared = new Set(this.listSiteWatches(c.workspaceId).flatMap((w) => all.filter((x) => x.url === w.url && comparable(x)).slice(0, 2).map((x) => x.id)));
-    const old = all.slice(SITE_CHECK_LIMITS.kept).map((x) => x.id).filter((id) => !compared.has(id));
-    for (const id of old) delete this.db.siteChecks[id];
-    this.flush();
-    return old;
-  }
-  deleteSiteCheck(id: string) { const had = !!this.db.siteChecks[id]; delete this.db.siteChecks[id]; if (had) this.flush(); return had; }
-  listSiteWatches(workspaceId?: string) { return Object.values(this.db.siteWatches).filter((w) => !workspaceId || w.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getSiteWatch(id: string) { return this.db.siteWatches[id]; }
-  saveSiteWatch(w: SiteWatch) { this.db.siteWatches[w.id] = w; this.flush(); }
-  deleteSiteWatch(id: string) { const had = !!this.db.siteWatches[id]; delete this.db.siteWatches[id]; if (had) this.flush(); return had; }
-
-  listDataSets(workspaceId: string) {
-    return Object.values(this.db.dataSets).filter((d) => d.workspaceId === workspaceId).sort((a, b) => a.name.localeCompare(b.name));
-  }
-  getDataSet(id: string) { return this.db.dataSets[id]; }
-  saveDataSet(d: DataSet) { this.db.dataSets[d.id] = d; this.flush(); return d; }
-  deleteDataSet(id: string) { const had = !!this.db.dataSets[id]; delete this.db.dataSets[id]; this.flush(); return had; }
-
-  listEnvironments(workspaceId: string) {
-    return Object.values(this.db.environments).filter((e) => e.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
-  }
-  getEnvironment(id: string) { return this.db.environments[id]; }
-  saveEnvironment(e: Environment) { this.db.environments[e.id] = e; this.flush(); return e; }
-  deleteEnvironment(id: string) { const had = !!this.db.environments[id]; delete this.db.environments[id]; this.flush(); return had; }
-  // --- QA planner ----------------------------------------------------------------------
-  // --- exception handling ------------------------------------------------------------
-  // --- workspace AI settings ---------------------------------------------------------
-  listMcpServers(workspaceId?: string) { return Object.values(this.db.mcpServers).filter((s) => !workspaceId || s.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getMcpServer(id: string) { return this.db.mcpServers[id]; }
-  saveMcpServer(s: McpServer) { this.db.mcpServers[s.id] = s; this.flush(); return s; }
-  deleteMcpServer(id: string) { const had = !!this.db.mcpServers[id]; delete this.db.mcpServers[id]; this.flush(); return had; }
-  getWorkspaceFeatures(workspaceId: string) { return this.db.workspaceFeatures[workspaceId]; }
-  saveWorkspaceFeatures(f: WorkspaceFeatures) { this.db.workspaceFeatures[f.workspaceId] = f; this.flush(); return f; }
-
-  getWorkspaceAi(workspaceId: string) { return this.db.workspaceAi[workspaceId]; }
-  saveWorkspaceAi(a: WorkspaceAi) { this.db.workspaceAi[a.workspaceId] = a; this.flush(); return a; }
-  deleteWorkspaceAi(workspaceId: string) { const had = !!this.db.workspaceAi[workspaceId]; delete this.db.workspaceAi[workspaceId]; this.flush(); return had; }
-  getWorkspaceJudging(workspaceId: string) { return this.db.workspaceJudging[workspaceId]; }
-  saveWorkspaceJudging(j: WorkspaceJudging) { this.db.workspaceJudging[j.workspaceId] = j; this.flush(); return j; }
-  deleteWorkspaceJudging(workspaceId: string) { const had = !!this.db.workspaceJudging[workspaceId]; delete this.db.workspaceJudging[workspaceId]; this.flush(); return had; }
-
-  getExceptionPolicy(workspaceId: string) { return this.db.exceptionPolicies[workspaceId]; }
-  saveExceptionPolicy(workspaceId: string, p: ExceptionPolicy) { this.db.exceptionPolicies[workspaceId] = p; this.flush(); return p; }
-
-  // --- server logs ---------------------------------------------------------------------
-  listLogSources(workspaceId?: string) {
-    return Object.values(this.db.logSources).filter((l) => !workspaceId || l.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt);
-  }
-  getLogSource(id: string) { return this.db.logSources[id]; }
-  saveLogSource(l: LogSource) { this.db.logSources[l.id] = l; this.flush(); return l; }
-  deleteLogSource(id: string) { const had = !!this.db.logSources[id]; delete this.db.logSources[id]; this.flush(); return had; }
-  listKnownErrors(workspaceId: string) {
-    return Object.values(this.db.knownErrors).filter((k) => k.workspaceId === workspaceId).sort((a, b) => b.lastSeen - a.lastSeen);
-  }
-  getKnownError(workspaceId: string, fingerprint: string) { return this.db.knownErrors[`${workspaceId}|${fingerprint}`]; }
-  saveKnownError(k: KnownLogError) {
-    this.db.knownErrors[`${k.workspaceId}|${k.fingerprint}`] = k;
-    const mine = this.listKnownErrors(k.workspaceId);
-    if (mine.length > LOG_LIMITS.knownPerWorkspace) {
-      const drop = mine.filter((x) => !x.decision && x.fingerprint !== k.fingerprint).reverse().slice(0, mine.length - LOG_LIMITS.knownPerWorkspace);
-      for (const x of drop) delete this.db.knownErrors[`${x.workspaceId}|${x.fingerprint}`];
-    }
-    this.flush();
-    return k;
-  }
-  deleteKnownError(workspaceId: string, fingerprint: string) {
-    const key = `${workspaceId}|${fingerprint}`;
-    const had = !!this.db.knownErrors[key]; delete this.db.knownErrors[key]; this.flush(); return had;
-  }
-
-  // --- team defect style ----------------------------------------------------------------
-  getDefectStyle(workspaceId: string) { return this.db.defectStyles[workspaceId]; }
-  saveDefectStyle(p: DefectStyleProfile) { this.db.defectStyles[p.workspaceId] = p; this.flush(); return p; }
-  deleteDefectStyle(workspaceId: string) { const had = !!this.db.defectStyles[workspaceId]; delete this.db.defectStyles[workspaceId]; this.flush(); return had; }
-  getDefectDraft(id: string) { return this.db.defectDrafts[id]; }
-  saveDefectDraft(d: DefectDraft) {
-    this.db.defectDrafts[d.id] = d;
-    const mine = this.listDefectDrafts(d.workspaceId, Infinity);
-    for (const old of mine.slice(MAX_DRAFTS_PER_WORKSPACE)) delete this.db.defectDrafts[old.id];
-    this.flush();
-    return d;
-  }
-  listDefectDrafts(workspaceId: string, limit = 50) {
-    return Object.values(this.db.defectDrafts).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
-  }
-
-  listDocs(workspaceId: string) { return Object.values(this.db.planDocs).filter((d) => d.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
-  getDoc(id: string) { return this.db.planDocs[id]; }
-  saveDoc(d: SourceDoc) { d.updatedAt = Date.now(); this.db.planDocs[d.id] = d; this.flush(); return d; }
-  deleteDoc(id: string) { const had = !!this.db.planDocs[id]; delete this.db.planDocs[id]; this.flush(); return had; }
-  listDomainPacks(workspaceId: string) { return Object.values(this.db.domainPacks).filter((p) => p.workspaceId === workspaceId).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)); }
-  getDomainPack(id: string) { return this.db.domainPacks[id]; }
-  saveDomainPack(p: DomainPack) { this.db.domainPacks[p.id] = p; this.flush(); return p; }
-  deleteDomainPack(id: string) { const had = !!this.db.domainPacks[id]; delete this.db.domainPacks[id]; this.flush(); return had; }
-  listPlans(workspaceId: string) { return Object.values(this.db.plans).filter((p) => p.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
-  getPlan(id: string) { return this.db.plans[id]; }
-  savePlan(p: TestPlan) { p.updatedAt = Date.now(); this.db.plans[p.id] = p; this.flush(); return p; }
-  deletePlan(id: string) { const had = !!this.db.plans[id]; delete this.db.plans[id]; this.flush(); return had; }
-
-  listSuites(workspaceId?: string) { return Object.values(this.db.suites).filter((s) => !workspaceId || s.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getSuite(id: string) { return this.db.suites[id]; }
-  saveSuite(s: ScriptSuite) { this.db.suites[s.id] = s; this.flush(); return s; }
-  deleteSuite(id: string) {
-    const had = !!this.db.suites[id];
-    delete this.db.suites[id];
-    for (const [k, r] of Object.entries(this.db.scriptRuns)) if (r.suiteId === id) delete this.db.scriptRuns[k];
-    this.flush();
-    return had;
-  }
-  saveScriptRun(r: ScriptRun) {
-    const isNew = !this.db.scriptRuns[r.id];
-    this.db.scriptRuns[r.id] = r;
-    if (isNew) {
-      const mine = Object.values(this.db.scriptRuns).filter((x) => x.suiteId === r.suiteId);
-      if (mine.length > MAX_SCRIPT_RUNS_PER_SUITE) {
-        mine.sort((a, b) => a.queuedAt - b.queuedAt);
-        for (const old of mine.slice(0, mine.length - MAX_SCRIPT_RUNS_PER_SUITE)) delete this.db.scriptRuns[old.id];
-      }
-    }
-    this.flush();
-    return r;
-  }
-  getScriptRun(id: string) { return this.db.scriptRuns[id]; }
-  listScriptRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
-    return Object.values(this.db.scriptRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
-      .sort((a, b) => b.queuedAt - a.queuedAt).slice(0, q.limit ?? 100);
-  }
-
-  listMonitors(workspaceId?: string) { return Object.values(this.db.monitors).filter((m) => !workspaceId || m.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getMonitor(id: string) { return this.db.monitors[id]; }
-  saveMonitor(m: Monitor) { this.db.monitors[m.id] = m; this.flush(); return m; }
-  deleteMonitor(id: string) {
-    const had = !!this.db.monitors[id];
-    delete this.db.monitors[id];
-    for (const [k, r] of Object.entries(this.db.monitorRuns)) if (r.monitorId === id) delete this.db.monitorRuns[k];
-    this.flush();
-    return had;
-  }
-  saveMonitorRun(r: MonitorRun) {
-    const isNew = !this.db.monitorRuns[r.id];
-    this.db.monitorRuns[r.id] = r;
-    if (isNew) {
-      const mine = Object.values(this.db.monitorRuns).filter((x) => x.monitorId === r.monitorId);
-      if (mine.length > MONITOR_LIMITS.runsPerMonitor) {
-        mine.sort((a, b) => a.queuedAt - b.queuedAt);
-        for (const old of mine.slice(0, mine.length - MONITOR_LIMITS.runsPerMonitor)) delete this.db.monitorRuns[old.id];
-      }
-    }
-    this.flush();
-    return r;
-  }
-  getMonitorRun(id: string) { return this.db.monitorRuns[id]; }
-  listMonitorRuns(q: { workspaceId: string; monitorId?: string; limit?: number }) {
-    return Object.values(this.db.monitorRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.monitorId || r.monitorId === q.monitorId))
-      .sort((a, b) => b.queuedAt - a.queuedAt).slice(0, q.limit ?? 100);
-  }
-  listMonitorLocations(workspaceId?: string) { return Object.values(this.db.monitorLocations).filter((l) => !workspaceId || l.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getMonitorLocation(id: string) { return this.db.monitorLocations[id]; }
-  findMonitorLocationByToken(tokenHash: string) { return Object.values(this.db.monitorLocations).find((l) => l.tokenHash === tokenHash); }
-  saveMonitorLocation(l: MonitorLocation) { this.db.monitorLocations[l.id] = l; this.flush(); return l; }
-  deleteMonitorLocation(id: string) { const had = !!this.db.monitorLocations[id]; delete this.db.monitorLocations[id]; this.flush(); return had; }
-
-  // --- AI agent testing -----------------------------------------------------------
-  listAgentTargets(workspaceId?: string) { return Object.values(this.db.agentTargets).filter((t) => !workspaceId || t.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getAgentTarget(id: string) { return this.db.agentTargets[id]; }
-  saveAgentTarget(t: AgentTarget) { this.db.agentTargets[t.id] = t; this.flush(); return t; }
-  deleteAgentTarget(id: string) { const had = !!this.db.agentTargets[id]; delete this.db.agentTargets[id]; this.flush(); return had; }
-  listAgentSuites(workspaceId?: string) { return Object.values(this.db.agentSuites).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getAgentSuite(id: string) { return this.db.agentSuites[id]; }
-  saveAgentSuite(x: AgentSuite) { this.db.agentSuites[x.id] = x; this.flush(); return x; }
-  deleteAgentSuite(id: string) {
-    const had = !!this.db.agentSuites[id];
-    delete this.db.agentSuites[id];
-    for (const [k, r] of Object.entries(this.db.agentRuns)) if (r.suiteId === id) delete this.db.agentRuns[k];
-    this.flush();
-    return had;
-  }
-  saveAgentRun(r: AgentRun) {
-    const isNew = !this.db.agentRuns[r.id];
-    this.db.agentRuns[r.id] = r;
-    if (isNew) {
-      const mine = Object.values(this.db.agentRuns).filter((x) => x.suiteId === r.suiteId);
-      if (mine.length > AGENT_LIMITS.runsPerSuite) {
-        mine.sort((a, b) => a.startedAt - b.startedAt);
-        for (const old of mine.slice(0, mine.length - AGENT_LIMITS.runsPerSuite)) delete this.db.agentRuns[old.id];
-      }
-    }
-    this.flush();
-    return r;
-  }
-  getAgentRun(id: string) { return this.db.agentRuns[id]; }
-  listAgentRuns(q: { workspaceId: string; suiteId?: string; limit?: number }) {
-    return Object.values(this.db.agentRuns).filter((r) => r.workspaceId === q.workspaceId && (!q.suiteId || r.suiteId === q.suiteId))
-      .sort((a, b) => b.startedAt - a.startedAt).slice(0, q.limit ?? 100);
-  }
-
-  getReadinessTemplate(workspaceId: string) { return this.db.readinessTemplates[workspaceId]; }
-  saveReadinessTemplate(t: ReadinessTemplate) { this.db.readinessTemplates[t.workspaceId] = t; this.flush(); return t; }
-  listReleases(workspaceId: string) { return Object.values(this.db.releases).filter((r) => r.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
-  getRelease(id: string) { return this.db.releases[id]; }
-  saveRelease(r: Release) { this.db.releases[r.id] = r; this.flush(); return r; }
-  appendAudit(e: Omit<AuditEntry, 'seq' | 'prevHash' | 'hash'>) {
-    const list = (this.db.audit[e.workspaceId] ??= []);
-    const entry = chain(list[list.length - 1], e);
-    list.push(entry);
-    // Oldest entries are dropped past the cap; the chain then starts from the first kept entry's prevHash.
-    if (list.length > READINESS_LIMITS.auditPerWorkspace) list.splice(0, list.length - READINESS_LIMITS.auditPerWorkspace);
-    this.flush();
-    return entry;
-  }
-  listDigestSchedules(workspaceId?: string) { return Object.values(this.db.digestSchedules).filter((x) => !workspaceId || x.workspaceId === workspaceId).sort((a, b) => a.createdAt - b.createdAt); }
-  getDigestSchedule(id: string) { return this.db.digestSchedules[id]; }
-  saveDigestSchedule(x: DigestSchedule) { this.db.digestSchedules[x.id] = x; this.flush(); return x; }
-  deleteDigestSchedule(id: string) { const had = !!this.db.digestSchedules[id]; delete this.db.digestSchedules[id]; this.flush(); return had; }
-  listShareLinks(workspaceId: string) { return Object.values(this.db.shareLinks).filter((x) => x.workspaceId === workspaceId).sort((a, b) => b.createdAt - a.createdAt); }
-  getShareLink(id: string) { return this.db.shareLinks[id]; }
-  findShareLinkByHash(tokenHash: string) { return Object.values(this.db.shareLinks).find((x) => x.tokenHash === tokenHash); }
-  saveShareLink(l: ShareLink) { this.db.shareLinks[l.id] = l; this.flush(); return l; }
-  listAudit(q: { workspaceId: string; targetId?: string; since?: number }) {
-    return (this.db.audit[q.workspaceId] ?? []).filter((e) => (!q.targetId || e.targetId === q.targetId) && (!q.since || e.at >= q.since));
-  }
 }
 
 /**

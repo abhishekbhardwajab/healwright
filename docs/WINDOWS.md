@@ -127,7 +127,7 @@ Everything works the same on Windows 10/11 and Windows Server: `npm run setup`, 
 
 - Live browser window mode needs no `xvfb` on Windows.
 - `DATA_DIR/.data-key` is created with owner-only permissions on Linux/macOS; on Windows it inherits the folder's ACL, so keep `DATA_DIR` in your user profile, or set `DATA_KEY`.
-- Store writes retry briefly when antivirus or an indexer holds `db.json` open.
+- Replacing a data file retries briefly when antivirus or an indexer holds it open.
 
 ## CI
 

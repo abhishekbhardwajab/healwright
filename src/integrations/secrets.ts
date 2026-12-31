@@ -3,7 +3,7 @@ import type { Integration } from './types.js';
 
 /**
  * Integration secrets are sealed on their own, with the tenant's data key,
- * even when db.json encryption is turned off. The integration and workspace
+ * even when database encryption is turned off. The integration and workspace
  * ids are sealed with them and checked on open, so a blob copied onto another
  * integration (or another workspace) will not open.
  */

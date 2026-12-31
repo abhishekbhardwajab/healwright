@@ -6,7 +6,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { execSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { startServer } from '../src/server/index.js';
@@ -17,6 +17,7 @@ import { LocalKeyProvider } from '../src/store/crypto.js';
 import type { RecorderSession } from '../src/recorder/RecorderSession.js';
 import { SecretVault } from '../src/recorder/secrets.js';
 import { ROOT, TMP, type Server } from './helpers.js';
+import { storedText } from './stored.js';
 
 const SECRET = 's3cret!';
 const dataDir = path.join(TMP, 'data-simple');
@@ -122,8 +123,8 @@ test('shows a sign-in once: ideas for the check, password remembered, first run 
 });
 
 test('the remembered password survives a restart, is sealed, and is never shown', async () => {
-  await expect.poll(() => existsSync(path.join(dataDir, 'db.json')) && readFileSync(path.join(dataDir, 'db.json'), 'utf8').includes('"remembered": {\n    "test-')).toBe(true);
-  expect(readFileSync(path.join(dataDir, 'db.json'), 'utf8')).not.toContain(SECRET);
+  await expect.poll(() => storedText(dataDir)).toContain('remembered test-');
+  expect(storedText(dataDir)).not.toContain(SECRET);
   await server.close();
   await boot();
   // The port is new, so the site it was recorded on is too: the test moves with it, the password must not.

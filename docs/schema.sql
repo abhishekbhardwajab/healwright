@@ -1,5 +1,5 @@
 -- PostgreSQL schema for the production persistence adapter.
--- The PoC uses JsonFileStore behind the same Store interface (src/store/Store.ts).
+-- The PoC uses SqliteStore (or JsonFileStore) behind the same Store interface (src/store/Store.ts).
 -- Every tenant-owned row carries tenant_id; row-level security enforces isolation.
 
 CREATE TABLE tenants (

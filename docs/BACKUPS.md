@@ -1,12 +1,12 @@
 # Backups
 
-The studio keeps tests, people, settings and run history in one file, `DATA_DIR/db.json`. It backs that file up **once a day**, and at start if the newest backup is over a day old. The newest 14 are kept in `DATA_DIR/backups`. There is nothing to turn on.
+The studio keeps tests, people, settings and run history in one database, `DATA_DIR/healwright.db` ([STORAGE.md](STORAGE.md)). It backs that up **once a day**, and at start if the newest backup is over a day old. The newest 14 are kept in `DATA_DIR/backups`. There is nothing to turn on.
 
 ## What is in a backup
 
 | Included | Left out |
 |---|---|
-| `db.json`, encrypted if the original is | Screenshots and videos of runs (`artifacts`, `grid`, `script-runs`) |
+| The database, encrypted if the original is | Screenshots and videos of runs (`artifacts`, `grid`, `script-runs`) |
 | Approved baselines of visual checks (`snapshots`) | **The encryption key** (`.data-key`) |
 | Files used by upload steps (`uploads`) | |
 | Uploaded script suites (`suites`) | |
@@ -21,6 +21,8 @@ npx healwright backup restore latest        # or an id from the list
 ```
 
 Then restart the studio. The command checks that the backup is whole and that your key opens it; the data is swapped the next time the studio starts, before anything is loaded. That makes it safe to run while the studio is up. The data being replaced is backed up first, so a restore can be undone the same way. `npx healwright backup cancel` forgets a restore that has not happened yet.
+
+Backups made before the studio had a database hold a `db.json` instead. They restore the same way; the data is moved into the database on that start.
 
 Baselines, uploads and suites added after the backup stay on disk; those in the backup are put back as they were.
 
@@ -53,4 +55,4 @@ Backups inside the data folder help after a mistake or a damaged file, not after
 
 A backup that fails (a full disk, a missing folder) is written to the studio's log and tried again ten minutes later. Older backups are only dropped after a new one worked.
 
-A hosted deployment that keeps its data in a database backs it up with that database's own tools.
+A backup is a whole copy of the database, made without stopping the studio. Do not copy `healwright.db` by hand while the studio runs: the latest changes may still be in the file next to it.
