@@ -114,6 +114,7 @@ test('a new key, and turning encryption on, rewrite everything', () => {
   expect(readFileSync(path.join(dir, 'healwright.db'), 'latin1')).not.toContain('VIP coupon');
 
   expect(() => openSqlite(dir, keyed(dir, { DATA_KEY: 'second' }))).toThrow(/No data key/);
+  expect(existsSync(path.join(dir, 'healwright.db-wal'))).toBe(false); // the failed attempt let go of the file (Windows locks files in use)
   const two = openSqlite(dir, keyed(dir, { DATA_KEY: 'second', DATA_KEY_PREVIOUS: 'first passphrase' }));
   expect(two.snapshot()).toEqual(data);
   two.close();

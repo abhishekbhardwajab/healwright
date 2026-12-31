@@ -76,19 +76,24 @@ export class SqliteStore extends MemoryStore {
       if (this.readOnly) throw new Error(`There is no ${this.file}`);
       SqliteStore.create(dir, emptyDb(), opts);
     }
-    this.cipher = this.readCipher(keys, scope);
-    if (!this.readOnly && keys && this.cipher?.key.id !== keys.activeKey(scope).id) {
-      // Encryption was turned on, or the key was replaced. A new file leaves nothing behind that the old key (or nobody's) opens.
-      const data = this.snapshot();
-      this.disconnect();
-      SqliteStore.create(dir, data, opts);
+    try {
       this.cipher = this.readCipher(keys, scope);
+      if (!this.readOnly && keys && this.cipher?.key.id !== keys.activeKey(scope).id) {
+        // Encryption was turned on, or the key was replaced. A new file leaves nothing behind that the old key (or nobody's) opens.
+        const data = this.snapshot();
+        this.disconnect();
+        SqliteStore.create(dir, data, opts);
+        this.cipher = this.readCipher(keys, scope);
+      }
+      this.encrypted = !!this.cipher;
+      this.db = this.load();
+      this.executionCount = this.use(({ db }) => (db.prepare('SELECT count(*) AS c FROM executions').get() as { c: number }).c);
+      if (this.readOnly) this.repairTests();
+      else if (this.repairTests() + this.trimExecutions()) this.flush();
+    } catch (e) {
+      this.disconnect(); // nobody gets this store, so nobody else could close it
+      throw e;
     }
-    this.encrypted = !!this.cipher;
-    this.db = this.load();
-    this.executionCount = this.use(({ db }) => (db.prepare('SELECT count(*) AS c FROM executions').get() as { c: number }).c);
-    if (this.readOnly) this.repairTests();
-    else if (this.repairTests() + this.trimExecutions()) this.flush();
   }
 
   /**
