@@ -146,7 +146,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
             <section className="card p-4 space-y-2" data-testid="exc-builtins">
               <h2 className="text-sm font-semibold text-slate-800">Built-in handlers</h2>
               <p className="text-xs text-slate-500">Tried after every rule above, before the default retry.</p>
-              <table className="w-full text-xs">
+              <div className="table-scroll"><table className="w-full text-xs">
                 <tbody>
                   {catalog.builtins.map((b) => {
                     const on = policy.builtins?.[b.id] ?? b.defaultOn;
@@ -160,7 +160,7 @@ export function ExceptionsPage({ workspace, tests, currentTestId, onSaved, onOpe
                     );
                   })}
                 </tbody>
-              </table>
+              </table></div>
               <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
                 <label title="How to answer a pop-up message nobody expected" className="flex items-center gap-1">Unexpected alert / confirm dialogs:
                   <select className="inp !w-28 !text-xs" data-testid="exc-dialogs" disabled={!canEdit} value={policy.unexpectedDialogs ?? 'dismiss'} onChange={(e) => { setPolicy({ ...policy, unexpectedDialogs: e.target.value as 'dismiss' | 'accept' }); setDirty(true); }}>
@@ -398,7 +398,7 @@ function LastRunExceptions({ testId, test, refreshKey }: { testId: string; test:
     <section className="card p-4 text-xs space-y-1" data-testid="exc-last-run">
       <h2 className="text-sm font-semibold text-slate-800">Last run ({ex.status}, {new Date(ex.startedAt).toLocaleString()})</h2>
       {!rows.length ? <p className="text-slate-500">No errors were handled in the last run.</p> : (
-        <table className="w-full">
+        <div className="table-scroll"><table className="w-full">
           <thead><tr className="text-left text-slate-500"><th>Step</th><th>Error</th><th>Handled by</th><th>Then</th><th>Recovery</th></tr></thead>
           <tbody>
             {rows.map(({ label, h }, i) => (
@@ -411,7 +411,7 @@ function LastRunExceptions({ testId, test, refreshKey }: { testId: string; test:
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       )}
     </section>
   );

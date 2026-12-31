@@ -279,7 +279,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
   return (
     <Modal title={suite ? `Edit ${suite.name}` : 'Add a test suite'} onClose={onClose}>
       <div className="space-y-3" data-testid="suite-editor">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
           <Field title="What your team calls these scripts" label="Name"><input className="inp" data-testid="suite-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Checkout regression (Selenium Java)" /></Field>
           <Field title="Shown in the list, so people know what it is" label="Framework (for people)"><input className="inp" list="fw-list" value={framework} onChange={(e) => setFramework(e.target.value)} placeholder="Selenium Java" /></Field>
           <datalist id="fw-list">{info.runtimes.flatMap((r) => r.frameworks).map((f) => <option key={f} value={f} />)}</datalist>
@@ -301,7 +301,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
             </div>
           )}
           {sourceKind === 'git' && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
               <Field title="The address you would clone" label="Clone URL (https)"><input className="inp" data-testid="suite-git-url" value={gitUrl} onChange={(e) => setGitUrl(e.target.value)} placeholder="https://github.com/acme/shop-tests.git" /></Field>
               <Field title="The branch, tag or commit to run" label="Branch or tag"><input className="inp" value={gitRef} onChange={(e) => setGitRef(e.target.value)} placeholder="main" /></Field>
               <Field title="Only if the project is in a folder of the repository" label="Folder inside the repo (optional)"><input className="inp" value={gitDir} onChange={(e) => setGitDir(e.target.value)} placeholder="e2e" /></Field>
@@ -309,7 +309,7 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
             </div>
           )}
         </fieldset>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
           <Field title="Runs once before the tests, to fetch what they need" label="Install step (optional)"><input className="inp font-mono" data-testid="suite-setup" value={setup} onChange={(e) => setSetup(e.target.value)} placeholder="npm ci" /></Field>
           <Field title="What you would type to start the tests" label="Test command"><input className="inp font-mono" data-testid="suite-command" value={command} onChange={(e) => setCommand(e.target.value)} /></Field>
           <Field title="Where the scripts write their results, such as JUnit XML" label="Result files (one per line)"><textarea className="inp font-mono" rows={2} data-testid="suite-results" value={results} onChange={(e) => setResults(e.target.value)} /></Field>

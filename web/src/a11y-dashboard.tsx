@@ -21,7 +21,7 @@ export function A11yCard({ data, onOpenTest }: { data: A11yInsights; onOpenTest:
         <h2 className="text-sm font-semibold text-slate-800">Accessibility</h2>
         <p className="text-xs text-slate-500">WCAG failures found during replays. Current numbers use each test's latest scan, so re-runs are not double-counted.</p>
       </div>
-      <div className="grid grid-cols-2 @3xl:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-4 gap-3">
         <Stat label="Failing elements now" value={String(c.nodes)} testId="a11y-kpi-issues"
           sub={data.delta === 0 ? 'No change in this period' : `${data.delta > 0 ? '↑' : '↓'} ${Math.abs(data.delta)} since the start of the period`} />
         <Stat label="Critical + serious" value={String(c.critical + c.serious)} sub={`${c.moderate} moderate · ${c.minor} minor`} testId="a11y-kpi-severe" />
@@ -32,7 +32,7 @@ export function A11yCard({ data, onOpenTest }: { data: A11yInsights; onOpenTest:
       <div className="grid @3xl:grid-cols-2 gap-3">
         <div>
           <h3 className="text-xs font-semibold text-slate-700 mb-1">Top rules</h3>
-          <table className="w-full text-xs" data-testid="a11y-rules">
+          <div className="table-scroll"><table className="w-full text-xs" data-testid="a11y-rules">
             <thead><tr className="text-left text-slate-500 border-b"><th className="py-1">Impact</th><th>Rule</th><th>WCAG</th><th className="text-right">Elements</th><th className="text-right">Tests</th></tr></thead>
             <tbody>{data.topRules.map((r) => (
               <tr key={r.id} className="border-b border-slate-100">
@@ -43,11 +43,11 @@ export function A11yCard({ data, onOpenTest }: { data: A11yInsights; onOpenTest:
                 <td className="text-right tabular-nums">{r.tests}</td>
               </tr>
             ))}</tbody>
-          </table>
+          </table></div>
         </div>
         <div>
           <h3 className="text-xs font-semibold text-slate-700 mb-1">Tests with the most issues</h3>
-          <table className="w-full text-xs" data-testid="a11y-tests">
+          <div className="table-scroll"><table className="w-full text-xs" data-testid="a11y-tests">
             <thead><tr className="text-left text-slate-500 border-b"><th className="py-1">Test</th><th className="text-right">Critical</th><th className="text-right">Serious</th><th className="text-right">All</th><th className="text-right">Change</th></tr></thead>
             <tbody>{data.tests.map((t) => (
               <tr key={t.testId} className="border-b border-slate-100">
@@ -58,7 +58,7 @@ export function A11yCard({ data, onOpenTest }: { data: A11yInsights; onOpenTest:
                 <td className="text-right tabular-nums">{t.delta === 0 ? '–' : `${t.delta > 0 ? '↑' : '↓'} ${Math.abs(t.delta)}`}</td>
               </tr>
             ))}</tbody>
-          </table>
+          </table></div>
         </div>
       </div>
       {data.byCriterion.length > 0 && (
@@ -131,9 +131,9 @@ function IssuesChart({ trend }: { trend: A11yInsights['trend'] }) {
       </div>
       <details className="text-xs">
         <summary title="The numbers behind the chart" className="cursor-pointer text-slate-500">Show as table</summary>
-        <table className="w-full mt-1"><thead><tr className="text-left text-slate-500"><th>Day</th><th className="text-right">Scanned runs</th><th className="text-right">Failing elements</th></tr></thead>
+        <div className="table-scroll"><table className="w-full mt-1"><thead><tr className="text-left text-slate-500"><th>Day</th><th className="text-right">Scanned runs</th><th className="text-right">Failing elements</th></tr></thead>
           <tbody>{trend.filter((b) => b.tests).map((b) => <tr key={b.day}><td>{dayLabel(b.day)}</td><td className="text-right">{b.tests}</td><td className="text-right">{b.issues}</td></tr>)}</tbody>
-        </table>
+        </table></div>
       </details>
     </div>
   );

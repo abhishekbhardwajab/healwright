@@ -116,7 +116,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
           <span className="flex-1" />
           <Btn onClick={() => void testSeat(s, label)} title="Send one small question to check this seat's key and model" data-testid={`${testid}-test`}>Test</Btn>
         </div>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
           <Field title="The model in this seat" label="Model">
             <select className="inp" data-testid={`${testid}-kind`} value={s.kind === 'workspace' ? 'workspace' : s.provider}
               onChange={(e) => set(e.target.value === 'workspace' ? { kind: 'workspace' } : { kind: 'custom', provider: e.target.value as AiProviderId, model: '', baseUrl: '', secrets: {}, hints: {} })}>
@@ -198,7 +198,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
 
           <details className="text-sm">
             <summary title="When a verdict goes to the chair or to a person" className="cursor-pointer text-slate-600">Rules</summary>
-            <div className="grid grid-cols-2 gap-3 mt-2">
+            <div className="grid grid-cols-1 @md:grid-cols-2 gap-3 mt-2">
               <Field title="Scores this close to the pass mark go to the chair" label="Near the pass mark counts as a split (± score)">
                 <input className="inp" type="number" step="0.05" min="0" max="0.5" data-testid="judging-margin" value={margin} onChange={(e) => setMargin(Number(e.target.value))} />
               </Field>
@@ -242,7 +242,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
         {view.calibrationError && <div className="text-xs text-red-700"><Icon name="warn" /> {view.calibrationError}</div>}
         {cal && (
           <div className="space-y-2" data-testid="judging-report">
-            <table className="w-full text-xs">
+            <div className="table-scroll"><table className="w-full text-xs">
               <thead className="text-left text-slate-500"><tr><th className="py-1">Setup</th><th>Agrees with people</th><th>Failing replies passed</th><th>Held for a person</th><th>Hard cases</th><th>Model calls</th></tr></thead>
               <tbody>
                 {cal.runs.map((r) => (
@@ -258,7 +258,7 @@ export function JudgingPanel({ workspaceId, providers }: { workspaceId: string; 
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
             <p className="text-sm" data-testid="judging-recommendation">{cal.recommendation}</p>
             <p className="text-xs text-slate-500">{cal.set.name}, {new Date(cal.at).toLocaleString()}</p>
           </div>

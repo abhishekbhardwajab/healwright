@@ -212,7 +212,7 @@ function ServerForm({ value: v, onChange, onSave, onCancel, busy, policy, existi
   return (
     <fieldset className="bg-white border border-indigo-200 rounded-md p-3 space-y-3" disabled={busy} data-testid="mcp-form">
       <div className="font-medium text-sm">{existing ? `Change ${existing.name}` : 'Connect an MCP server'}</div>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
         <Field title="What your team calls this server" label="Name"><input className="inp" data-testid="mcp-name" value={v.name ?? ''} placeholder="Orders back office" onChange={(e) => set({ name: e.target.value, ...(!existing && !v.key ? {} : {}) })} /></Field>
         <Field title="Short name used in steps and in CI files" label="Key (what steps use, also in healwright.mcp.json)"><input className="inp font-mono" data-testid="mcp-key" value={v.key ?? ''} placeholder="orders" onChange={(e) => set({ key: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '') })} /></Field>
         {!existing?.catalogId && <>
@@ -289,7 +289,7 @@ function ServerCard({ s, owner, canCall, open, onToggle, busy, workspaceId, run,
               await mcpApi.update(workspaceId, s.id, b); setEditing(null); setNotice('Saved. Refresh the tools to check the connection.');
             })} />}
           {changed.length > 0 && <div className="text-xs bg-red-50 border border-red-200 text-red-800 rounded-md p-2"><Icon name="warn" /> {changed.join(', ')} changed on the server since {changed.length > 1 ? 'they were' : 'it was'} approved. Tests and the AI cannot use {changed.length > 1 ? 'them' : 'it'} until an owner compares the old and new definition and approves again.</div>}
-          <table className="w-full text-xs" data-testid="mcp-tools">
+          <div className="table-scroll"><table className="w-full text-xs" data-testid="mcp-tools">
             <thead><tr className="text-left text-slate-500"><th className="py-1">Tool</th><th>Kind</th><th>State</th><th className="text-center">Tests</th><th className="text-center">AI</th><th /></tr></thead>
             <tbody>
               {names.map((n) => {
@@ -317,7 +317,7 @@ function ServerCard({ s, owner, canCall, open, onToggle, busy, workspaceId, run,
               })}
               {!names.length && <tr><td colSpan={6} className="py-2 text-slate-500">No tools listed yet. {owner ? 'Refresh tools to connect.' : ''}</td></tr>}
             </tbody>
-          </table>
+          </table></div>
           {trying && s.tools.find((t) => t.name === trying) && <TryTool workspaceId={workspaceId} server={s} tool={s.tools.find((t) => t.name === trying)!} onClose={() => setTrying(null)} />}
           <details className="text-xs text-slate-600"><summary title="Show the file that lets CI runs reach this server" className="cursor-pointer">Use it in CI (healwright.mcp.json)</summary>
             <pre className="bg-slate-50 border rounded-md p-2 mt-1 overflow-auto">{JSON.stringify({ servers: [s.catalogId ? { key: s.key, '//': 'from the administrator\'s catalog: copy its address or command here' } : { key: s.key, url: s.url, ...(s.transport === 'sse' ? { transport: 'sse' } : {}), ...(s.auth.kind === 'bearer' ? { headers: { Authorization: `Bearer \${${s.key.toUpperCase().replace(/-/g, '_')}_MCP_TOKEN}` } } : s.auth.kind === 'header' ? { headers: { [s.auth.headerName ?? 'X-API-Key']: `\${${s.key.toUpperCase().replace(/-/g, '_')}_MCP_KEY}` } } : {}), tools: names.filter((n) => s.toolStates[n] === 'allowed' && s.policies[n]?.tests) }] }, null, 2)}</pre>

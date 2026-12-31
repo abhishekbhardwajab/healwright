@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDialog } from './layers';
 import { featuresOff, TOUR_CHAPTERS, type TourChapter, type TourStop } from '@features/tour';
 import { Icon } from './icons';
 import { PAGE_INFO, PageHeader, type Page } from './nav';
@@ -39,26 +40,12 @@ export function useTour(userId: string, view: 'full' | 'simple' = 'full') {
 }
 export type TourControls = ReturnType<typeof useTour>;
 
-/** While a tour dialog is open the studio behind it can be seen but not used, and Escape closes the dialog. */
-function useDialog(onClose: () => void) {
-  const close = useRef(onClose);
-  close.current = onClose;
-  useEffect(() => {
-    const root = document.getElementById('root')!;
-    const before = document.activeElement as HTMLElement | null;
-    root.inert = true;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); root.inert = false; before?.focus?.(); };
-  }, []);
-}
-
 /** The first-time question. */
 export function TourIntro({ full, short, onStart, onClose }: { full: TourStop[]; short: TourStop[]; onStart: (stops: TourStop[]) => void; onClose: () => void }) {
-  useDialog(onClose);
+  const dialog = useDialog<HTMLDivElement>(onClose);
   return createPortal(
     <div className="fixed inset-0 z-60 flex items-center justify-center bg-scrim p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="tour-intro-h" data-testid="tour-intro" className="max-h-full w-full max-w-[480px] space-y-4 overflow-auto rounded-xl bg-white p-6 text-sm text-slate-700 shadow-dialog">
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tour-intro-h" data-testid="tour-intro" className="max-h-full w-full max-w-[480px] space-y-4 overflow-auto rounded-xl bg-white p-6 text-sm text-slate-700 shadow-dialog">
         <h2 id="tour-intro-h" className="text-xl font-semibold tracking-tight text-slate-900">Shall we show you around?</h2>
         <p>The tour opens each tool that is switched on in your workspace and says what it is for. Nothing is changed or run, and you can stop at any point.</p>
         <div className="flex flex-wrap gap-2">
@@ -79,7 +66,10 @@ const byTestId = (id: string) => [...document.querySelectorAll<HTMLElement>(`[da
 /** What a stop points at: one control, or a page together with its entry in the menu. */
 function lookUp(s: TourStop): { control?: HTMLElement; all: HTMLElement[] } {
   for (const t of s.targets ?? []) { const control = byTestId(t); if (control) return { control, all: [control] }; }
-  const menu = byTestId(s.page === 'dashboard' ? 'dashboard-btn' : `nav-${s.page}`);
+  // On a phone the menu is folded away: point at the button that opens it.
+  const folded = byTestId('nav-open');
+  if (folded && s.targets?.some((t) => t === 'alerts-btn' || t === 'members-btn')) return { control: folded, all: [folded] };
+  const menu = folded ?? byTestId(s.page === 'dashboard' ? 'dashboard-btn' : `nav-${s.page}`);
   const page = [...document.querySelectorAll<HTMLElement>('.page')].find((e) => e.checkVisibility());
   return { all: [menu, page].filter((e): e is HTMLElement => !!e) };
 }
@@ -107,8 +97,7 @@ export function Tour({ tour, show, onFinish }: { tour: TourControls; show: (s: T
 }
 
 function TourCard({ run, stop, move, show, onClose, onFinish }: { run: TourRun; stop: TourStop; move: (at: number) => void; show: (s: TourStop) => void; onClose: () => void; onFinish: () => void }) {
-  useDialog(onClose);
-  const card = useRef<HTMLDivElement>(null);
+  const card = useDialog<HTMLDivElement>(onClose);
   const [view, setView] = useState<{ boxes: Box[]; at: { left: number; top: number } } | null>(null);
   const last = run.at === run.stops.length - 1;
   const next = () => (last ? onFinish() : move(run.at + 1));
@@ -157,8 +146,8 @@ function TourCard({ run, stop, move, show, onClose, onFinish }: { run: TourRun; 
     <div className="fixed inset-0 z-60" data-testid="tour" data-stop={stop.id}>
       <svg aria-hidden className="absolute inset-0 size-full"><path fillRule="evenodd" fill="var(--color-scrim)" d={`M0 0H${window.innerWidth}V${window.innerHeight}H0z${(view?.boxes ?? []).map(hole).join('')}`} /></svg>
       {view?.boxes.slice(0, 1).map((b, i) => <div key={i} aria-hidden data-testid="tour-ring" className="absolute rounded-md ring-2 ring-indigo-500" style={b} />)}
-      <div ref={card} role="dialog" aria-modal="true" aria-labelledby="tour-h" aria-describedby="tour-p" data-testid="tour-card" style={view?.at ?? { left: 0, top: 0, visibility: 'hidden' }}
-        className="absolute max-h-[calc(100vh-24px)] w-[380px] max-w-[calc(100vw-24px)] space-y-3 overflow-auto rounded-xl bg-white p-4 text-slate-700 shadow-dialog">
+      <div ref={card} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tour-h" aria-describedby="tour-p" data-testid="tour-card" style={view?.at ?? { left: 0, top: 0, visibility: 'hidden' }}
+        className="absolute max-h-[calc(100dvh-24px)] w-[380px] max-w-[calc(100vw-24px)] space-y-3 overflow-auto rounded-xl bg-white p-4 text-slate-700 shadow-dialog">
         <div className="flex items-center gap-2 text-2xs text-slate-500">
           {chapters.length > 1
             ? <select title="Jump to another chapter" aria-label="Chapter" data-testid="tour-chapter" className="inp !h-7 !w-auto" value={stop.chapter} onChange={(e) => move(run.stops.findIndex((s) => s.chapter === e.target.value))}>
@@ -206,8 +195,8 @@ export function TourPage({ stops, tour, onFeatures }: { stops: TourStop[]; tour:
             </div>
             <ul className="divide-y divide-slate-100">
               {of(c.id).map((s) => (
-                <li key={s.id} data-testid={`tour-stop-${s.id}`} data-seen={tour.seen.has(s.id)} className="flex items-start gap-4 px-4 py-3">
-                  <div className="min-w-0 flex-1">
+                <li key={s.id} data-testid={`tour-stop-${s.id}`} data-seen={tour.seen.has(s.id)} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-4 py-3">
+                  <div className="min-w-0 flex-1 basis-64">
                     <div className="text-sm font-medium">{s.title}</div>
                     <p className="text-xs text-slate-600">{s.text}</p>
                   </div>

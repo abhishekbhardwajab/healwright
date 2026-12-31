@@ -149,7 +149,7 @@ export function ExportPage({ workspace, tests, picked }: { workspace: Workspace;
                 <div className="flex min-w-0 flex-1 flex-col @max-4xl:h-[26rem]">
                   {open && <>
                     <p className="truncate border-b border-slate-200 px-3 py-2 font-mono text-2xs text-slate-600" title={open.path} data-testid="export-path">{open.path}</p>
-                    <div className="min-h-0 flex-1">
+                    <div className="min-h-0 flex-1 overflow-hidden">
                       {open.content === undefined ? <p className="p-4 text-sm text-slate-500">This file is in the download ({Math.max(1, Math.round((open.size ?? 0) / 1024))} KB).</p>
                         : <Editor path={open.path} language={languageOf(open.path)} value={open.content} theme={dark ? 'vs-dark' : 'vs'} loading={<pre className="p-2 text-xs">{open.content}</pre>}
                           options={{ readOnly: true, minimap: { enabled: false }, fontSize: 12.5, fontFamily: '"Geist Mono Variable", ui-monospace, monospace', scrollBeyondLastLine: false, lineNumbersMinChars: 3 }} />}

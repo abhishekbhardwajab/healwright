@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useLayer } from './layers';
 import { Icon, Logo, type IconName } from './icons';
 import { setTheme, useTheme, type ThemeChoice } from './theme';
 
@@ -80,8 +81,21 @@ export const PAGE_INFO: Record<Page, { label: string; title: string; blurb: stri
 interface NavItem { page?: Page; onClick?: () => void; testid: string; label: string; icon: IconName; badge?: string; hint: string }
 
 const NARROW = '(max-width: 1099px)';
+const PHONE = '(max-width: 639px)';
+export function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query);
+    const onChange = () => setOn(m.matches);
+    onChange();
+    m.addEventListener('change', onChange);
+    return () => m.removeEventListener('change', onChange);
+  }, [query]);
+  return on;
+}
+
 /** Icons only on a narrow window, unless someone chose otherwise. The choice for a wide window is remembered. */
-function useCollapsed(): [boolean, () => void] {
+function useCollapsed(): { collapsed: boolean; narrow: boolean; toggle: () => void } {
   const [narrow, setNarrow] = useState(() => matchMedia(NARROW).matches);
   const [wideChoice, setWideChoice] = useState(() => localStorage.getItem('hw.nav') === 'icons');
   const [narrowChoice, setNarrowChoice] = useState(true);
@@ -92,13 +106,18 @@ function useCollapsed(): [boolean, () => void] {
     return () => m.removeEventListener('change', onChange);
   }, []);
   const collapsed = narrow ? narrowChoice : wideChoice;
-  return [collapsed, () => {
+  return { collapsed, narrow, toggle: () => {
     if (narrow) setNarrowChoice(!collapsed);
     else { setWideChoice(!collapsed); localStorage.setItem('hw.nav', collapsed ? 'full' : 'icons'); }
-  }];
+  } };
 }
 
-export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
+/**
+ * The menu. Beside the page on a wide window. On a narrow one it is a strip of
+ * icons that opens over the page, and on a phone it is hidden until the button
+ * in the top bar opens it, so it never takes room from the page.
+ */
+export function Sidebar({ page, go: goTo, workspaceSlot, items, extra, recording, phoneSlot }: {
   page: Page;
   go: (p: Page) => void;
   workspaceSlot: React.ReactNode;
@@ -106,11 +125,21 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
   extra: NavItem[];
   items?: Partial<Record<Page, { badge?: string; hidden?: boolean }>>;
   recording: boolean;
+  /** Where the button that opens the menu goes on a phone. */
+  phoneSlot: HTMLElement | null;
 }) {
-  const [collapsed, toggle] = useCollapsed();
+  const { collapsed, narrow, toggle } = useCollapsed();
+  const phone = useMedia(PHONE);
+  const over = narrow && !collapsed; // drawn over the page
+  const nav = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const close = () => { toggle(); setTimeout(() => opener.current?.focus()); };
+  useLayer(over, close);
+  useEffect(() => { if (over) nav.current?.querySelector<HTMLElement>('[aria-current], [data-testid="nav-toggle"]')?.focus(); }, [over]);
+  const go = (p: Page) => { goTo(p); if (over) toggle(); };
   const link = (it: NavItem, active: boolean) => (
     <button key={it.testid} data-testid={it.testid} title={collapsed ? `${it.label}: ${it.hint}` : it.hint} aria-label={collapsed ? it.label : undefined} aria-current={active ? 'page' : undefined}
-      onClick={() => (it.page ? go(it.page) : it.onClick?.())}
+      onClick={() => { if (it.page) go(it.page); else { if (over) toggle(); it.onClick?.(); } }}
       className={`relative flex h-7 w-full items-center gap-2.5 rounded-md text-left text-xs ${collapsed ? 'justify-center' : 'px-2'} ${active ? 'bg-slate-200/70 font-medium text-slate-900' : 'text-slate-600 hover:bg-slate-200/40 hover:text-slate-900'}`}>
       <Icon name={it.icon} size={16} className={it.badge === 'REC' ? 'text-red-600' : active ? 'text-slate-900' : 'text-slate-500'} />
       {!collapsed && <span className="flex-1 truncate">{it.label}</span>}
@@ -118,12 +147,21 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
     </button>
   );
   const groups = GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => !items?.[p]?.hidden) })).filter((g) => g.pages.length || (g.label === 'Settings' && extra.length));
+  const opens = (
+    <button ref={opener} className="relative -ml-1.5 flex size-9 shrink-0 items-center justify-center rounded-md text-slate-600 hover:bg-slate-200/50" onClick={toggle} aria-expanded={over}
+      aria-label="Open the menu" title="Open the menu" data-testid="nav-open"><Icon name="menu" size={18} />{recording && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-red-600" />}</button>
+  );
+  if (phone && collapsed) return phoneSlot && createPortal(opens, phoneSlot);
   return (
-    <nav aria-label="Main" data-collapsed={collapsed} className={`flex shrink-0 flex-col border-r border-slate-200 bg-slate-50 ${collapsed ? 'w-14' : 'w-58'}`}>
+    <>
+    {phone && phoneSlot && createPortal(opens, phoneSlot)}
+    {over && !phone && <div className="w-14 shrink-0" />}
+    {over && <div aria-hidden data-testid="nav-scrim" className="fixed inset-0 z-40 bg-scrim" onClick={close} />}
+    <nav ref={nav} aria-label="Main" data-collapsed={collapsed} className={`flex shrink-0 flex-col border-r border-slate-200 bg-slate-50 ${collapsed ? 'w-14' : over ? 'fixed inset-y-0 left-0 z-40 w-64 max-w-[calc(100vw-48px)] shadow-dialog' : 'w-58'}`}>
       <div className={`flex h-12 shrink-0 items-center gap-2 ${collapsed ? 'justify-center' : 'pr-2 pl-4'}`}>
         {!collapsed && <><Logo /><span className="flex-1 text-sm font-semibold tracking-tight text-slate-900">healwright</span></>}
-        <button className="flex size-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-200/50 hover:text-slate-900" onClick={toggle} aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Show the full menu' : 'Shrink the menu to icons'} title={collapsed ? 'Show the full menu' : 'Shrink the menu to icons'} data-testid="nav-toggle"><Icon name="panel" size={17} /></button>
+        <button className="flex size-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-200/50 hover:text-slate-900" ref={phone ? undefined : opener} onClick={over ? close : toggle} aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Show the full menu' : over ? 'Close the menu' : 'Shrink the menu to icons'} title={collapsed ? 'Show the full menu' : over ? 'Close the menu' : 'Shrink the menu to icons'} data-testid="nav-toggle"><Icon name="panel" size={17} /></button>
       </div>
       {!collapsed && <div className="shrink-0 px-3 pb-2">{workspaceSlot}</div>}
       <div className={`min-h-0 flex-1 space-y-2.5 overflow-y-auto pt-1 pb-4 [scrollbar-width:thin] ${collapsed ? 'px-2' : 'px-3'}`}>
@@ -140,6 +178,7 @@ export function Sidebar({ page, go, workspaceSlot, items, extra, recording }: {
         ))}
       </div>
     </nav>
+    </>
   );
 }
 
@@ -157,7 +196,7 @@ export function PageHeader({ page, children, title }: { page: Page; children?: R
 }
 
 /** A small dropdown menu of secondary actions ("More"). */
-export function MenuButton({ label, title, icon, children, testid, disabled }: { label: string; /** What it does, shown on hover. */ title?: string; /** Show only this icon; the label is read out and shown on hover. */ icon?: IconName; children: (close: () => void) => React.ReactNode; testid?: string; disabled?: boolean }) {
+export function MenuButton({ label, title, icon, children, testid, disabled, face, className }: { label: string; /** Something else to press than the label, such as the account name. */ face?: React.ReactNode; className?: string; /** What it does, shown on hover. */ title?: string; /** Show only this icon; the label is read out and shown on hover. */ icon?: IconName; children: (close: () => void) => React.ReactNode; testid?: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -165,26 +204,40 @@ export function MenuButton({ label, title, icon, children, testid, disabled }: {
   useEffect(() => {
     if (!open) return;
     const close = () => setOpen(false);
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-    // Scrolling the page or a panel would leave the menu floating away from its button.
-    const onScroll = (e: Event) => { if (!menu.current?.contains(e.target as Node)) close(); };
+    // The menu follows its button when something scrolls, and closes once the button is out of sight.
+    // (Closing on any scroll shut the menu at once when the press itself had scrolled the button into view.)
+    const onScroll = (e: Event) => {
+      if (menu.current?.contains(e.target as Node)) return;
+      const b = btn.current?.getBoundingClientRect();
+      const at = b && document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      if (!at || !(btn.current!.contains(at) || menu.current?.contains(at))) close();
+      else put();
+    };
     const t = setTimeout(() => window.addEventListener('click', close), 0);
     window.addEventListener('resize', close);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('keydown', onKey);
     return () => {
       clearTimeout(t);
       window.removeEventListener('click', close);
       window.removeEventListener('resize', close);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('keydown', onKey);
     };
   }, [open]);
+  useLayer(open, () => { setOpen(false); btn.current?.focus(); });
+  /** Arrow keys walk through the menu. */
+  const onArrow = (e: React.KeyboardEvent) => {
+    if (!open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const all = [...menu.current!.querySelectorAll<HTMLElement>('button:not(:disabled), label')];
+    if (!all.length) return;
+    const now = all.indexOf(document.activeElement as HTMLElement);
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1 : e.key === 'ArrowDown' ? now + 1 : now < 0 ? all.length - 1 : now - 1;
+    all[(to + all.length) % all.length].focus();
+  };
   // The menu is drawn in a layer over the whole page (a portal), so a panel that
   // scrolls or clips its content cannot cut it off. It lines up with the button
   // and flips left or up when there is no room, staying inside the window.
-  useLayoutEffect(() => {
-    if (!open) { setPos(null); return; }
+  const put = () => {
     const b = btn.current?.getBoundingClientRect();
     const m = menu.current;
     if (!b || !m) return;
@@ -197,11 +250,12 @@ export function MenuButton({ label, title, icon, children, testid, disabled }: {
     const maxHeight = Math.max(80, down ? below : above);
     const top = down ? b.bottom + gap : Math.max(edge, b.top - gap - Math.min(h, maxHeight));
     setPos({ left: Math.min(left, Math.max(edge, vw - w - edge)), top, maxHeight });
-  }, [open]);
+  };
+  useLayoutEffect(() => { if (open) put(); else setPos(null); }, [open]);
   return (
-    <div className="relative">
+    <div className="relative" onKeyDown={onArrow}>
       <button ref={btn} data-testid={testid} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
-        className={`btn btn-plain ${icon ? 'btn-icon' : ''}`} aria-label={icon ? label : undefined} title={title ?? (icon ? label : undefined)}>{icon ? <Icon name={icon} size={16} /> : <>{label}<Icon name="chevron" className="-mr-1 text-slate-500" /></>}</button>
+        className={className ?? `btn btn-plain ${icon ? 'btn-icon' : ''}`} aria-label={icon ? label : undefined} title={title ?? (icon ? label : undefined)}>{face ? face : icon ? <Icon name={icon} size={16} /> : <>{label}<Icon name="chevron" className="-mr-1 text-slate-500" /></>}</button>
       {open && createPortal(
         <div ref={menu} role="menu" data-testid={testid ? `${testid}-menu` : undefined}
           className="fixed min-w-48 max-w-[calc(100vw-16px)] overflow-auto bg-white rounded-lg shadow-float z-50 p-1"

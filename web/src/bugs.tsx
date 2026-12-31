@@ -79,7 +79,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
           <div className="flex-1 min-w-0">
             {draft && <DraftReview draft={draft.draft} jira={draft.jira} canEdit={canEdit} learned={draft.learned} onClose={() => setDraft(null)} />}
             {b && !draft && (
-              <div className="card p-4 space-y-3 text-sm" data-testid="bug-report">
+              <div className="card p-4 space-y-3 text-sm [overflow-wrap:anywhere]" data-testid="bug-report">
                 <input title="The title of the bug. Change it before you copy or file it" data-testid="bug-title" className="inp font-semibold !text-base" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Bug title" />
                 <div className="flex flex-wrap gap-2">
                   {canEdit && on('defects') && <Btn title="Rewrite the report the way your team writes bugs" data-testid="bug-team-style" variant="primary" disabled={busy} onClick={() => void writeDraft()}><Icon name="defects" /> Write in our team's style</Btn>}
@@ -99,7 +99,7 @@ export function BugsPage({ workspace, refreshKey, initialRun, onOpenTest }: {
                     {b.steps.map((s, i) => <li key={i} className={b.failedStep === i + 1 ? 'text-red-700 font-medium' : ''}>{s}{b.failedStep === i + 1 ? '  ← fails here' : ''}</li>)}
                   </ol>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
                   <div className="bg-emerald-50 border border-emerald-200 rounded-md p-2"><div className="text-xs font-medium text-emerald-800">Expected</div><div data-testid="bug-expected">{b.expected}</div></div>
                   <div className="bg-red-50 border border-red-200 rounded-md p-2"><div className="text-xs font-medium text-red-800">Actual</div><div data-testid="bug-actual">{b.actual}</div></div>
                 </div>

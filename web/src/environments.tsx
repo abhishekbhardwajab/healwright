@@ -122,7 +122,7 @@ function EnvForm({ workspaceId, existing, owner, readOnly, first, onSaved, onErr
   return (
     <div className="card p-4 space-y-3" data-testid="env-form">
       {readOnly && existing?.protected && <div className="text-xs bg-red-50 border border-red-200 text-red-800 rounded-md p-2"><Icon name="lock" /> Protected environment: only workspace owners can change it, and every run must confirm it.</div>}
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
         <Field title="What people pick when they run a test" label="Name"><input data-testid="env-name" className="inp" value={name} disabled={readOnly} placeholder="staging" onChange={(e) => setName(e.target.value)} /></Field>
         <Field title="Runs open this site instead of the recorded one" label="Base URL (the site this environment runs on)"><input data-testid="env-url" className="inp" value={baseUrl} disabled={readOnly} placeholder="https://staging.example.com" onChange={(e) => setBaseUrl(e.target.value)} /></Field>
       </div>
@@ -194,9 +194,9 @@ function PreviewBox({ env, tests }: { env: Environment; tests: TestListItem[] })
           <div>Recorded on <code>{p.recordedOn ?? '?'}</code> → runs on <code data-testid="env-preview-runs-on">{p.runsOn ?? '?'}</code></div>
           {p.urls.length > 0 && <ul className="list-disc pl-5 text-slate-600">{p.urls.map((u) => <li key={u.step}>Step {u.step}: {u.from === u.to ? <code>{u.to}</code> : <><code className="line-through text-slate-500">{u.from}</code> → <code>{u.to}</code></>}</li>)}</ul>}
           {p.variables.length > 0 && (
-            <table className="w-full"><tbody>
+            <div className="table-scroll"><table className="w-full"><tbody>
               {p.variables.map((v) => <tr key={v.name} className="border-t border-slate-100"><td className="py-0.5"><code>{'${' + v.name + '}'}</code></td><td>{v.value ?? <span className="text-red-700">not set</span>}</td><td className="text-slate-500">{v.from}</td></tr>)}
-            </tbody></table>
+            </tbody></table></div>
           )}
           {p.missingSecrets.length > 0
             ? <div className="text-amber-800" data-testid="env-preview-missing">Needs secret(s) this environment does not have: {p.missingSecrets.join(', ')}. Add them above, or the masked steps will fail.</div>

@@ -198,7 +198,7 @@ export function DraftReview({ draft, jira, canEdit, learned, onClose }: { draft:
       {error && <div className="text-xs text-red-700" data-testid="draft-error"><Icon name="warn" /> {error}</div>}
       {done && <div className="text-xs text-emerald-700" data-testid="draft-done">{done}</div>}
       <input title="The title of the bug" className="inp font-semibold" data-testid="draft-summary" aria-label="Title" value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} />
-      <div className="grid grid-cols-2 @3xl:grid-cols-5 gap-2 text-xs">
+      <div className="grid grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-5 gap-2 text-xs">
         <label title="The kind of issue, such as Bug">Issue type<input className="inp" value={f.fields.issueType} onChange={(e) => field('issueType', e.target.value)} /></label>
         <label title="How soon it should be fixed">Priority<input className="inp" data-testid="draft-priority" value={f.fields.priority ?? ''} onChange={(e) => field('priority', e.target.value || undefined)} /></label>
         <label title="How bad it is for the people who use it">Severity<input className="inp" data-testid="draft-severity" value={f.fields.severity ?? ''} onChange={(e) => field('severity', e.target.value || undefined)} /></label>

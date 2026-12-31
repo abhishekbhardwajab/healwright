@@ -124,7 +124,7 @@ function FeatureRow({ id, state, canChange, busy, onSwitch }: { id: FeatureId; s
         {state.setup && <p className="text-xs text-amber-800">{state.setup}</p>}
         {!state.chosen && !fixed && f.whenOff && <p className="text-xs text-slate-500">While off: {f.whenOff}</p>}
       </div>
-      {fixed ? <span className="text-xs text-slate-500 whitespace-nowrap pt-0.5">{fixed}</span> : (
+      {fixed ? <span className="text-xs text-slate-500 text-right @lg:whitespace-nowrap max-w-24 @lg:max-w-none pt-0.5">{fixed}</span> : (
         <button title={`${checked ? 'Turn off' : 'Turn on'} for everyone in this workspace`} role="switch" aria-checked={checked} aria-labelledby={`feature-${id}-label`} data-testid={`switch-${id}`} disabled={!canChange || busy} onClick={() => onSwitch(!checked)}
           className={`relative mt-0.5 w-9 h-5 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed ${canChange ? '' : 'opacity-60'} ${checked ? 'bg-slate-900' : 'bg-slate-300'}`}>
           <span aria-hidden className={`absolute top-0.5 left-0.5 w-4 h-4 shadow-sm rounded-full bg-white transition-transform ${checked ? 'translate-x-4' : ''}`} />

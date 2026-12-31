@@ -3,8 +3,9 @@ import { A11yPanel } from './a11y';
 import { useFeatures } from './features';
 import { ServerLogsCard } from './logs';
 import { McpFields, McpResults } from './mcp';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDialog } from './layers';
 import { DiffEditor, Editor } from './CodeView';
 import { useTheme } from './theme';
 import type { Action, ApiAction, ApiAssertion, ApiExtract, AssertionKind, HttpMethod, ElementTarget, Execution, HealProposal, SelectorCandidate, StepResult } from '@model/actions';
@@ -104,13 +105,15 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
             onDragStart={() => setDragFrom(i)}
             onDragOver={(e) => e.preventDefault()}
             onDrop={() => { if (dragFrom !== null) move(dragFrom, i); setDragFrom(null); }}
+            // Tab or a tap reaches the step, which shows its actions; they are hidden until then and could not be reached.
+            tabIndex={!readOnly || onComment ? 0 : undefined}
             className={`group flex gap-2.5 px-3 pt-2.5 pb-1.5 text-xs hover:bg-slate-50 ${a.disabled ? 'opacity-50' : ''}`}
           >
             <span className={`w-5 shrink-0 pt-0.5 text-right text-2xs text-slate-500 tabular-nums ${readOnly ? '' : 'cursor-grab'}`} title={readOnly ? undefined : 'Drag to reorder'}>{i + 1}</span>
             <span className={`mt-px flex size-6 shrink-0 items-center justify-center rounded-md ${a.type === 'assert' || a.type === 'snapshot' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}><Icon name={TYPE_ICON[a.type] ?? 'studio'} size={14} /></span>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-medium text-slate-800 truncate" data-testid="step-title">{a.name || describeAction(a)}</span>
+              <div className="flex items-center gap-2 @max-sm:flex-wrap @max-sm:gap-y-0.5">
+                <span className="font-medium text-slate-800 truncate @max-sm:max-w-full" data-testid="step-title">{a.name || describeAction(a)}</span>
                 <StatusBadge status={r?.status} />
                 {r?.healed && <span className="text-3xs px-1 rounded-md bg-amber-100 text-amber-800" title={r.usedSelector ? selectorText(r.usedSelector) : ''}>healed</span>}
                 {a.signals?.popup && <span className="text-3xs px-1 rounded-md bg-violet-100 text-violet-800">opens {a.signals.popup}</span>}
@@ -122,12 +125,12 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
                 {!!commentCounts?.[a.id] && <button data-testid="step-comments" className="text-3xs px-1 rounded-md bg-sky-100 text-sky-800" title="Open comments on this step" onClick={() => onComment?.(a.id)}><Icon name="comment" /> {commentCounts[a.id]}</button>}
               </div>
               {/* The second line: how the step finds its element, or, while you point at the step, what you can do with it. Both take the same space, so the list never jumps. */}
-              <div className="relative mt-0.5 flex h-7 items-center">
+              <div className="relative mt-0.5 flex h-7 items-center @max-sm:group-focus-within:h-14 @max-sm:group-hover:h-14">
                 <div className={`flex min-w-0 flex-1 items-center gap-2 ${readOnly && !onComment ? '' : 'group-focus-within:invisible group-hover:invisible'}`}>
                   {a.target ? <code className="truncate text-2xs text-slate-500" title={selectorText(a.target.selectors[0])}>{a.target.framePath ? 'iframe › ' : ''}{selectorText(a.target.selectors[0])}</code> : <span className="truncate text-2xs text-slate-500">{STEP_KIND[a.type] ?? a.type}</span>}
                   {r?.durationMs !== undefined && <span className="shrink-0 text-2xs text-slate-500 tabular-nums">{r.durationMs} ms{r.attempts && r.attempts > 1 ? ` · ${r.attempts} attempts` : ''}</span>}
                 </div>
-                <div className="invisible absolute inset-y-0 left-0 flex items-center gap-px group-focus-within:visible group-hover:visible" role="group" aria-label={`Step ${i + 1} actions`}>
+                <div className="invisible absolute inset-y-0 left-0 flex items-center gap-px @max-sm:w-full @max-sm:flex-wrap @max-sm:content-center group-focus-within:visible group-hover:visible" role="group" aria-label={`Step ${i + 1} actions`}>
                   {!readOnly && <>
                     <StepAction icon="edit" label="Edit" onClick={() => onEdit(i)} />
                     <StepAction icon="replay" label="Replay step" disabled={!canReplay} onClick={() => onReplay({ onlyStep: i })} />
@@ -148,11 +151,11 @@ export function StepsPanel({ actions, results, onChange, onEdit, onReplay, onAss
             {(r?.screenshot || a.metadata.screenshot) && (onShowShot ? (
               <button type="button" data-testid="step-shot" onClick={() => onShowShot(i)} title="Show this step's screenshot in the browser area"
                 className={`shrink-0 self-start rounded-md border ${shownShot === i ? 'border-indigo-500 ring-2 ring-indigo-300' : 'border-slate-200 hover:border-indigo-400'}`}>
-                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="block w-20 h-12 object-cover object-top rounded-md" />
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="block w-20 h-12 @max-sm:h-9 @max-sm:w-14 object-cover object-top rounded-md" />
               </button>
             ) : (
               <a title="Open the picture in full size" href={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} target="_blank" rel="noreferrer" className="shrink-0 self-start">
-                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="w-20 h-12 object-cover object-top rounded-md border border-slate-200" />
+                <img src={`/artifacts/${r?.screenshot ?? a.metadata.screenshot}`} alt={`Step ${i + 1} screenshot`} className="w-20 h-12 @max-sm:h-9 @max-sm:w-14 object-cover object-top rounded-md border border-slate-200" />
               </a>
             ))}
           </li>
@@ -211,7 +214,7 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
       {a.type === 'api' && <ApiFields value={a} onChange={(patch) => set(patch)} />}
       {a.type === 'mcp' && <McpFields value={a} onChange={(patch) => set(patch)} />}
       {a.type === 'snapshot' && (
-        <div className="flex gap-3 items-end text-xs">
+        <div className="flex flex-wrap gap-3 items-end text-xs">
           <Field title="How much of the picture may change before the step fails" label="Allowed difference (% of pixels)"><input data-testid="snapshot-max-diff" className="inp w-28" type="number" min={0} max={100} step={0.05} value={+(((a.maxDiffRatio ?? 0.001) * 100).toFixed(3))} onChange={(e) => set({ maxDiffRatio: Math.min(1, Math.max(0, Number(e.target.value) / 100)) })} /></Field>
           <Field title="How different a pixel's colour must be to count as changed" label="Colour tolerance (0-1)"><input className="inp w-24" type="number" min={0} max={1} step={0.05} value={a.colorThreshold ?? 0.1} onChange={(e) => set({ colorThreshold: Math.min(1, Math.max(0, Number(e.target.value))) })} /></Field>
           {!a.target && <label title="Compare everything, also what you have to scroll to" className="flex items-center gap-1 mb-2"><input type="checkbox" checked={!!a.fullPage} onChange={(e) => set({ fullPage: e.target.checked || undefined })} /> Whole page (not just the viewport)</label>}
@@ -230,20 +233,20 @@ export function StepEditor({ action, onSave, onClose }: { action: Action; onSave
               </label>
             ))}
           </div>
-          <div className="flex gap-1 mt-2">
+          <div className="flex flex-wrap gap-1 mt-2">
             <select className="inp w-28" value={custom.strategy} onChange={(e) => setCustom({ ...custom, strategy: e.target.value as SelectorCandidate['strategy'] })}>
               {['css', 'xpath', 'testid', 'role', 'label', 'placeholder', 'text', 'accessibilityId', 'id', 'name', 'className'].map((k) => <option key={k}>{k}</option>)}
             </select>
-            <input className="inp flex-1" placeholder={custom.strategy === 'role' ? 'role e.g. button' : 'value'} value={custom.value} onChange={(e) => setCustom({ ...custom, value: e.target.value })} />
+            <input className="inp flex-1 basis-32" placeholder={custom.strategy === 'role' ? 'role e.g. button' : 'value'} value={custom.value} onChange={(e) => setCustom({ ...custom, value: e.target.value })} />
             {custom.strategy === 'role' && <input className="inp w-32" placeholder="name" value={custom.options?.name ?? ''} onChange={(e) => setCustom({ ...custom, options: { name: e.target.value } })} />}
             <Btn onClick={() => { if (custom.value) set({ target: { ...t, selectors: [{ ...custom, score: 100, notes: ['user defined'] }, ...t.selectors] } as ElementTarget }); }}>Add as primary</Btn>
           </div>
         </Field>
       )}
-      <div className="flex gap-4 text-xs">
+      <div className="flex flex-col gap-x-4 gap-y-2 text-xs @lg:flex-row">
         <Field title="How long this step may wait before it fails" label="Timeout (ms)"><input className="inp w-28" type="number" value={a.timeoutMs ?? ''} placeholder="default" onChange={(e) => set({ timeoutMs: e.target.value ? Number(e.target.value) : undefined })} /></Field>
-        <label title="If this step fails, the test goes on and can still pass" className="flex items-center gap-1 mt-5"><input type="checkbox" checked={!!a.optional} onChange={(e) => set({ optional: e.target.checked })} /> Optional (failure does not fail the test)</label>
-        <label className="flex items-center gap-1 mt-5" title="Use for clean-up: delete what the test created, sign out, reset a setting"><input data-testid="step-always-toggle" type="checkbox" checked={!!a.always} onChange={(e) => set({ always: e.target.checked || undefined })} /> Always run, even after a failure (clean-up)</label>
+        <label title="If this step fails, the test goes on and can still pass" className="flex items-center gap-1.5 @lg:mt-5"><input type="checkbox" checked={!!a.optional} onChange={(e) => set({ optional: e.target.checked })} /> Optional (failure does not fail the test)</label>
+        <label className="flex items-center gap-1.5 @lg:mt-5" title="Use for clean-up: delete what the test created, sign out, reset a setting"><input data-testid="step-always-toggle" type="checkbox" checked={!!a.always} onChange={(e) => set({ always: e.target.checked || undefined })} /> Always run, even after a failure (clean-up)</label>
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <Btn onClick={onClose}>Cancel</Btn>
@@ -289,11 +292,11 @@ function ApiFields({ value: a, onChange }: { value: ApiAction; onChange: (patch:
       <Field label="Checks (no checks = any status under 400 passes)">
         <div className="space-y-1">
           {a.asserts.map((c, i) => (
-            <div key={i} className="flex gap-1 items-center" data-testid="api-check">
+            <div key={i} className="flex flex-wrap gap-1 items-center" data-testid="api-check">
               <select title="What to look at in the answer" className="inp !w-24" value={c.kind} onChange={(e) => setAssert(i, { kind: e.target.value as ApiAssertion['kind'] })}>{API_KINDS.map((k) => <option key={k}>{k}</option>)}</select>
               {needsPath(c.kind) && <input title="Where the value is in the answer" className="inp !w-40 font-mono text-xs" placeholder={c.kind === 'json' ? 'data.items[0].id' : 'content-type'} value={c.path ?? ''} onChange={(e) => setAssert(i, { path: e.target.value })} />}
               <select title="How to compare it" className="inp !w-32" value={c.op} onChange={(e) => setAssert(i, { op: e.target.value as ApiAssertion['op'] })}>{API_OPS.map((k) => <option key={k}>{k}</option>)}</select>
-              {!noValue(c.op) && <input title="The value you expect" className="inp flex-1 font-mono text-xs" placeholder="expected" value={c.expected ?? ''} onChange={(e) => setAssert(i, { expected: e.target.value })} />}
+              {!noValue(c.op) && <input title="The value you expect" className="inp flex-1 basis-24 font-mono text-xs" placeholder="expected" value={c.expected ?? ''} onChange={(e) => setAssert(i, { expected: e.target.value })} />}
               <button title="Remove this check" className="text-red-600 text-xs" onClick={() => onChange({ asserts: a.asserts.filter((_, k) => k !== i) })} aria-label="Remove"><Icon name="close" /></button>
             </div>
           ))}
@@ -303,7 +306,7 @@ function ApiFields({ value: a, onChange }: { value: ApiAction; onChange: (patch:
       <Field label="Save values for later steps (use them as ${name})">
         <div className="space-y-1">
           {extract.map((x, i) => (
-            <div key={i} className="flex gap-1 items-center">
+            <div key={i} className="flex flex-wrap gap-1 items-center">
               <input title="The name later steps use" className="inp !w-32 font-mono text-xs" placeholder="orderId" value={x.variable} onChange={(e) => setExtract(i, { variable: e.target.value })} />
               <span className="text-xs">from</span>
               <select title="What to take the value from" className="inp !w-24" value={x.from} onChange={(e) => setExtract(i, { from: e.target.value as ApiExtract['from'] })}>{['json', 'header', 'status', 'body'].map((k) => <option key={k}>{k}</option>)}</select>
@@ -332,7 +335,7 @@ export function AssertionFields({ value, onChange, hasTarget }: { value: { kind:
   const needsExpected = !['visible', 'hidden', 'enabled', 'disabled', 'checked'].includes(value.kind);
   return (
     <div className="space-y-2">
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2 *:min-w-40 *:flex-1">
         <Field title="What to check" label="Assertion"><select data-testid="assert-kind" className="inp" value={value.kind} onChange={(e) => {
           const kind = e.target.value as AssertionKind;
           const { expected, ...rest } = value;
@@ -354,12 +357,23 @@ export function Field({ label, title, children }: { label: string; /** What it d
 }
 
 export function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+  // Something typed is not thrown away by one stray click or key: the first try to leave says so, the next one closes.
+  const typed = useRef(false);
+  const warnedAt = useRef(0);
+  const [warn, setWarn] = useState(false);
+  const leave = () => {
+    if (!typed.current || (warnedAt.current && Date.now() - warnedAt.current > 400)) { onClose(); return; }
+    if (!warnedAt.current) { warnedAt.current = Date.now(); setWarn(true); }
+  };
+  const dialog = useDialog<HTMLDivElement>(leave);
   // Drawn over the whole window from <body>, so no page can clip it or sit on top of it.
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4" onMouseDown={onClose}>
-      <div role="dialog" aria-label={title} className="max-h-full w-full max-w-[680px] space-y-3.5 overflow-auto rounded-xl bg-white p-6 shadow-dialog" onMouseDown={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-3 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget && e.button === 0) leave(); }}>
+      <div ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onInput={() => { typed.current = true; warnedAt.current = 0; setWarn(false); }}
+        className="@container max-h-full w-full max-w-[680px] space-y-3.5 overflow-auto overscroll-contain rounded-xl bg-white p-4 shadow-dialog outline-none sm:p-6">
         <h2 className="pr-2 text-lg font-semibold tracking-tight text-slate-900 [overflow-wrap:anywhere]">{title}</h2>
         {children}
+        {warn && <p role="status" data-testid="dialog-unsaved" className="sticky bottom-0 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">What you entered here is not saved. To close anyway, press Esc or click outside once more.</p>}
       </div>
     </div>,
     document.body,
@@ -392,7 +406,7 @@ export function CodePanel({ result, fallbackName, formats, format, onFormat, onP
           </label>
         )}
         <Btn title="Copy the code to paste somewhere else" onClick={() => { void navigator.clipboard?.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy code'}</Btn>
-        <Btn title="Save the code as a file" onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download {fileName}</Btn>
+        <Btn title="Save the code as a file" onClick={() => { const b = new Blob([code], { type: 'text/plain' }); const u = URL.createObjectURL(b); const l = document.createElement('a'); l.href = u; l.download = fileName; l.click(); URL.revokeObjectURL(u); }}>Download <span className="max-w-52 truncate">{fileName}</span></Btn>
         {onProject && <Btn data-testid="code-project" onClick={onProject} title="Feature file, step definitions, locators and helpers in Java, TypeScript or Python"><Icon name="export" /> Complete project…</Btn>}
         {current && current.id !== 'playwright-ts' && <span className="text-2xs text-slate-500">{current.framework} {current.version}. Whole folders with a pinned project file: <code>healwright export --format {current.id}</code></span>}
       </div>
@@ -439,7 +453,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
   const failed = execution.steps.find((s) => s.status === 'failed');
   return (
     <div className="p-3 space-y-3 text-sm" data-testid="results">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <StatusBadge status={execution.status} />
         <span className="text-slate-500 text-xs">{execution.finishedAt ? `${execution.finishedAt - execution.startedAt} ms` : 'running…'}</span>
         {execution.browser && <span data-testid="exec-browser" className="text-2xs px-1.5 rounded-md bg-slate-100 text-slate-600" title={execution.browserVersion ? `version ${execution.browserVersion}` : undefined}>{execution.channel ? CHANNEL_LABEL[execution.channel] : BROWSER_LABEL[execution.browser]}{execution.browserVersion ? ` ${execution.browserVersion.split('.')[0]}` : ''}</span>}
@@ -478,7 +492,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
       {execution.steps.some((s) => s.visual && s.visual.status !== 'match') && <VisualReviews execution={execution} actions={actions} onApprove={onApproveSnapshot} />}
       {!!execution.healProposals?.length && <HealProposals execution={execution} actions={actions} onDecide={onHeal} onAcceptAll={onAcceptAll} />}
       {execution.accessibility && <A11yPanel report={execution.accessibility} aiEnabled={aiEnabled} canExplain={!!execution.finishedAt} onExplain={onExplainA11y} />}
-      <table className="w-full text-xs">
+      <div className="table-scroll"><table className="w-full text-xs">
         <tbody>
           {execution.steps.map((s) => (
             <tr key={s.actionId} className="border-b border-slate-100">
@@ -493,7 +507,7 @@ export function ResultsPanel({ execution, actions, onStop, onHeal, onAcceptAll, 
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <details>
         <summary title="What the browser did, line by line" className="cursor-pointer text-xs text-slate-600">Execution log ({execution.logs.length})</summary>
         <pre className="text-2xs bg-code text-code-text p-2 rounded-md max-h-64 overflow-auto whitespace-pre-wrap">

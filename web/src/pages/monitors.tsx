@@ -227,7 +227,7 @@ function AddLocation({ workspace, onClose, onAdded }: { workspace: Workspace; on
   return (
     <Modal title="Add a location" onClose={onClose}>
       <p className="text-sm text-slate-600">A location is a small agent you run wherever you want numbers from: a VM in another cloud region, an office network, a customer's data centre. It only connects out to this studio, so no firewall changes are needed.</p>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
         <Field title="What your team calls this place" label="Name"><input className="inp w-full" data-testid="location-name" value={name} placeholder="Frankfurt" onChange={(e) => setName(e.target.value)} /></Field>
         <Field title="The cloud region, if there is one" label="Region or note (optional)"><input className="inp w-full" data-testid="location-region" value={region} placeholder="eu-central-1" onChange={(e) => setRegion(e.target.value)} /></Field>
       </div>
@@ -344,10 +344,10 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
               <input title="The address every place opens" className="inp flex-1" data-testid="monitor-url" value={url} placeholder={environmentId ? '/health  (or a full https:// address)' : 'https://example.com/health'} onChange={(e) => setUrl(e.target.value)} />
             </div>
           )}
-          {kind === 'http' && <div className="grid grid-cols-2 gap-2"><Field title="The status a healthy answer has" label="Expected status (empty = any 2xx/3xx)"><input className="inp w-full" value={expectStatus} placeholder="200" onChange={(e) => setExpectStatus(e.target.value)} /></Field><Field title="The check fails when this text is missing" label="Response must contain (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
-          {kind === 'page' && <div className="grid grid-cols-2 gap-2"><Field title="The page counts as ready when this element shows" label="Finish when shown (CSS selector, optional)"><input className="inp w-full" value={waitFor} placeholder="#dashboard" onChange={(e) => setWaitFor(e.target.value)} /></Field><Field title="The check fails when this text is missing" label="Page must show (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
+          {kind === 'http' && <div className="grid grid-cols-1 @md:grid-cols-2 gap-2"><Field title="The status a healthy answer has" label="Expected status (empty = any 2xx/3xx)"><input className="inp w-full" value={expectStatus} placeholder="200" onChange={(e) => setExpectStatus(e.target.value)} /></Field><Field title="The check fails when this text is missing" label="Response must contain (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
+          {kind === 'page' && <div className="grid grid-cols-1 @md:grid-cols-2 gap-2"><Field title="The page counts as ready when this element shows" label="Finish when shown (CSS selector, optional)"><input className="inp w-full" value={waitFor} placeholder="#dashboard" onChange={(e) => setWaitFor(e.target.value)} /></Field><Field title="The check fails when this text is missing" label="Page must show (optional)"><input className="inp w-full" value={expectText} onChange={(e) => setExpectText(e.target.value)} /></Field></div>}
           {kind === 'test' && (
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3 gap-2">
               <Field title="The recorded test every place runs" label="Test"><select className="inp w-full" data-testid="monitor-test" value={testId} onChange={(e) => setTestId(e.target.value)}>{!webTests.length && <option value="">No web tests yet</option>}{webTests.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
               <Field title="The step whose time you want to follow" label="Step that counts as load"><select className="inp w-full" value={actionStep} onChange={(e) => setActionStep(e.target.value)}><option value="">First page open</option>{steps.map((a, i) => <option key={a.id} value={String(i + 1)}>{i + 1}. {a.type}{a.target?.selectors?.[0] ? ` ${String(a.target.selectors[0].value).slice(0, 30)}` : ''}</option>)}</select></Field>
             </div>
@@ -357,7 +357,7 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
 
         <fieldset className="space-y-2">
           <legend className="text-xs text-slate-600 mb-1">How many times</legend>
-          <div className="grid grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 @lg:grid-cols-4 gap-2">
             <Field title="How many times each run repeats the action" label={`Iterations (max ${limits.iterations})`}><input className="inp w-full" type="number" min={1} max={limits.iterations} data-testid="monitor-iterations" value={iterations} onChange={(e) => setIterations(e.target.value)} /></Field>
             <Field title="How many repeats run at the same moment" label={`At once (max ${limits.concurrency})`}><input className="inp w-full" type="number" min={1} max={limits.concurrency} data-testid="monitor-concurrency" value={concurrency} onChange={(e) => setConcurrency(e.target.value)} /></Field>
             <Field title="Wait this long after each repeat" label="Pause between (ms)"><input className="inp w-full" type="number" min={0} value={intervalMs} onChange={(e) => setIntervalMs(e.target.value)} /></Field>
@@ -368,7 +368,7 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
 
         <fieldset className="space-y-1">
           <legend className="text-xs text-slate-600 mb-1">From where</legend>
-          <div className="grid grid-cols-2 gap-1">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-1">
             {locations.map((l) => (
               <label title="Check from here" key={l.id} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" data-testid={`loc-${l.kind === 'local' ? 'local' : l.name}`} checked={locs.includes(l.id)} onChange={(e) => setLocs(e.target.checked ? [...locs, l.id] : locs.filter((x) => x !== l.id))} />
@@ -383,7 +383,7 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
 
         <fieldset className="space-y-2">
           <legend className="text-xs text-slate-600 mb-1">Pass or fail (empty = not checked)</legend>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3 gap-2">
             <Field title="Fail when the slowest 5 in 100 take longer than this to load" label="Load p95 under (ms)"><input className="inp w-full" type="number" data-testid="monitor-load-p95" value={loadP95} onChange={(e) => setLoadP95(e.target.value)} /></Field>
             <Field title="Fail when the slowest 5 in 100 take longer than this to finish" label="Finish p95 under (ms)"><input className="inp w-full" type="number" data-testid="monitor-finish-p95" value={finishP95} onChange={(e) => setFinishP95(e.target.value)} /></Field>
             <Field title="How many repeats may fail before the monitor fails" label="Failures allowed (%)"><input className="inp w-full" type="number" min={0} max={100} placeholder="0" value={maxFail} onChange={(e) => setMaxFail(e.target.value)} /></Field>
@@ -392,7 +392,7 @@ function MonitorEditor({ workspace, info, monitor, tests, envs, locations, integ
 
         <fieldset className="space-y-2">
           <legend className="text-xs text-slate-600 mb-1">Schedule and alerts</legend>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select title="Pick how often to check" className="inp w-40 shrink-0" aria-label="Schedule preset" value={CRON_PRESETS.some((p) => p[1] === cron) ? cron : ''} onChange={(e) => setCron(e.target.value)}><option value="">{cron ? 'Custom' : 'No schedule'}</option>{CRON_PRESETS.map(([l, v]) => <option key={v} value={v}>{l}</option>)}</select>
             <input title="Minute, hour, day, month and weekday, as cron writes them" className="inp flex-1 min-w-[12rem] font-mono" aria-label="Cron" value={cron} placeholder="cron, e.g. */5 * * * *" onChange={(e) => setCron(e.target.value)} />
             <input title="The clock the schedule follows, such as Europe/Paris" className="inp w-40" aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)} />

@@ -56,14 +56,14 @@ export function StepPlayback({ frames, source, live, selected, onSelect, onClose
         else if (e.key === 'ArrowRight') { e.preventDefault(); go(pos + 1); }
         else if (e.key === ' ') { e.preventDefault(); if (playing) setPlaying(false); else play(); }
       }}>
-      <div className="flex items-center gap-2 px-1 text-xs text-slate-600">
+      <div className="flex flex-wrap items-center gap-x-2 px-1 text-xs text-slate-600">
         <span className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-2xs text-slate-600" data-testid="playback-source">
           {source === 'run' ? (live ? 'Running: following each step' : 'Last run, step by step') : 'Recording, step by step'}
         </span>
-        <span className="truncate flex-1" data-testid="playback-caption">
+        <span className="min-w-0 flex-1 truncate @max-2xl:order-last @max-2xl:basis-full" data-testid="playback-caption">
           <b>Step {frame.index + 1}</b>{frame.status && <span aria-hidden className={`ml-1.5 mr-1 inline-block w-2 h-2 rounded-full align-middle ${STATUS_CLASS[frame.status] ?? 'bg-slate-400'}`} />}{frame.status ? ` ${frame.status}` : ''} · {frame.title}
         </span>
-        <a title="Open this picture in a new tab" className="underline whitespace-nowrap hover:text-slate-900" href={`/artifacts/${frame.shot}`} target="_blank" rel="noreferrer">Open full size</a>
+        <a title="Open this picture in a new tab" className="underline @max-2xl:ml-auto whitespace-nowrap hover:text-slate-900" href={`/artifacts/${frame.shot}`} target="_blank" rel="noreferrer">Open full size</a>
         <button className="btn btn-icon btn-sm hover:bg-slate-100" title="Hide the playback" aria-label="Hide the playback" onClick={onClose}><Icon name="close" /></button>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md bg-slate-100 p-3">
@@ -73,7 +73,7 @@ export function StepPlayback({ frames, source, live, selected, onSelect, onClose
         <button title="Previous step" data-testid="playback-prev" className="btn btn-plain btn-icon btn-sm" disabled={pos === 0} onClick={() => go(pos - 1)} aria-label="Previous step"><Icon name="prev" /></button>
         <button title={playing ? 'Stop on this step' : 'Show the steps one after another'} data-testid="playback-play" className="btn btn-primary btn-sm w-20" disabled={frames.length < 2} onClick={() => (playing ? setPlaying(false) : play())}>{playing ? <><Icon name="pause" /> Pause</> : <><Icon name="play" /> Play</>}</button>
         <button title="Next step" data-testid="playback-next" className="btn btn-plain btn-icon btn-sm" disabled={pos >= frames.length - 1} onClick={() => go(pos + 1)} aria-label="Next step"><Icon name="next" /></button>
-        <input title="Drag to jump to a step" type="range" className="flex-1 accent-slate-900" min={0} max={Math.max(0, frames.length - 1)} value={pos} aria-label="Step"
+        <input title="Drag to jump to a step" type="range" className="min-w-0 flex-1 accent-slate-900" min={0} max={Math.max(0, frames.length - 1)} value={pos} aria-label="Step"
           onChange={(e) => go(Number(e.target.value))} />
         <span className="whitespace-nowrap tabular-nums" data-testid="playback-position">{pos + 1} / {frames.length}</span>
       </div>

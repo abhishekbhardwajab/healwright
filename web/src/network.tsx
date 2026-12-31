@@ -55,7 +55,7 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
           <b> fake an answer</b> or <b>return an error</b> to test empty and error screens without touching the backend, <b>slow down</b> an API to check
           loading states, or <b>watch</b> a call and fail the test if it never happens.
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm">Test</span>
           <select title="The test these rules belong to" data-testid="network-test" className="inp !w-72" value={testId} onChange={(e) => setTestId(e.target.value)}>
             <option value="">choose a test…</option>
@@ -67,7 +67,7 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
         {notice && <div className="text-xs text-emerald-700" data-testid="network-notice">{notice}</div>}
         {test && (
           <div className="card p-4 space-y-3">
-            <table className="w-full text-xs" data-testid="network-rules">
+            <div className="table-scroll"><table className="w-full text-xs" data-testid="network-rules">
               <thead><tr className="text-left text-slate-500"><th className="w-8">On</th><th>URL pattern</th><th className="w-20">Method</th><th className="w-36">What to do</th><th>Answer / delay</th><th className="w-20" title="Fail the run when no request matched">Must call</th><th className="w-24">Last run</th><th className="w-8" /></tr></thead>
               <tbody>
                 {rules.map((r, i) => {
@@ -98,7 +98,7 @@ export function NetworkPage({ workspace, tests, currentTestId, onSaved, onOpenTe
                 })}
                 {!rules.length && <tr><td colSpan={8} className="py-3 text-slate-500" data-testid="network-empty">No rules: this test talks to the real network. Add one, or start from a ready-made set below.</td></tr>}
               </tbody>
-            </table>
+            </table></div>
             {canEdit && (
               <div className="flex flex-wrap items-center gap-2">
                 <Btn title="Block, fake or slow down one kind of request" data-testid="rule-add" onClick={() => { setRules([...rules, newRule()]); setDirty(true); }}>+ Add rule</Btn>

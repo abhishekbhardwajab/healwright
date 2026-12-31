@@ -84,6 +84,8 @@
 
 @layer base {
   html, body, #root { height: 100%; }
+  /* A phone's address bar takes part of 100%. */
+  @supports (height: 100dvh) { body { height: 100dvh; } }
   html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
   body { @apply bg-slate-50 text-slate-800 text-sm; font-feature-settings: "ss01", "cv11"; }
   /* A border with no colour is a hairline, never black. */
@@ -101,7 +103,7 @@
 @layer components {
   /* Text boxes and dropdowns. In a layer, so a width class next to it wins. */
   .inp {
-    @apply w-full min-w-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 transition-[border-color,box-shadow] duration-100;
+    @apply w-full min-w-0 max-w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 transition-[border-color,box-shadow] duration-100;
   }
   input.inp, select.inp { @apply h-8 py-0; }
   .inp:hover:not(:disabled) { @apply border-slate-400; }
@@ -154,7 +156,7 @@
 
   /* A page: scrolls on its own, one width, one margin, whatever it shows. */
   .page { @apply flex-1 min-h-0 min-w-0 overflow-y-auto; container-type: inline-size; }
-  .page-body { @apply mx-auto w-full max-w-[1200px] space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-7; }
+  .page-body { @apply mx-auto min-w-0 w-full max-w-[1200px] space-y-5 px-4 py-5 sm:px-6 lg:px-8 lg:py-7; }
   /* Running text keeps a readable line length. */
   .page-body > p { max-width: 84ch; }
   /* A list on the left and what is picked on the right; stacked when the page is narrow. */
@@ -165,16 +167,36 @@
   .empty-icon { @apply mx-auto mb-1 flex size-10 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600; }
 
   /* Tables: quiet header, room to read. */
+  /* A table with more columns than fit scrolls on its own; its words are not squeezed into towers. */
+  .table-scroll { @apply max-w-full overflow-x-auto; }
+  @container (width < 42rem) {
+    .table-scroll > table:has(td) { min-width: 36rem; }
+  }
   /* Columns never touch, whatever a table forgets to say. */
   :where(.page, [role="dialog"]) :where(th, td):not(:last-child) { padding-right: 0.75rem; }
   .table-card { @apply overflow-x-auto rounded-lg border border-slate-200 bg-white; }
   .table-card :where(th, td) { @apply px-4 py-2.5 align-middle; }
   .page thead th { @apply text-2xs font-medium text-slate-500; }
 
-  .tabs { @apply flex overflow-x-auto border-b border-slate-200; scrollbar-width: none; }
+  /* When not all tabs fit, a shade at the edge says there are more. */
+  .tabs {
+    @apply flex overflow-x-auto border-b border-slate-200; scrollbar-width: none;
+    --edge: rgb(0 0 0 / 0.18);
+    background:
+      linear-gradient(to right, var(--tabs-bg, var(--color-slate-50)) 40%, transparent) left / 32px 100% no-repeat local,
+      linear-gradient(to left, var(--tabs-bg, var(--color-slate-50)) 40%, transparent) right / 32px 100% no-repeat local,
+      linear-gradient(to right, var(--edge), transparent) left / 12px 100% no-repeat scroll,
+      linear-gradient(to left, var(--edge), transparent) right / 12px 100% no-repeat scroll;
+  }
+  [data-theme="dark"] .tabs { --edge: rgb(255 255 255 / 0.22); }
   .tab { @apply inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 border-transparent px-3 text-xs font-medium whitespace-nowrap text-slate-500; }
   .tab:hover { @apply text-slate-900; }
   .tab[aria-selected="true"], .tab[aria-pressed="true"] { @apply border-slate-900 text-slate-900; }
+}
+
+/* iPhones zoom the whole page in on a field with smaller text, and do not zoom back out. */
+@media (max-width: 639px) and (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea { font-size: 16px !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
