@@ -98,7 +98,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
   { id: 'ci', chapter: 'run', feature: 'ci', page: 'ci', title: 'Run on every change',
     text: 'Copy the setup for GitHub Actions, Jenkins or GitLab. Your tests then run on every push, and the results come back here.' },
   { id: 'scripts', chapter: 'run', feature: 'scripts', page: 'scripts', title: 'Bring the tests you already have',
-    text: 'Run existing test scripts in any language from here, now or on a schedule, with their results next to your recorded tests.' },
+    text: 'Paste the link to your test repository. healwright works out how to run it, in any language, now or on a schedule, with the results next to your recorded tests.' },
   { id: 'grid', chapter: 'run', feature: 'grid', page: 'grid', title: 'A browser grid for your code',
     text: 'Point Selenium, Appium or Playwright tests at this studio. Each session keeps its logs, screenshots and video.' },
   { id: 'monitors', chapter: 'run', feature: 'monitors', page: 'monitors', title: 'Watch a live site',

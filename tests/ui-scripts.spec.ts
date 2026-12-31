@@ -51,6 +51,7 @@ test('add a suite, schedule it, send results somewhere, run it and read why it f
   await page.goto(`${base}/#/scripts`);
   await expect(page.getByTestId('scripts-empty')).toBeVisible();
   await page.getByTestId('new-suite').click();
+  await page.getByTestId('suite-manual').click();
   const ed = page.getByTestId('suite-editor');
   await ed.getByTestId('suite-name').fill('Shop regression');
   await ed.getByTestId('suite-runtime').selectOption('node');
@@ -92,6 +93,53 @@ test('add a suite, schedule it, send results somewhere, run it and read why it f
   await page.getByTestId('schedule-cron').fill('0 7 * * 9');
   await page.getByTestId('save-suite').click();
   await expect(page.getByTestId('suite-error')).toContainText('day of week');
+});
+
+test('choose a project, see what was found, add and run it without filling in a form', async ({ page }) => {
+  const dir = path.join(TMP, 'ui-scripts-import');
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const archive = path.join(dir, 'basket.tgz');
+  // A stand-in for mocha that writes the same XML, so nothing is downloaded.
+  writeFileSync(archive, gzipSync(packTar([
+    { path: 'basket/package.json', data: JSON.stringify({ scripts: { test: 'mocha test' }, devDependencies: { mocha: 'file:./mocha' } }) },
+    { path: 'basket/mocha/package.json', data: JSON.stringify({ name: 'mocha', version: '1.0.0', bin: { mocha: 'run.js' } }) },
+    { path: 'basket/mocha/run.js', data: "#!/usr/bin/env node\nconst fs = require('fs'); fs.mkdirSync('results', { recursive: true });\nfs.writeFileSync('results/junit.xml', '<testsuite name=\"Basket\" tests=\"1\"><testcase classname=\"Basket\" name=\"adds ' + process.env.ITEM + '\" time=\"0.1\"/></testsuite>');\nconsole.log('password ' + process.env.SHOP_PASSWORD);\n", mode: 0o755 },
+    { path: 'basket/test/basket.js', data: 'process.env.ITEM; process.env.SHOP_PASSWORD;' },
+  ])));
+  await page.goto(`${base}/#/scripts`);
+  await page.getByTestId('new-suite').click();
+  await page.getByTestId('import-file').setInputFiles(archive);
+  const suite = page.getByTestId('import-suite');
+  await expect(suite).toHaveCount(1);
+  await expect(suite).toContainText('basket: Mocha tests');
+  // Everything opened up still fits a phone.
+  await page.getByTestId('import-variables').locator('summary').click();
+  await suite.locator('summary').click();
+  await expect(page.getByTestId('import-command')).toHaveValue(/^npm run test -- --reporter xunit/);
+  await page.setViewportSize({ width: 375, height: 667 });
+  expect(await page.getByRole('dialog').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByLabel('ITEM').fill('apples');
+  await page.getByLabel('SHOP_PASSWORD').fill('hunter3-secret');
+  await expect(page.getByLabel('SHOP_PASSWORD')).toHaveAttribute('type', 'password');
+  await page.getByTestId('import-run').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByTestId('run-tests')).toContainText('adds apples', { timeout: 60_000 });
+  await expect(page.getByTestId('script-run-row').first().getByTestId('script-run-status')).toHaveText('Passed');
+  await page.getByTestId('run-log-tab').click();
+  await expect(page.getByTestId('run-log')).toContainText('password ••••');
+});
+
+test('a link that is not a repository says what to paste, and the form keeps the link', async ({ page }) => {
+  await page.goto(`${base}/#/scripts`);
+  await page.getByTestId('new-suite').click();
+  await page.getByTestId('import-url').fill('my tests');
+  await page.getByTestId('import-look').click();
+  await expect(page.getByTestId('import-error')).toContainText('does not look like a repository link');
+  await page.getByTestId('import-url').fill('https://github.com/acme/shop-tests');
+  await page.getByTestId('suite-manual').click();
+  await expect(page.getByTestId('suite-git-url')).toHaveValue('https://github.com/acme/shop-tests');
 });
 
 test('the page is hidden when script suites are off', async ({ page }) => {

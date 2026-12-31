@@ -10,7 +10,7 @@ type Handler = (req: express.Request, res: express.Response) => unknown;
 /** The part of /api/workspaces/:id/<part> that belongs to a feature. */
 const PARTS: Record<string, FeatureId> = {
   planner: 'planner', environments: 'environments', 'data-sets': 'data', flows: 'flows', recordings: 'extension', exceptions: 'exceptions',
-  suites: 'scripts', 'script-runs': 'scripts', monitors: 'monitors', 'monitor-runs': 'monitors', 'monitor-locations': 'monitors',
+  suites: 'scripts', 'suite-inspect': 'scripts', 'script-runs': 'scripts', monitors: 'monitors', 'monitor-runs': 'monitors', 'monitor-locations': 'monitors',
   ai: 'ai', 'agent-tests': 'agents', 'agent-targets': 'agents', 'agent-suites': 'agents', 'agent-runs': 'agents', 'agent-transcripts': 'agents',
   insights: 'dashboard', 'site-checks': 'sitecheck', 'site-watches': 'sitecheck', bugs: 'bugs', 'defect-style': 'defects', integrations: 'alerts',
   'mcp-servers': 'mcp', 'mcp-tools': 'mcp',

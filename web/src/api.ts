@@ -463,6 +463,8 @@ export interface SuiteInput {
   useGrid?: boolean; timeoutMinutes?: number; enabled?: boolean; localRuns?: boolean;
   schedules?: Array<Partial<SuiteSchedule> & { cron: string }>; notify?: SuiteNotify[];
 }
+export type { Inspection } from '@scripts/inspect';
+import type { Inspection } from '@scripts/inspect';
 const sPath = (ws: string) => `/api/workspaces/${encodeURIComponent(ws)}`;
 export const scriptsApi = {
   info: () => call<{ runtimes: RuntimePreset[]; executor: { id: string; description: string }; grid: boolean; maxTimeoutMinutes: number; maxUploadBytes: number; running: number; queued: number }>('GET', '/api/scripts/runtimes'),
@@ -472,6 +474,16 @@ export const scriptsApi = {
   create: (ws: string, body: SuiteInput) => call<PublicSuite>('POST', `${sPath(ws)}/suites`, body),
   update: (ws: string, id: string, body: SuiteInput) => call<PublicSuite>('PATCH', `${sPath(ws)}/suites/${id}`, body),
   remove: (ws: string, id: string) => call('DELETE', `${sPath(ws)}/suites/${id}`),
+  /** Reads a repository and proposes how to run it. Saves nothing. */
+  inspect: (ws: string, url: string, gitToken?: string) => call<Inspection | { needsToken: true; tokenRefused: boolean }>('POST', `${sPath(ws)}/suite-inspect`, { url, ...(gitToken ? { token: gitToken } : {}) }),
+  inspectFile: async (ws: string, file: File) => {
+    const res = await fetch(`${sPath(ws)}/suite-inspect/files?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: file,
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json.error ?? res.statusText);
+    return json as Inspection;
+  },
   upload: async (ws: string, id: string, file: File) => {
     const res = await fetch(`${sPath(ws)}/suites/${id}/files?name=${encodeURIComponent(file.name)}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: file,
