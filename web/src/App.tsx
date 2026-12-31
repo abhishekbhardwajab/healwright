@@ -111,6 +111,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
   const [welcome, setWelcome] = useState(false);
   const tour = useTour(me.user!.id);
   const [page, go] = useRoute();
+  const [phoneSlot, setPhoneSlot] = useState<HTMLElement | null>(null);
   const [envVersion, setEnvVersion] = useState(0);
   const [dataVersion, setDataVersion] = useState(0);
   // Environment for runs: undefined = workspace default, '' = recorded site.
@@ -456,7 +457,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
     <FeatureProvider value={on}>
     <McpToolsProvider tools={mcpTools}>
     <div className="flex h-full overflow-hidden text-slate-800">
-      <Sidebar page={page} go={go} recording={recording}
+      <Sidebar page={page} go={go} recording={recording} phoneSlot={phoneSlot}
         workspaceSlot={<WorkspaceSwitcher workspaces={me.workspaces} current={current} onChange={switchWorkspace} onCreate={createWorkspace} />}
         items={{
           start: { hidden: !!current && !on('start'), badge: setupLeft ? `${required.length - setupLeft}/${required.length}` : undefined },
@@ -472,12 +473,14 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
       <div className="flex-1 min-w-0 flex flex-col">
         {/* slim top bar: where you are, errors, the account menu */}
         <header className="flex h-12 shrink-0 items-center gap-3 border-b border-slate-200 px-4">
-          <span className="truncate text-xs text-slate-500" data-testid="breadcrumb">{current?.name}<span className="mx-1.5 text-slate-300">/</span><span className="text-slate-800 font-medium">{PAGE_INFO[page].label}</span></span>
+          <div ref={setPhoneSlot} className="contents" />
+          <span className="truncate text-xs text-slate-500" data-testid="breadcrumb"><span className="max-sm:hidden">{current?.name}<span className="mx-1.5 text-slate-300">/</span></span><span className="text-slate-800 font-medium">{PAGE_INFO[page].label}</span></span>
           <div className="flex-1" />
-          {error && <span role="alert" className="text-xs text-red-700 max-w-md truncate flex items-center gap-1" title={error}><Icon name="warn" /> {error}<button aria-label="Dismiss error" className="text-slate-500 hover:text-slate-700" onClick={() => setError(null)}><Icon name="close" /></button></span>}
           <ThemeMenu />
           <UserMenu me={me} onOpen={setDialog} onSimple={!current || on('simple') ? () => { if (recording) setError('Stop the current recording first'); else setView('simple'); } : undefined} onSignOut={() => void teamApi.logout().then(refreshMe)} />
         </header>
+        {/* A bar of its own, so a long message can be read in full on any window. */}
+        {error && <div role="alert" className="flex max-h-32 shrink-0 items-start gap-2 overflow-auto border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-800 [overflow-wrap:anywhere]"><Icon name="warn" className="mt-0.5 shrink-0" /><span className="min-w-0 flex-1">{error}</span><button title="Hide this message" aria-label="Dismiss error" className="shrink-0 rounded p-0.5 hover:bg-red-100" onClick={() => setError(null)}><Icon name="close" size={16} /></button></div>}
         {!current && <div className="px-4 py-2 text-sm bg-amber-50 border-b border-amber-200" data-testid="no-workspace">You are not in any workspace yet. Create one from the workspace menu, or ask an owner to add you.</div>}
         {current && !canEdit && <div className="px-4 py-1.5 text-xs bg-slate-100 border-b border-slate-200" data-testid="view-only">View only: you are a viewer in {current.name}. You can read tests and runs, and comment.</div>}
 
@@ -587,7 +590,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
             {recording && <Btn title="Finish recording and save the test" data-testid="stop" variant="primary" onClick={stopRecording}><Icon name="stop" /> Stop</Btn>}
           </div>
           {tabs.length > 1 && (
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               {tabs.map((t) => (
                 <button title={`Show the browser tab ${t.url}`} key={t.alias} onClick={() => sessionId && api.tab(sessionId, t.alias)} className={`text-xs px-2 py-1 rounded-t border ${t.alias === activeTab ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-200'}`}>{t.alias}: {t.url.slice(-30)}</button>
               ))}
@@ -607,16 +610,16 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
 
         {/* side panel */}
         <section className="card flex min-h-0 min-w-0 flex-[2] flex-col overflow-hidden @max-4xl:h-[32rem] @max-4xl:flex-none @4xl:min-w-[400px]">
-          <div className="tabs shrink-0 px-1" role="tablist" aria-label="Test details">
+          <div className="tabs shrink-0 px-1 [--tabs-bg:var(--color-white)]" role="tablist" aria-label="Test details">
             {(['steps', 'results', 'code', 'ai', 'doctor', 'comments', 'activity'] as const).filter(tabOn).map((p) => (
               <button key={p} data-testid={`tab-${p}`} onClick={() => setPanel(p)} title={TAB_HINT[p]} aria-label={p === 'comments' ? 'Comments' : undefined}
-                role="tab" aria-selected={shownPanel === p} className="tab !px-2.5 capitalize">
+                role="tab" aria-selected={shownPanel === p} className="tab !px-2 capitalize">
                 {p === 'ai' ? <><Icon name="sparkle" /> AI</> : p === 'comments' ? <Icon name="comment" size={15} /> : p === 'activity' ? 'Activity' : p === 'doctor' ? <span className={`contents ${doctor.score >= 85 ? '' : doctor.score >= 60 ? 'text-amber-600' : 'text-red-600'}`}><span className="inline-flex items-center gap-1"><Icon name="doctor" size={15} /> {draft.actions.length ? doctor.score : ''}</span></span> : p}{p === 'steps' ? ` (${draft.actions.length})` : ''}{p === 'comments' && openComments_ ? ` ${openComments_}` : ''}
                 {p === 'results' && exec?.testId === draft.id && exec?.status && exec.status !== 'running' && <span aria-hidden className={`inline-block size-1.5 rounded-full ${exec.status === 'passed' ? 'bg-emerald-500' : 'bg-red-500'}`} />}
               </button>
             ))}
           </div>
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div className="@container flex-1 min-h-0 overflow-auto">
             {shownPanel === 'steps' && (
               <>
                 <StepsPanel
@@ -655,7 +658,7 @@ function Studio({ me, refreshMe }: { me: Me; refreshMe: () => Promise<unknown> }
                     {(isNative || draft.device) && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'swipe', direction: 'up', distance: 400, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Swipe up</MenuItem>}
                     {isNative && <MenuItem onClick={() => { close(); updateActions([...draft.actions, { id: newStepId(), type: 'wait', wait: 'timeout', ms: 1000, timestamp: Date.now(), pageAlias: 'page', metadata: { url: '' } } as Action]); }}>Wait 1 second</MenuItem>}
                   </>}</MenuButton>
-                  <span className="text-2xs text-slate-500">Hover a step to edit, replay, add a check after it or comment.</span>
+                  <span className="text-2xs text-slate-500">Point at a step, or tap it, to edit, replay, add a check after it or comment.</span>
                 </div>}
                 <VariablesEditor value={draft.variables} onChange={(variables) => { setDraft({ ...draft, variables }); if (draft.id) void api.updateTest(draft.id, { variables }); }} />
                 {(on('data') || !!draft.dataRows?.length) && <DataRowsEditor value={draft.dataRows ?? []} readOnly={!canEdit} linked={!!draft.dataSetId && on('data')} onError={setError} onOpenPage={on('data') ? () => go('data') : undefined}
@@ -810,9 +813,9 @@ function GeneratorHelp() {
     <details className="text-2xs text-slate-600 mb-1" data-testid="generator-help">
       <summary title="Values that are new on every run, such as an email address nobody has used" className="cursor-pointer">Generated data: <code>{'${fake.email}'}</code>, <code>{'${unique}'}</code>, <code>{'${date:+3d}'}</code>…</summary>
       <p className="text-slate-500 my-1">Type these into any value or expected text. Each run gets new values; the same expression gives the same value within a run, so a later check can match what was typed. Add <code>#name</code> for a second one: <code>{'${fake.email#manager}'}</code>.</p>
-      <table className="w-full"><tbody>
+      <div className="table-scroll"><table className="w-full"><tbody>
         {GENERATORS.map((g) => <tr key={g.name}><td className="pr-2 font-mono whitespace-nowrap align-top">{g.example}</td><td className="text-slate-500">{g.description}</td></tr>)}
-      </tbody></table>
+      </tbody></table></div>
     </details>
   );
 }
@@ -863,7 +866,7 @@ function RunOptions({ value, onChange, liveAvailable, rows, browsers, channels, 
   return (
     <details className="px-3 py-2 border-t border-slate-100" data-testid="run-settings">
       <summary title="Browser, retries, timeouts and screenshots for the next run" className="text-xs text-slate-600 cursor-pointer">Run settings</summary>
-      <div className="grid grid-cols-2 gap-2 mt-2">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-2 mt-2">
         {on('browsers') && <Field title="The browser the test replays in" label="Browser">
           <select data-testid="run-browser" className="inp" value={value.browser ?? 'chromium'} onChange={(e) => onChange({ ...value, browser: e.target.value === 'chromium' ? undefined : e.target.value as ExecutionOptions['browser'], ...(e.target.value === 'chromium' ? {} : { channel: undefined }) })}>
             {(browsers.length ? browsers : [{ name: 'chromium', label: 'Chromium', installed: true }]).map((b) => (

@@ -54,7 +54,7 @@ export function IntegrationsModal({ workspace, onClose }: { workspace: Workspace
               </div>
             )}
             {log?.id === i.id && (
-              <table className="w-full text-2xs mt-2" data-testid="delivery-log">
+              <div className="table-scroll"><table className="w-full text-2xs mt-2" data-testid="delivery-log">
                 <tbody>
                   {log.rows.map((d) => (
                     <tr key={d.id} className="border-t border-slate-100">
@@ -66,7 +66,7 @@ export function IntegrationsModal({ workspace, onClose }: { workspace: Workspace
                   ))}
                   {!log.rows.length && <tr><td className="text-slate-500">Nothing sent yet.</td></tr>}
                 </tbody>
-              </table>
+              </table></div>
             )}
           </div>
         ))}

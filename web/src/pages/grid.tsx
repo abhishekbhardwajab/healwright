@@ -160,14 +160,14 @@ driver = webdriver.Remote("${hub}", options=options)` },
   return (
     <div className="card p-4 space-y-2" data-testid="grid-connect">
       <div className="flex items-start gap-3 flex-wrap">
-        <div className="flex-1 min-w-[18rem] space-y-1">
+        <div className="min-w-0 flex-1 basis-72 space-y-1">
           <div className="text-sm font-medium">Run your existing tests here</div>
           <p className="text-xs text-slate-600">Set the remote WebDriver URL of a Selenium (Java, Python, JavaScript, C#), WebdriverIO or Appium test to:</p>
           <code className="block text-xs bg-slate-100 rounded-md px-2 py-1 break-all" data-testid="grid-url">{hub}</code>
           {team && <p className="text-xs text-slate-600">Use a personal API token as the password. <button title="Make a key your tests sign in with" className="text-indigo-700 underline" onClick={onTokens}>Create a token</button></p>}
         </div>
         {status && (
-          <div className="text-xs text-slate-600 space-y-0.5 min-w-[14rem]" data-testid="grid-offer">
+          <div className="text-xs text-slate-600 space-y-0.5 @3xl:min-w-56" data-testid="grid-offer">
             <div className="font-medium text-slate-700">This grid offers</div>
             {status.browsers.map((b) => <div key={`${b.browserName}${b.version}${b.channel}`}>{b.label ?? NAMES[b.browserName] ?? b.browserName} {b.version ?? ''}{b.channel ? ` (${b.channel})` : ''}</div>)}
             {status.relays.map((r) => <div key={r.name}>{r.name}: {r.match?.platformName?.join(', ') ?? r.match?.browserName?.join(', ') ?? 'by name'}</div>)}

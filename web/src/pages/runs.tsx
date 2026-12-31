@@ -80,26 +80,26 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
           <div className="card divide-y divide-slate-100" data-testid="runs-list">
             {rows.map((r) => (
               <div key={r.id} data-testid="run-row">
-                <button title={open === r.id ? 'Close the details' : 'See the details of this run'} className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
+                <button title={open === r.id ? 'Close the details' : 'See the details of this run'} className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-left hover:bg-slate-50" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                   <span className="w-16"><StatusBadge status={r.outcome} /></span>
-                  <span className="flex-1 min-w-0">
+                  <span className="min-w-0 flex-1 @max-2xl:basis-[calc(100%-5rem)]">
                     <span className="font-medium text-sm">{r.testName}</span>
                     {r.error && <span className="block text-xs text-red-700 truncate">{r.error}</span>}
                   </span>
-                  <span className="text-xs text-slate-500 whitespace-nowrap">{r.source === 'ci' ? `CI${r.ci?.branch ? ` · ${r.ci.branch}` : ''}${r.ci?.commit ? ` · ${r.ci.commit.slice(0, 7)}` : ''}` : 'Studio'}</span>
+                  <span className="max-w-full truncate text-xs text-slate-500">{r.source === 'ci' ? `CI${r.ci?.branch ? ` · ${r.ci.branch}` : ''}${r.ci?.commit ? ` · ${r.ci.commit.slice(0, 7)}` : ''}` : 'Studio'}</span>
                   {r.heals.length > 0 && <span className="text-3xs px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-800" title="Steps that were healed in this run"><Icon name="heal" /> {r.heals.length} healed</span>}
                   {r.attempts > 1 && <span className="text-3xs text-slate-500">{r.attempts} attempts</span>}
-                  <span className="text-xs text-slate-500 w-16 text-right">{dur(r.durationMs)}</span>
-                  <span className="text-xs text-slate-500 w-24 text-right" title={new Date(r.startedAt).toLocaleString()}>{ago(r.startedAt)}</span>
+                  <span className="text-xs text-slate-500 text-right @2xl:w-16">{dur(r.durationMs)}</span>
+                  <span className="text-xs text-slate-500 text-right @2xl:w-24" title={new Date(r.startedAt).toLocaleString()}>{ago(r.startedAt)}</span>
                 </button>
                 {open === r.id && (
-                  <div className="px-3 pb-3 pl-[5.5rem] space-y-2" data-testid="run-detail">
+                  <div className="px-3 pb-3 @2xl:pl-[5.5rem] space-y-2" data-testid="run-detail">
                     <ol className="text-xs space-y-0.5">
                       {r.steps.map((s) => (
                         <li key={s.index} className={`flex gap-2 ${s.status === 'failed' ? 'text-red-700 font-medium' : 'text-slate-700'}`}>
                           <span className="w-5 text-right text-slate-500">{s.index + 1}</span>
                           <span className="w-14"><StatusBadge status={s.status} /></span>
-                          <span className="flex-1">{s.name}{s.healed ? ' (healed)' : ''}{s.error ? ` · ${s.error}` : ''}</span>
+                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{s.name}{s.healed ? ' (healed)' : ''}{s.error ? ` · ${s.error}` : ''}</span>
                           {s.durationMs !== undefined && <span className="text-slate-500">{dur(s.durationMs)}</span>}
                         </li>
                       ))}
@@ -124,14 +124,14 @@ export function RunsPage({ workspace, refreshKey, onOpenTest }: { workspace: Wor
 /** "In the last 24 hours" counts, each a shortcut to that filter. */
 function Last24h({ counts, onPick }: { counts: RunCounts; onPick: (o: 'failed' | 'flaky' | 'passed') => void }) {
   const tile = (o: 'failed' | 'flaky' | 'passed', label: string, cls: string) => (
-    <button title="Show only these runs" onClick={() => onPick(o)} className={`flex-1 text-left bg-white border rounded-lg px-3 py-2 hover:shadow-sm ${cls}`} data-testid={`last24-${o}`}>
+    <button title="Show only these runs" onClick={() => onPick(o)} className={`flex flex-1 items-baseline gap-2 text-left @lg:block bg-white border rounded-lg px-3 py-2 hover:shadow-sm ${cls}`} data-testid={`last24-${o}`}>
       <div className="text-xl font-semibold">{counts[o]}</div><div className="text-xs text-slate-600">{label}</div>
     </button>
   );
   return (
     <div className="space-y-1">
       <div className="text-xs text-slate-500">Last 24 hours · {counts.total} runs</div>
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2 @lg:flex-row">
         {tile('failed', 'failed: look at these first', 'border-red-200')}
         {tile('flaky', 'flaky: passed only on a retry', 'border-amber-200')}
         {tile('passed', 'passed', 'border-emerald-200')}

@@ -66,14 +66,14 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
       {error && <div role="alert" className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</div>}
 
       <section className="card p-4 space-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-medium text-slate-800 mr-auto">Agents under test</h2>
           {owner && <Btn title="Connect a chat agent to test" variant="primary" data-testid="add-agent" onClick={() => setEditTarget('new')}>+ Add agent</Btn>}
         </div>
         {data && !data.targets.length && <p className="text-sm text-slate-500">No agents yet. {owner ? 'Add one: a Copilot Studio agent (Direct Line secret or token endpoint), an OpenAI-compatible endpoint, or any JSON chat API.' : 'A workspace owner adds them.'}</p>}
         <ul className="divide-y divide-slate-100">
           {data?.targets.map((t) => (
-            <li key={t.id} className="flex items-center gap-2 py-1.5 text-sm" data-testid="agent-row">
+            <li key={t.id} className="flex flex-wrap items-center gap-2 py-1.5 text-sm" data-testid="agent-row">
               <span className="font-medium">{t.name}</span>
               <span className="text-xs text-slate-500">{KIND[t.kind]}{t.hasSecret ? ` · secret ${t.secretHint ?? 'saved'}` : ''}</span>
               <span className="flex-1" />
@@ -86,13 +86,13 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
       </section>
 
       <section className="card p-4 space-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-medium text-slate-800 mr-auto">Test suites (golden sets)</h2>
           {canEdit && <Btn data-testid="new-redteam" title="Prompt injection, private data, harmful help, abuse, bias and hallucination checks for this agent" onClick={() => setRedTeam(true)}><Icon name="shield" /> Red-team suite</Btn>}
           {canEdit && <Btn title="Write questions and the answers you expect" variant="primary" data-testid="new-suite" onClick={() => setEditSuite('new')}>+ New suite</Btn>}
         </div>
         {data && !data.suites.length && <p className="text-sm text-slate-500">No suites yet. A suite is a list of conversations with what each reply must say and do. Start from the example, or import a spreadsheet of questions and expected answers (CSV).</p>}
-        <table className="w-full text-sm">
+        <div className="table-scroll"><table className="w-full text-sm">
           <tbody>
             {data?.suites.map((s) => (
               <tr key={s.id} className="border-t border-slate-100" data-testid="suite-row">
@@ -106,17 +106,17 @@ export function AgentsPage({ workspace }: { workspace: Workspace }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </section>
 
       <section className="card p-4 space-y-2">
         <h2 className="font-medium text-slate-800">Recent runs</h2>
         {data && !data.runs.length && <p className="text-sm text-slate-500">No runs yet.</p>}
-        <table className="w-full text-sm">
+        <div className="table-scroll"><table className="w-full text-sm">
           <tbody>
             {data?.runs.map((r) => <RunRow key={r.id} r={r} onOpen={() => setOpenRun(r.id)} onCancel={canEdit && r.status === 'running' ? () => act(agentsApi.cancel(workspace.id, r.id)) : undefined} />)}
           </tbody>
-        </table>
+        </table></div>
       </section>
 
       {editTarget && <TargetDialog ws={workspace.id} target={editTarget === 'new' ? null : editTarget} onClose={() => setEditTarget(null)} onSaved={() => { setEditTarget(null); reload(); }} />}
@@ -180,7 +180,7 @@ function TargetDialog({ ws, target, onClose, onSaved }: { ws: string; target: Pu
       {f.kind === 'http' && <>
         <Field title="Where the agent answers" label="URL (POST)"><input className={input} value={f.http?.url ?? ''} onChange={(e) => set({ http: { ...f.http!, url: e.target.value } })} /></Field>
         <Field title={"What is sent. {{message}} becomes the question"} label='Body template ({{message}}, {{conversationId}}, "{{history}}")'><textarea className={`${input} font-mono`} rows={3} value={f.http?.bodyTemplate ?? '{"message": "{{message}}", "sessionId": "{{conversationId}}"}'} onChange={(e) => set({ http: { ...f.http!, bodyTemplate: e.target.value } })} /></Field>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
           {(['text', 'citations', 'topic', 'variables', 'tools', 'conversationId'] as const).map((k) => (
             <Field title="Where this is in the agent's answer" key={k} label={`Path of ${k}${k === 'text' ? ' (required)' : ''}`}><input className={input} value={f.http?.paths?.[k] ?? ''} onChange={(e) => set({ http: { ...f.http!, paths: { ...(f.http?.paths ?? { text: '' }), [k]: e.target.value } } })} placeholder={k === 'text' ? 'answer' : ''} /></Field>
           ))}
@@ -262,7 +262,7 @@ function SuiteDialog({ ws, suite, targets, onClose, onSaved }: { ws: string; sui
       <Field title="The agent that is asked when nobody picks another" label="Default agent">
         <select className={input} value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">Pick when running</option>{targets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
       </Field>
-      <div className="flex items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
         <Btn title="Fill in a complete example to change" data-testid="suite-example" onClick={() => void example()}>Start from the HR example</Btn>
         <label title="Load questions and answers from a spreadsheet file" className="btn btn-plain cursor-pointer">Import a CSV golden set<input type="file" accept=".csv,text/csv" className="hidden" data-testid="suite-csv" onChange={(e) => { const file = e.target.files?.[0]; if (file) void file.text().then(setCsv); }} /></label>
         <span className="text-slate-500">columns: question, expected, must_contain, must_not_contain, topic, source, category</span>
@@ -342,7 +342,7 @@ function RunDetail({ ws, id, onClose }: { ws: string; id: string; onClose: () =>
           {Object.entries(s.scores).slice(0, 4).map(([k, v]) => <Tile key={k} label={SCORE_LABEL[k] ?? k} value={pct(v?.avg)} sub={`${v?.passed}/${v?.n} checks`} />)}
         </div>
         {s.jury && <p className="text-xs text-slate-600" data-testid="agent-jury-summary">Judged by a jury{s.judge ? ` (${s.judge})` : ''}: {s.jury.checks} verdicts, {s.jury.unanimous} unanimous, {s.jury.escalated} sent to the chair, <span className={s.jury.needsReview ? 'text-amber-800 font-medium' : ''}>{s.jury.needsReview} held for a person</span>, {s.jury.calls} model calls{s.jury.overBudget ? `; ${s.jury.overBudget} scored by one judge after the call budget ran out` : ''}.</p>}
-        {Object.keys(s.categories).length > 1 && <table className="w-full text-xs" data-testid="agent-categories"><tbody>{Object.entries(s.categories).map(([k, v]) => <tr key={k} className="border-t border-slate-100"><td className="py-0.5 capitalize">{k}</td><td className={v.passed === v.total ? 'text-green-800' : 'text-red-700'}>{v.passed}/{v.total} passed</td></tr>)}</tbody></table>}
+        {Object.keys(s.categories).length > 1 && <div className="table-scroll"><table className="w-full text-xs" data-testid="agent-categories"><tbody>{Object.entries(s.categories).map(([k, v]) => <tr key={k} className="border-t border-slate-100"><td className="py-0.5 capitalize">{k}</td><td className={v.passed === v.total ? 'text-green-800' : 'text-red-700'}>{v.passed}/{v.total} passed</td></tr>)}</tbody></table></div>}
         {s.gates.length > 0 && <ul className="text-xs space-y-0.5" data-testid="agent-gates">{s.gates.map((g) => <li key={g.name} className={g.ok ? 'text-green-800' : 'text-red-700'}>{g.ok ? '✓' : '✗'} {g.name}: {g.name.includes('time') ? `${g.actual} (max ${g.threshold})` : `${pct(g.actual)} (needs ${pct(g.threshold)})`}</li>)}</ul>}
         <div className="space-y-2">{run.cases.map((c) => <CaseView key={c.caseId} c={c} />)}</div>
         {run.status === 'running' && <p className="text-xs text-slate-500">Still running… cases appear as they finish.</p>}

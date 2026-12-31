@@ -135,7 +135,7 @@ function ExtractBox({ tests, draft, onDone, onError }: { tests: TestListItem[]; 
         }}>Make shared steps</Btn>
       </div>
       {t && (
-        <ol className="text-xs text-slate-600 list-decimal pl-5 max-h-40 overflow-auto">
+        <ol className="text-xs text-slate-600 list-decimal pl-5 max-h-40 overflow-auto [overflow-wrap:anywhere]">
           {t.actions.map((a, i) => <li key={a.id} className={i + 1 >= from && i + 1 <= to ? 'text-indigo-700 font-medium' : ''}>{a.name || describeAction(a)}</li>)}
         </ol>
       )}

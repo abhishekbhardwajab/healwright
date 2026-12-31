@@ -113,9 +113,23 @@ themes (WCAG AA).
 4. Pointing at something never moves its neighbours.
 5. Anything that floats is drawn on `body` (`createPortal`), so a scrolling
    panel cannot cut it off.
+6. A dialog is a `Modal` and a menu a `MenuButton`. Both sit in the same stack
+   (`web/src/layers.ts`): Escape closes only what is on top, a dialog keeps the
+   focus and gives it back, and a dialog somebody typed in asks once before it
+   closes. Do not add another `keydown` listener for Escape.
+7. A form in two columns is `grid-cols-1 @md:grid-cols-2`: pages and dialogs are
+   containers, so it becomes one column on a phone.
+8. A table with several columns goes in a `.table-scroll`, so on a phone the
+   table scrolls and not the page. A list people act on, such as Tests, stacks
+   its rows instead.
+9. What shows on hover must also show on a tap and with Tab.
 
-`tests/ui-layout.spec.ts` opens every page at 1440, 1280, 1024 and 800 pixels
-wide and fails when two controls overlap or a page scrolls sideways. Add a new
+The menu is beside the page from 1100px, a strip of icons that opens over the
+page below that, and behind a button in the top bar on a phone (under 640px).
+
+`tests/ui-layout.spec.ts` opens every page at seven sizes, from 1440 pixels
+wide down to a phone of 320, and fails when two controls overlap, a page scrolls
+sideways or words are squeezed into a tower. Add a new
 page to its list.
 
 ## Sources

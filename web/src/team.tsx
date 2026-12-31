@@ -5,6 +5,7 @@ import type { Action } from '@model/actions';
 import { describeAction } from '@model/actions';
 import { teamApi, type ActivityEvent, type ApiToken, type Comment, type Me, type Member, type PublicUser, type Role, type Workspace } from './api';
 import { Btn, Field, Modal } from './panels';
+import { MenuButton, MenuItem } from './nav';
 
 const ago = (ts: number) => {
   const s = Math.round((Date.now() - ts) / 1000);
@@ -140,23 +141,23 @@ export function WorkspaceSwitcher({ workspaces, current, onChange, onCreate }: {
 }
 
 export function UserMenu({ me, onOpen, onSimple, onSignOut }: { me: Me; /** Left out in the simple view, which has no team settings. */ onOpen?: (what: 'team' | 'people' | 'tokens') => void; onSimple?: () => void; onSignOut: () => void }) {
-  const [open, setOpen] = useState(false);
   if (!me.user) return null;
-  const item = (label: string, title: string, fn: () => void, testid?: string) => <button title={title} data-testid={testid} className="block w-full rounded-md text-left px-2.5 py-1.5 text-xs hover:bg-slate-100" onClick={() => { setOpen(false); fn(); }}>{label}</button>;
+  const { user, mode } = me;
   return (
-    <div className="relative">
-      <button title="Your account, your tokens and the simple view" data-testid="user-menu" className="btn btn-sm max-w-48 text-slate-700 hover:bg-slate-200/50" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-3xs font-medium text-white">{me.user.name.trim().charAt(0).toUpperCase()}</span><span className="truncate">{me.user.name}</span><Icon name="chevron" className="text-slate-500" /></button>
-      {open && (
-        <div className="absolute right-0 mt-1 w-52 bg-white rounded-lg shadow-float z-40 p-1">
+    <MenuButton label="Account" title="Your account, your tokens and the simple view" testid="user-menu" className="btn btn-sm max-w-48 text-slate-700 hover:bg-slate-200/50"
+      face={<><span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-900 text-3xs font-medium text-white">{user.name.trim().charAt(0).toUpperCase()}</span><span className="truncate max-sm:sr-only">{user.name}</span><Icon name="chevron" className="text-slate-500" /></>}>
+      {(close) => {
+        const item = (label: string, title: string, fn: () => void, testid: string) => <MenuItem title={title} testid={testid} onClick={() => { close(); fn(); }}>{label}</MenuItem>;
+        return <>
           {onSimple && item('Use the simple view', 'Plain words and big buttons, for people who do not build tests', onSimple, 'menu-simple')}
-          {onOpen && me.mode !== 'none' && item('Workspace members', 'Who can use this workspace, and what they may do', () => onOpen('team'), 'menu-team')}
-          {onOpen && me.mode !== 'none' && me.user.admin && item('People (admin)', 'Invite people to this studio or switch off their access', () => onOpen('people'), 'menu-people')}
-          {onOpen && me.mode !== 'none' && item('API tokens for CI', 'Keys that let your build system send results here', () => onOpen('tokens'), 'menu-tokens')}
-          {me.mode === 'none' && <p className="px-3 py-1.5 text-2xs text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local (accounts) or AUTH_MODE=sso (Google, Microsoft, OIDC) to work as a team.</p>}
-          {(me.mode === 'local' || me.mode === 'sso') && item('Sign out', 'Leave the studio on this computer', onSignOut, 'menu-signout')}
-        </div>
-      )}
-    </div>
+          {onOpen && mode !== 'none' && item('Workspace members', 'Who can use this workspace, and what they may do', () => onOpen('team'), 'menu-team')}
+          {onOpen && mode !== 'none' && user.admin && item('People (admin)', 'Invite people to this studio or switch off their access', () => onOpen('people'), 'menu-people')}
+          {onOpen && mode !== 'none' && item('API tokens for CI', 'Keys that let your build system send results here', () => onOpen('tokens'), 'menu-tokens')}
+          {mode === 'none' && <p className="max-w-52 px-2.5 py-1.5 text-2xs text-slate-500">Single-user mode. Start the studio with AUTH_MODE=local (accounts) or AUTH_MODE=sso (Google, Microsoft, OIDC) to work as a team.</p>}
+          {(mode === 'local' || mode === 'sso') && item('Sign out', 'Leave the studio on this computer', onSignOut, 'menu-signout')}
+        </>;
+      }}
+    </MenuButton>
   );
 }
 
@@ -181,7 +182,7 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
           <Btn title="Change the name for everyone" disabled={name.trim() === workspace.name || !name.trim()} onClick={act(() => teamApi.renameWorkspace(workspace.id, name.trim()))}>Rename</Btn>
         </div>
       )}
-      <table className="w-full text-sm" data-testid="members">
+      <div className="table-scroll"><table className="w-full text-sm" data-testid="members">
         <tbody>
           {members.map((m) => (
             <tr key={m.userId} className="border-t border-slate-100">
@@ -200,7 +201,7 @@ export function TeamModal({ workspace, me, onClose, onChanged }: { workspace: Wo
           ))}
           {!members.length && <tr><td className="text-xs text-slate-500 py-2">No members yet. Administrators can always open every workspace.</td></tr>}
         </tbody>
-      </table>
+      </table></div>
       {owner && (
         <form className="flex gap-2 items-end" onSubmit={(e) => { e.preventDefault(); void act(async () => { await teamApi.addMember(workspace.id, email, role); setEmail(''); })(); }}>
           <Field title="The address this person signs in with" label="Add by email"><input data-testid="member-email" className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
@@ -234,7 +235,7 @@ export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
   const showLink = (path?: string) => setLink(path ? `${location.origin}${path}` : null);
   return (
     <Modal title="People" onClose={onClose}>
-      <table className="w-full text-sm" data-testid="people">
+      <div className="table-scroll"><table className="w-full text-sm" data-testid="people">
         <tbody>
           {users.map((u) => (
             <tr key={u.id} className="border-t border-slate-100">
@@ -246,7 +247,7 @@ export function PeopleModal({ me, onClose }: { me: Me; onClose: () => void }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
       <form className="grid grid-cols-[1fr_1fr_auto_auto] gap-2 items-end" onSubmit={(e) => { e.preventDefault(); void act(async () => { const r = await teamApi.addUser(name || email.split('@')[0], email, admin); showLink(r.invitePath); setName(''); setEmail(''); setAdmin(false); })(); }}>
         <Field title="How this person appears next to tests and comments" label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field title="They sign in with this address" label="Email"><input data-testid="person-email" className="inp" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>

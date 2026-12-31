@@ -98,7 +98,7 @@ export function AiModelPage({ workspace, onChanged }: { workspace: { id: string;
             </div>
 
             {mode === 'custom' && info && (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
                 <Field title="The company or server that runs the model" label="Provider">
                   <select className="inp" data-testid="ai-provider" value={form.provider} onChange={(e) => { set({ provider: e.target.value as AiProviderId, baseUrl: undefined, apiVersion: undefined, region: undefined }); setSecrets({}); /* a key typed for one vendor never goes to another */ }}>
                     {view.providers.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}

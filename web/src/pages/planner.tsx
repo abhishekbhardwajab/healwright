@@ -125,7 +125,7 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
               <button title={{ file: 'Read a file from your computer', confluence: 'Read a page from your Confluence', paste: 'Type or paste the text yourself' }[m]} key={m} onClick={() => setMode(m)} aria-pressed={mode === m} data-testid={`doc-mode-${m}`}
                 className={`text-xs px-2 py-1 rounded-md border ${mode === m ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white border-slate-300'}`}>{l}</button>
             ))}
-            <label title="Tells the planner how to read the document" className="ml-auto text-xs text-slate-600 flex items-center gap-1">What is it?
+            <label title="Tells the planner how to read the document" className="ml-auto flex max-w-full flex-wrap items-center gap-1 text-xs text-slate-600">What is it?
               <select className="inp !w-auto" aria-label="Document type" value={kind} onChange={(e) => setKind(e.target.value as DocKind)}>
                 {Object.entries(DOC_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
@@ -140,7 +140,7 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
             </label>
           )}
           {mode === 'confluence' && (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
               <Field title="Copy it from the address bar in Confluence" label="Page URL"><input className="inp" data-testid="cf-url" placeholder="https://your-site.atlassian.net/wiki/spaces/ENG/pages/123456/Checkout+spec" value={cf.url} onChange={(e) => setCf({ ...cf, url: e.target.value })} /></Field>
               <Field title="The Atlassian account the token belongs to" label="Atlassian email (Cloud; leave empty for a Data Center personal token)"><input className="inp" data-testid="cf-email" value={cf.email} onChange={(e) => setCf({ ...cf, email: e.target.value })} /></Field>
               <Field title="Made in your Atlassian account settings" label="API token / personal access token (used once, not stored)"><input className="inp" type="password" data-testid="cf-token" value={cf.token} onChange={(e) => setCf({ ...cf, token: e.target.value })} /></Field>
@@ -170,9 +170,9 @@ function DocsTab({ ws, data, canEdit, reload, onError, onPlan }: { ws: string; d
         <div className="card divide-y divide-slate-100" data-testid="docs-list">
           {data.docs.map((d) => (
             <div key={d.id} data-testid="doc-row">
-              <div className="flex items-center gap-3 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
                 <span aria-hidden><Icon name={ORIGIN_ICON[d.origin] ?? 'text'} /></span>
-                <button title="Show what was found in this document" className="flex-1 min-w-0 text-left" onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>
+                <button title="Show what was found in this document" className="flex-1 basis-52 min-w-0 text-left" onClick={() => setOpen(open === d.id ? null : d.id)} aria-expanded={open === d.id}>
                   <span className="font-medium text-sm">{d.title}</span>
                   <span className="block text-xs text-slate-500 truncate">{d.preview.replace(/\n+/g, ' · ')}</span>
                 </button>
@@ -196,7 +196,7 @@ function DocDetail({ ws, doc }: { ws: string; doc: SourceDocSummary }) {
   useEffect(() => { void plannerApi.doc(ws, doc.id).then(setD).catch(() => {}); }, [ws, doc.id]);
   if (!d) return <div className="px-10 pb-3 text-xs text-slate-500">Reading…</div>;
   return (
-    <div className="px-10 pb-3 grid grid-cols-2 gap-4 text-xs" data-testid="doc-detail">
+    <div className="px-3 @xl:px-10 pb-3 grid grid-cols-1 @md:grid-cols-2 gap-4 text-xs" data-testid="doc-detail">
       <div>
         <div className="font-semibold text-slate-700 mb-1">Testable statements ({d.requirements.length})</div>
         <ul className="space-y-1 max-h-64 overflow-auto">
@@ -226,7 +226,7 @@ function KnowledgeTab({ ws, packs, canEdit, reload, onError }: { ws: string; pac
   return (
     <div className="space-y-3">
       <p className="text-sm text-slate-600">What an experienced tester already knows about each kind of system: its workflows, rules, regulations, typical risks and the cases every such system needs. Picked packs are added to the plan, so the standard checks are not forgotten when the spec is silent.</p>
-      <div className="grid grid-cols-3 gap-3" data-testid="packs">
+      <div className="grid grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3 gap-3" data-testid="packs">
         {packs.map((p) => (
           <button title="See what healwright knows about this kind of system" key={p.id} data-testid="pack-card" onClick={() => setOpen(p)} className="text-left card p-4 hover:border-indigo-300 space-y-1">
             <div className="flex items-center gap-2"><span className="text-xl" aria-hidden>{p.icon}</span><span className="font-medium text-sm">{p.name}</span>{!p.builtIn && <span className="ml-auto text-3xs px-1.5 rounded-md bg-indigo-100 text-indigo-800">custom</span>}</div>
@@ -239,13 +239,13 @@ function KnowledgeTab({ ws, packs, canEdit, reload, onError }: { ws: string; pac
       {open && (
         <Modal title={`${open.icon} ${open.name}`} onClose={() => setOpen(null)}>
           <p className="text-sm text-slate-600">{open.summary}</p>
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-3 text-xs">
             {([['Workflows', open.workflows], ['Business rules', open.rules], ['Regulations and standards', open.regulations], ['Limits to probe', open.boundaries], ['Entities', open.entities]] as const).map(([h, xs]) => xs.length > 0 && (
               <div key={h}><div className="font-semibold text-slate-700">{h}</div><ul className="list-disc pl-4">{xs.map((x) => <li key={x}>{x}</li>)}</ul></div>
             ))}
           </div>
           <div className="text-xs"><div className="font-semibold text-slate-700">Typical risks</div>
-            <table className="w-full"><tbody>{open.risks.map((r) => <tr key={r.area + r.description} className="border-t border-slate-100"><td className="py-1 pr-2 font-medium">{r.area}</td><td className="pr-2">{r.description}</td><td className="whitespace-nowrap text-slate-500">L{r.likelihood} × I{r.impact}</td></tr>)}</tbody></table>
+            <div className="table-scroll"><table className="w-full"><tbody>{open.risks.map((r) => <tr key={r.area + r.description} className="border-t border-slate-100"><td className="py-1 pr-2 font-medium">{r.area}</td><td className="pr-2">{r.description}</td><td className="whitespace-nowrap text-slate-500">L{r.likelihood} × I{r.impact}</td></tr>)}</tbody></table></div>
           </div>
           <div className="text-xs"><div className="font-semibold text-slate-700">Standard cases</div>
             <ul className="space-y-0.5">{open.cases.map((c) => <li key={c.title} className="flex gap-2 items-center"><TypeBadge type={c.type} />{c.title}</li>)}</ul>
@@ -287,7 +287,7 @@ function PackEditor({ ws, pack, onClose, onSaved, onError }: { ws: string; pack:
         <Field title="The kind of system this describes" label="Name"><input className="inp" data-testid="pack-name" value={f.name} onChange={set('name')} placeholder="e.g. Insurance claims" /></Field>
       </div>
       <Field title="One sentence for the list" label="Summary"><input className="inp" value={f.summary} onChange={set('summary')} /></Field>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
         <Field title="What people do with the system, one per line" label="Workflows (one per line)"><textarea className="inp h-20" data-testid="pack-workflows" value={f.workflows} onChange={set('workflows')} /></Field>
         <Field title="What must always be true, one per line" label="Business rules (one per line)"><textarea className="inp h-20" value={f.rules} onChange={set('rules')} /></Field>
         <Field title="Laws and standards it has to follow, one per line" label="Regulations / standards"><textarea className="inp h-16" value={f.regulations} onChange={set('regulations')} /></Field>
@@ -329,7 +329,7 @@ function NewPlanForm({ ws, data, onCancel, onCreated, onError }: { ws: string; d
   };
   return (
     <div className="card p-4 space-y-4" data-testid="new-plan-form">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-3">
         <Field title="What your team sees in the list of plans" label="Plan name"><input className="inp" data-testid="plan-name" placeholder="e.g. Release 4.2 test plan" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field title="The version this plan is for" label="Release / sprint (optional)"><input className="inp" value={f.release} onChange={(e) => setF({ ...f, release: e.target.value })} /></Field>
         <Field title="What to test more than the rest" label="What is this round of testing about? (focus)"><input className="inp" data-testid="plan-focus" placeholder="e.g. Split shipments and partial refunds" value={f.focus} onChange={(e) => setF({ ...f, focus: e.target.value })} /></Field>
@@ -477,7 +477,7 @@ function PlanDetail({ ws, plan, setPlan, canEdit, onOpenTest, onTestsChanged, on
         </div>
       )}
       {view === 'strategy' && (
-        <div className="card p-4 grid grid-cols-2 gap-4 text-sm" data-testid="plan-strategy">
+        <div className="card p-4 grid grid-cols-1 @md:grid-cols-2 gap-4 text-sm" data-testid="plan-strategy">
           <div><h4 className="font-medium text-xs text-slate-500 uppercase">In scope</h4><ul className="list-disc pl-5">{plan.scope.inScope.map((s) => <li key={s}>{s}</li>)}</ul></div>
           <div><h4 className="font-medium text-xs text-slate-500 uppercase">Out of scope</h4><ul className="list-disc pl-5">{plan.scope.outOfScope.map((s) => <li key={s}>{s}</li>)}</ul></div>
           <div className="col-span-2"><h4 className="font-medium text-xs text-slate-500 uppercase">Approach</h4><p>{plan.strategy.approach}</p></div>
@@ -545,8 +545,8 @@ function CasesView({ ws, plan, canEdit, refresh, onOpenTest, onTestsChanged, onE
                   {c.objective && c.objective !== c.title && <p className="text-slate-600">{c.objective}</p>}
                   {c.preconditions.length > 0 && <div className="text-xs"><b>Preconditions:</b> {c.preconditions.join(' · ')}</div>}
                   {c.steps.length > 0 && (
-                    <table className="w-full text-xs border border-slate-200"><thead className="bg-slate-50"><tr><th className="w-6 p-1">#</th><th className="text-left p-1">Action</th><th className="text-left p-1">Expected result</th></tr></thead>
-                      <tbody>{c.steps.map((s, i) => <tr key={i} className="border-t border-slate-100 align-top"><td className="p-1 text-center text-slate-500">{i + 1}</td><td className="p-1">{s.action}</td><td className="p-1">{s.expected}</td></tr>)}</tbody></table>
+                    <div className="table-scroll"><table className="w-full text-xs border border-slate-200"><thead className="bg-slate-50"><tr><th className="w-6 p-1">#</th><th className="text-left p-1">Action</th><th className="text-left p-1">Expected result</th></tr></thead>
+                      <tbody>{c.steps.map((s, i) => <tr key={i} className="border-t border-slate-100 align-top"><td className="p-1 text-center text-slate-500">{i + 1}</td><td className="p-1">{s.action}</td><td className="p-1">{s.expected}</td></tr>)}</tbody></table></div>
                   )}
                   {c.testData && <div className="text-xs"><b>Test data:</b> <span className="font-mono">{c.testData}</span></div>}
                   <div className="text-2xs text-slate-500">{c.requirementIds.length > 0 && <>Requirements: {c.requirementIds.map((id) => <span key={id} title={plan.requirements.find((r) => r.id === id)?.text} className="underline decoration-dotted mr-1">{id}</span>)} </>}{c.tags.length > 0 && <>Tags: {c.tags.join(', ')}</>}</div>

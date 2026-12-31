@@ -109,7 +109,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
               <Tile label="Flaky tests" value={String(s.flakyTests)} sub={`${s.flaky} run(s) passed on retry`} testId="kpi-flaky" />
               <Tile label="Self-heals" value={String(s.heals.total)} sub={`${s.heals.accepted} accepted (${s.heals.auto} auto) · ${s.heals.rejected} rejected · ${s.heals.pending} to review`} testId="kpi-heals" />
               <Tile label="Time saved" value={hours(s.minutesSaved)} testId="kpi-saved"
-                sub={<span>{s.heals.accepted} fixes × <input title="How long fixing a broken step by hand takes you. Used for the time saved" aria-label="Minutes saved per fix" data-testid="minutes-per-heal" type="number" min={0} max={480} className="w-10 border-b border-slate-300 text-center bg-transparent" value={minutes ?? s.minutesPerHeal}
+                sub={<span>{s.heals.accepted} fixes × <input title="How long fixing a broken step by hand takes you. Used for the time saved" aria-label="Minutes saved per fix" data-testid="minutes-per-heal" type="number" min={0} max={480} className="w-12 border-b border-slate-300 text-center bg-transparent" value={minutes ?? s.minutesPerHeal}
                   onChange={(e) => { const v = Math.max(0, Math.min(480, Number(e.target.value) || 0)); setMinutes(v); localStorage.setItem('minutesPerHeal', String(v)); }} /> min each</span>} />
             </div>
 
@@ -124,7 +124,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
 
             {data.browsers && data.browsers.length > 1 && (
               <Card title="By browser" subtitle="Pass rate per engine. A test that fails in one browser only points at a browser-specific bug.">
-                <table className="w-full text-sm" data-testid="browser-table">
+                <div className="table-scroll"><table className="w-full text-sm" data-testid="browser-table">
                   <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Browser</th><th>Pass rate</th><th className="text-right">Runs</th><th className="text-right">Tests</th><th className="text-right">Passed</th><th className="text-right">Flaky</th><th className="text-right">Failed</th></tr></thead>
                   <tbody>
                     {data.browsers.map((b) => (
@@ -139,13 +139,13 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               </Card>
             )}
 
             <Card title="Flaky tests" subtitle="Tests that passed only on retry, flipped between pass and fail, or both passed and failed on the same commit">
               {data.flaky.length === 0 ? <p className="text-sm text-slate-500">No flaky behaviour in this period.</p> : (
-                <table className="w-full text-sm" data-testid="flaky-table">
+                <div className="table-scroll"><table className="w-full text-sm" data-testid="flaky-table">
                   <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Test</th><th>Flakiness</th><th className="text-right">Runs</th><th className="text-right">Retry passes</th><th className="text-right">Flips</th><th className="text-right">Mixed commits</th><th className="text-right">Pass rate</th><th className="text-right">Last run</th>{canUpload && <th className="text-right">Quarantine</th>}</tr></thead>
                   <tbody>
                     {data.flaky.map((f) => (
@@ -170,13 +170,13 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               )}
             </Card>
 
             {!!data.quarantined?.length && (
               <Card title="Quarantined tests" subtitle="Known-flaky tests that still run and report, but whose failures do not fail CI builds or send alerts. Fix them, then release them.">
-                <table className="w-full text-sm" data-testid="quarantine-table">
+                <div className="table-scroll"><table className="w-full text-sm" data-testid="quarantine-table">
                   <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">Test</th><th>Reason</th><th className="text-right">Since</th>{canUpload && <th />}</tr></thead>
                   <tbody>
                     {data.quarantined.map((q) => (
@@ -188,7 +188,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               </Card>
             )}
 
@@ -215,7 +215,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
 
             {data.recentCiRuns.length > 0 && (
               <Card title="Recent CI uploads">
-                <table className="w-full text-sm" data-testid="ci-runs">
+                <div className="table-scroll"><table className="w-full text-sm" data-testid="ci-runs">
                   <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1">When</th><th>Provider</th><th>Branch</th><th>Commit</th><th className="text-right">Passed</th><th className="text-right">Flaky</th><th className="text-right">Failed</th><th /></tr></thead>
                   <tbody>
                     {data.recentCiRuns.map((b) => (
@@ -231,7 +231,7 @@ export function Dashboard({ workspace, refreshKey, onOpenTest, onClose }: {
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               </Card>
             )}
           </>
@@ -252,7 +252,7 @@ function FailureCauses({ causes }: { causes: Insights['causes']; onOpen: (id: st
           </span>
         ))}
       </div>
-      <table className="w-full text-sm table-fixed">
+      <div className="table-scroll"><table className="w-full text-sm table-fixed">
         <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1 w-40">Kind</th><th>Likely cause</th><th className="text-right w-16">Tests</th><th className="text-right w-16">Runs</th><th className="text-right w-32">Last seen</th></tr></thead>
         <tbody>
           {causes.top.map((c) => (
@@ -265,7 +265,7 @@ function FailureCauses({ causes }: { causes: Insights['causes']; onOpen: (id: st
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }
@@ -307,7 +307,7 @@ function Delta({ v }: { v: number }) {
 
 function Card({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
   return (
-    <section className="card p-4 space-y-2">
+    <section className="card min-w-0 p-4 space-y-2">
       <div><h2 className="text-sm font-semibold text-slate-800">{title}</h2>{subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}</div>
       {children}
     </section>
@@ -335,7 +335,7 @@ function TestLink({ id, name, onOpen }: { id: string; name: string; onOpen: (id:
 function StepTable({ rows, kind, onOpen }: { rows: StepStat[]; kind: 'failing' | 'slow'; onOpen: (id: string) => void }) {
   if (!rows.length) return <p className="text-sm text-slate-500">{kind === 'failing' ? 'No step failures in this period.' : 'No step timings yet.'}</p>;
   return (
-    <table className="w-full text-sm table-fixed" data-testid={kind === 'failing' ? 'failing-steps' : 'slow-steps'}>
+    <div className="table-scroll"><table className="w-full text-sm table-fixed" data-testid={kind === 'failing' ? 'failing-steps' : 'slow-steps'}>
       <thead><tr className="text-left text-xs text-slate-500 border-b"><th className="py-1 w-[55%]">Step</th>{kind === 'failing' ? <><th className="text-right">Failures</th><th className="text-right">Rate</th></> : <><th className="text-right">p95</th><th className="text-right">Avg</th></>}<th className="text-right">Runs</th></tr></thead>
       <tbody>
         {rows.map((r) => (
@@ -352,7 +352,7 @@ function StepTable({ rows, kind, onOpen }: { rows: StepStat[]; kind: 'failing' |
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -407,9 +407,9 @@ function TrendTable({ trend }: { trend: DayBucket[] }) {
   return (
     <details className="text-xs">
       <summary title="The numbers behind the chart" className="cursor-pointer text-slate-500">Show as table</summary>
-      <table className="w-full mt-1"><thead><tr className="text-left text-slate-500"><th>Day</th><th className="text-right">Runs</th><th className="text-right">Passed</th><th className="text-right">Flaky</th><th className="text-right">Failed</th><th className="text-right">Pass rate</th></tr></thead>
+      <div className="table-scroll"><table className="w-full mt-1"><thead><tr className="text-left text-slate-500"><th>Day</th><th className="text-right">Runs</th><th className="text-right">Passed</th><th className="text-right">Flaky</th><th className="text-right">Failed</th><th className="text-right">Pass rate</th></tr></thead>
         <tbody>{trend.filter((b) => b.runs).map((b) => <tr key={b.day}><td>{dayLabel(b.day)}</td><td className="text-right">{b.runs}</td><td className="text-right">{b.passed}</td><td className="text-right">{b.flaky}</td><td className="text-right">{b.failed}</td><td className="text-right">{pct(b.passRate)}</td></tr>)}</tbody>
-      </table>
+      </table></div>
     </details>
   );
 }

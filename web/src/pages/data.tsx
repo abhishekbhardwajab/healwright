@@ -261,7 +261,7 @@ function DataSetPanel({ id, version, workspace, canEdit, tests, rowRuns, recordi
         {error && <p role="alert" className="text-xs text-red-700" data-testid="data-set-error"><Icon name="warn" /> {error} <button title="Drop what is not saved and show the table as it is now" className="text-indigo-700 underline" onClick={() => { pending.current = null; void reload(); }}>Show the saved table</button></p>}
         {undo && <p className="text-xs text-slate-600">{undo.what} <button title="Put it back" className="text-indigo-700 underline" data-testid="data-undo" onClick={() => edit(undo.rows)}>Undo</button></p>}
         <div className="overflow-x-auto rounded-md border border-slate-200">
-          <table className="w-full text-xs" data-testid="data-table">
+          <div className="table-scroll"><table className="w-full text-xs" data-testid="data-table">
             <thead className="bg-slate-50">
               <tr>
                 <th className="w-10 px-2 py-1.5 text-right">#</th>
@@ -288,7 +288,7 @@ function DataSetPanel({ id, version, workspace, canEdit, tests, rowRuns, recordi
                 );
               })}
             </tbody>
-          </table>
+          </table></div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {canEdit && <Btn title={rows.length >= ROW_LIMITS.rows ? `A table can have at most ${ROW_LIMITS.rows} rows` : 'Add an empty row at the end'} data-testid="data-add-row" disabled={rows.length >= ROW_LIMITS.rows} onClick={() => { edit([...rows, Object.fromEntries(columns.map((c) => [c, '']))]); setPage(Math.floor(rows.length / PAGE)); }}>Add a row</Btn>}

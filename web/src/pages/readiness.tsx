@@ -64,7 +64,7 @@ function Readiness({ workspace }: { workspace: Workspace }) {
         </div>
       )}
       {data && data.releases.length > 0 && (
-        <div className="table-card"><table className="w-full text-sm" data-testid="releases">
+        <div className="table-card"><table className="w-full min-w-[640px] text-sm" data-testid="releases">
           <thead><tr className="text-left"><th >Release</th><th>Readiness</th><th>Sign-offs</th><th>Status</th><th>Target</th></tr></thead>
           <tbody>
             {data.releases.map((r: ReleaseListItem) => (
@@ -79,7 +79,7 @@ function Readiness({ workspace }: { workspace: Workspace }) {
           </tbody>
         </table></div>
       )}
-      <div className="flex items-center gap-2 text-xs text-slate-500 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 border-t pt-3">
         <span>Audit trail:</span>
         <a title="Every decision as a spreadsheet" className="underline" href={readinessApi.auditUrl(ws, 'csv')}>Download CSV</a>
         <a title="Every decision as data for another system" className="underline" href={readinessApi.auditUrl(ws, 'jsonl')}>JSON lines</a>
@@ -102,7 +102,7 @@ function NewRelease({ ws, onClose, onDone }: { ws: string; onClose: () => void; 
   return (
     <Modal title="New release" onClose={onClose}>
       <Field title="The version you want to ship" label="Name (version, sprint or feature)"><input data-testid="release-name" className="inp" value={name} onChange={(e) => setName(e.target.value)} placeholder="v2.4" /></Field>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
         <Field title="The day you want to ship it" label="Target date"><input type="date" className="inp" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} /></Field>
         <Field title="Only runs in this environment count. Empty counts all" label="Environment (optional: only count runs there)"><input className="inp" value={environment} onChange={(e) => setEnvironment(e.target.value)} placeholder="staging" /></Field>
       </div>
@@ -179,7 +179,7 @@ function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owne
         <div className="grid gap-2 @3xl:grid-cols-2" data-testid="signoffs">
           {r.slots.map((s) => (
             <div key={s.id} className="border rounded-md p-2 text-sm">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{s.role}</span>
                 <span className="text-xs text-slate-500 mr-auto">{s.users.length ? s.users.map((u) => u.name).join(', ') : 'any editor'}</span>
                 {editable && r.canSign.includes(s.id) && <><Btn title="Agree that this version may go out" variant="primary" data-testid={`approve-${s.id}`} onClick={() => setSign({ slot: s, decision: 'approve' })}>Approve</Btn><Btn title="This version must not go out yet" onClick={() => setSign({ slot: s, decision: 'reject' })}>Reject</Btn></>}
@@ -196,7 +196,7 @@ function ReleaseDetail({ ws, id, owner, onBack }: { ws: string; id: string; owne
         <h2 className="text-sm font-semibold text-slate-900 mb-1">Record</h2>
         <ol className="text-xs space-y-1" data-testid="audit">
           {r.audit.slice().reverse().map((a) => (
-            <li key={a.seq} className="flex gap-2"><span className="text-slate-500 w-40 shrink-0">{new Date(a.at).toLocaleString()}</span><span>{a.summary}</span><span className="text-slate-300 font-mono ml-auto" title={`hash ${a.hash}`}>#{a.seq} {a.hash.slice(0, 8)}</span></li>
+            <li key={a.seq} className="flex flex-wrap gap-x-2"><span className="text-slate-500 w-40 shrink-0">{new Date(a.at).toLocaleString()}</span><span>{a.summary}</span><span className="text-slate-300 font-mono ml-auto" title={`hash ${a.hash}`}>#{a.seq} {a.hash.slice(0, 8)}</span></li>
           ))}
         </ol>
       </section>
@@ -328,19 +328,19 @@ function ReportsPanel({ ws, owner, editor }: { ws: string; owner: boolean; edito
       {msg && <p className="text-xs text-slate-600" role="status">{msg}</p>}
       <div className="flex items-center gap-2"><h3 className="text-xs font-semibold text-slate-600 mr-auto">Sent on a schedule</h3>{owner && <Btn title="Send this report by itself, for example every Monday" data-testid="add-digest" onClick={() => setAdding(true)}>+ Schedule a digest</Btn>}</div>
       {schedules.length === 0 ? <p className="text-xs text-slate-500">None yet. Owners can send any audience's digest to Slack, Teams, email or a webhook on a schedule, with a read-only link to the full report.</p> : (
-        <table className="w-full text-xs"><tbody>{schedules.map((s) => (
+        <div className="table-scroll"><table className="w-full text-xs"><tbody>{schedules.map((s) => (
           <tr key={s.id} className="border-t"><td className="py-1">{s.name}</td><td>{AUDIENCE_LABEL[s.audience]}</td><td>{s.when} ({s.timezone})</td><td>{s.integrations.map((i) => i.name).join(', ')}</td>
             <td className="text-slate-500">{s.lastSent ? `${s.lastSent.ok ? '✓' : '✗'} ${new Date(s.lastSent.at).toLocaleString()}: ${s.lastSent.detail}` : 'not sent yet'}</td>
             <td className="text-right space-x-1">{editor && <Btn title="Send the report right away" onClick={() => reportsApi.sendNow(ws, s.id).then((r) => { setMsg(r.ok ? `Sent: ${r.detail}` : `Not sent: ${r.detail}`); setTick((t) => t + 1); }, (e) => setMsg(e.message))}>Send now</Btn>}{owner && <Btn title="Stop sending this report" onClick={() => reportsApi.removeSchedule(ws, s.id).then(() => setTick((t) => t + 1))}>Remove</Btn>}</td></tr>
-        ))}</tbody></table>
+        ))}</tbody></table></div>
       )}
       {editor && links.length > 0 && (
         <>
           <h3 className="text-xs font-semibold text-slate-600">Read-only links</h3>
-          <table className="w-full text-xs" data-testid="share-links"><tbody>{links.slice(0, 30).map((l) => (
+          <div className="table-scroll"><table className="w-full text-xs" data-testid="share-links"><tbody>{links.slice(0, 30).map((l) => (
             <tr key={l.id} className="border-t"><td className="py-1">{l.label}</td><td>{l.createdByName}</td><td>{l.active ? `expires ${new Date(l.expiresAt).toLocaleDateString()}` : l.revokedAt ? 'withdrawn' : 'expired'}</td><td>{l.views} view{l.views === 1 ? '' : 's'}</td>
               <td className="text-right">{l.active && <Btn title="Stop this link from working" onClick={() => reportsApi.revoke(ws, l.id).then(() => setTick((t) => t + 1))}>Withdraw</Btn>}</td></tr>
-          ))}</tbody></table>
+          ))}</tbody></table></div>
         </>
       )}
       {adding && <ScheduleDialog ws={ws} onClose={() => setAdding(false)} onDone={() => { setAdding(false); setTick((t) => t + 1); }} />}
@@ -360,7 +360,7 @@ function ScheduleDialog({ ws, onClose, onDone }: { ws: string; onClose: () => vo
   return (
     <Modal title="Schedule a digest" onClose={onClose}>
       <Field title="What your team calls this report" label="Name"><input className="inp" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 @md:grid-cols-2 @xl:grid-cols-3 gap-2">
         <Field title="Who reads it decides how it is written" label="Audience"><select className="inp" value={audience} onChange={(e) => setAudience(e.target.value as Audience)}>{(Object.keys(AUDIENCE_LABEL) as Audience[]).map((a) => <option key={a} value={a}>{AUDIENCE_LABEL[a]}</option>)}</select></Field>
         <Field title="Minute, hour, day, month and weekday, as cron writes them" label="When (cron)"><input className="inp font-mono" value={cron} onChange={(e) => setCron(e.target.value)} /></Field>
         <Field title="The clock the schedule follows, such as Europe/Paris" label="Time zone"><input className="inp" value={timezone} onChange={(e) => setTimezone(e.target.value)} /></Field>

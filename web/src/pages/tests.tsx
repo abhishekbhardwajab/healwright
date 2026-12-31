@@ -92,8 +92,8 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
           </div>
         ) : (
           <div className="card overflow-hidden">
-            <table className="w-full text-sm" data-testid="tests-table">
-              <thead className="bg-slate-50 text-xs text-slate-500 text-left">
+            <table className="w-full text-sm" data-stacks data-testid="tests-table">
+              <thead className="@max-2xl:hidden bg-slate-50 text-xs text-slate-500 text-left">
                 <tr><th className="px-3 py-2 font-medium">Test</th><th className="px-3 py-2 font-medium">Last result</th><th className="px-3 py-2 font-medium">Last 10 runs</th><th className="px-3 py-2 font-medium">Steps</th><th className="px-3 py-2 font-medium">Updated</th><th className="px-3 py-2" /></tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -101,14 +101,14 @@ export function TestsPage({ workspace, tests, canEdit, refreshKey, onOpen, onNew
                   const l = latest[t.id];
                   const running = started[t.id] && (!l || l.last.startedAt < started[t.id]);
                   return (
-                    <tr key={t.id} className="hover:bg-slate-50" data-testid="test-row">
-                      <td className="px-3 py-2"><button title="Open this test" className="text-indigo-700 hover:underline text-left font-medium" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
+                    <tr key={t.id} className="hover:bg-slate-50 @max-2xl:flex @max-2xl:flex-wrap @max-2xl:items-center @max-2xl:py-1.5" data-testid="test-row">
+                      <td className="px-3 py-2 @max-2xl:w-full"><button title="Open this test" className="text-indigo-700 hover:underline text-left font-medium [overflow-wrap:anywhere]" onClick={() => onOpen(t.id)}>{t.name}</button>{t.quarantine && <span data-testid="row-quarantined" className="ml-1.5 text-2xs px-1.5 rounded-md bg-slate-600 text-white" title={`Quarantined${t.quarantine.reason ? `: ${t.quarantine.reason}` : ''}. It still runs, but its failures do not fail CI builds or send alerts.`}>Quarantined</span>}</td>
                       <td className="px-3 py-2 whitespace-nowrap">{running ? <StatusBadge status="running" /> : l ? <><StatusBadge status={l.last.outcome} /> <span className="text-xs text-slate-500">{ago(l.last.startedAt)} · {l.last.source === 'ci' ? 'CI' : 'studio'}</span></> : <span className="text-xs text-slate-500">never run</span>}</td>
-                      <td className="px-3 py-2"><RunStrip runs={l?.recent ?? []} /></td>
-                      <td className="px-3 py-2 text-slate-600">{t.stepCount}</td>
-                      <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap">{ago(t.updatedAt)}</td>
-                      <td className="px-3 py-2">
-                        <div className="flex gap-1 justify-end">
+                      <td className="px-3 py-2 @max-2xl:hidden"><RunStrip runs={l?.recent ?? []} /></td>
+                      <td className="px-3 py-2 text-slate-600 @max-2xl:hidden">{t.stepCount}</td>
+                      <td className="px-3 py-2 text-xs text-slate-500 whitespace-nowrap @max-2xl:hidden">{ago(t.updatedAt)}</td>
+                      <td className="px-3 py-2 @max-2xl:ml-auto">
+                        <div className="flex gap-1 justify-end @max-2xl:flex-wrap">
                           {confirm === t.id && <>
                             <span className="text-xs text-red-700 self-center">Delete this test?</span>
                             <Btn title="Remove the test for everyone in this workspace" variant="danger" data-testid="row-delete-confirm" onClick={() => { setConfirm(null); void onDelete(t.id).catch((e) => onError(e.message)); }}>Delete</Btn>

@@ -43,7 +43,9 @@ const defaults = () => stopsFor((id) => FEATURES.find((f) => f.id === id)!.defau
 async function checkStop(page: Page, s: TourStop, size: { width: number; height: number }) {
   await expect(page.getByTestId('tour')).toHaveAttribute('data-stop', s.id);
   await expect(page.getByTestId('tour-card').getByRole('heading')).toHaveText(s.title);
-  const wanted = s.targets?.map((t) => `[data-testid="${t}"]`).join(', ') ?? `[data-testid="${s.page === 'dashboard' ? 'dashboard-btn' : `nav-${s.page}`}"]`;
+  // On a phone the menu is folded away, and a stop in it points at the button that opens it.
+  const inMenu = !s.targets || s.targets.some((t) => t === 'alerts-btn' || t === 'members-btn');
+  const wanted = size.width < 640 && inMenu && s.page !== 'simple' ? '[data-testid="nav-open"]' : s.targets?.map((t) => `[data-testid="${t}"]`).join(', ') ?? `[data-testid="${s.page === 'dashboard' ? 'dashboard-btn' : `nav-${s.page}`}"]`;
   // The page may still be loading: wait until the ring sits on the control.
   await expect.poll(() => page.evaluate(([sel, control]) => {
     const ring = document.querySelector('[data-testid="tour-ring"]')?.getBoundingClientRect();
