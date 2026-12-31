@@ -65,5 +65,5 @@ A missing CI variable is a warning, and the steps that need it fail with a clear
 ## Design notes (SaaS-ready)
 
 - Profiles live in the store per workspace (`EnvironmentStore`), so a hosted adapter keeps them in one table keyed by tenant and workspace (`docs/schema.sql`).
-- Secrets are sealed with the tenant's `KeyProvider` (a KMS in a hosted deployment) whether or not `db.json` encryption is on, and the sealed blob carries the environment and workspace ids, so it cannot be copied onto another profile.
+- Secrets are sealed with the tenant's `KeyProvider` (a KMS in a hosted deployment) whether or not the database is encrypted, and the sealed blob carries the environment and workspace ids, so it cannot be copied onto another profile.
 - Live replays inside a recording session run on the page that is open and ignore environments.

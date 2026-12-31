@@ -24,6 +24,7 @@ import { DockerExecutor, LocalProcessExecutor } from '../src/scripts/executor.js
 import { buildMessage, encodeHeader } from '../src/integrations/smtp.js';
 import { FakeSmtp } from './fakeSmtp.js';
 import { TMP, type Server } from './helpers.js';
+import { storedText } from './stored.js';
 
 const PW = 'correct horse battery';
 
@@ -323,7 +324,7 @@ test.describe('script suites through the API', () => {
     // Run folder cleaned up; nothing secret on disk in plain text.
     const runDir = path.join(dataDir, 'script-runs', run.json.id);
     expect(() => readFileSync(path.join(runDir, 'work', 'run.mjs'))).toThrow();
-    expect(readFileSync(path.join(dataDir, 'db.json'), 'utf8')).not.toContain('supersecret');
+    expect(storedText(dataDir)).not.toContain('supersecret');
 
     // History: one record per test, in a batch, so the dashboard and flaky ranking see script runs.
     const hist = (await c.get('/api/workspaces/default/runs?source=ci')).json;

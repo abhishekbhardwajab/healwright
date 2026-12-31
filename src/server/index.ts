@@ -29,7 +29,7 @@ import { listDevices, parseDeviceOverride } from '../mobile/devices.js';
 import { appiumServersForDisplay, isNativeMobile } from '../mobile/appium.js';
 import { allowedWebDriverUrls, checkStudioWebDriverTarget, resolveWebDriverUrl, webDriverServersForDisplay } from '../replay/webdriverTarget.js';
 import { sanitizeTargetFields } from '../mobile/settings.js';
-import { JsonFileStore } from '../store/Store.js';
+import { openStore, storageFromEnv, type StorageKind } from '../store/open.js';
 import { newestFirst, pageOf } from '../store/page.js';
 import { testListItem } from '../model/testList.js';
 import { FileSnapshotStore, type SnapshotStore } from '../visual/store.js';
@@ -180,8 +180,10 @@ export interface ServerConfig {
   maxQueuedExecutions?: number;
   maxQueuedPerWorkspace?: number;
   executionTimeoutMs?: number;
+  /** Where the studio keeps its data: a SQLite database (default) or one JSON file. */
+  storage?: StorageKind;
   /**
-   * Encrypt db.json at rest (AES-256-GCM). Default true. The key comes from
+   * Encrypt the studio's data at rest (AES-256-GCM). Default true. The key comes from
    * `keys`, else DATA_KEY, else a key file created in the data folder.
    */
   encryptAtRest?: boolean;
@@ -442,8 +444,8 @@ export async function startServer(cfg: ServerConfig) {
   const restore = await applyPendingRestore(cfg.dataDir);
   if (restore) console.log(`Restored backup ${restore.restored}.${restore.saved ? ` The data it replaced is in backup ${restore.saved}.` : ''}`);
   const keys = cfg.encryptAtRest === false ? null : cfg.keys ?? new LocalKeyProvider(cfg.dataDir);
-  const store = new JsonFileStore(cfg.dataDir, {
-    keys, scope: cfg.tenant, keepExecutions: cfg.keepRuns ?? keepRunsFromEnv(),
+  const store = openStore(cfg.dataDir, {
+    storage: cfg.storage, keys, scope: cfg.tenant, keepExecutions: cfg.keepRuns ?? keepRunsFromEnv(),
     // The screenshots of cleaned-up runs, one folder at a time so thousands do not compete with people using the studio.
     onExecutionsRemoved: (ids) => {
       console.log(`Cleaned up the details of ${ids.length} old studio run(s); their results stay in the run history.`);
@@ -489,7 +491,7 @@ export async function startServer(cfg: ServerConfig) {
   const vaults = new Map<string, SecretVault>(); // testId -> in-memory secrets
   const windowsApps = cfg.windows?.allowedApps ?? allowedAppsFromEnv();
   const windowsDriverUrl = cfg.windows?.driverUrl ?? driverUrl();
-  // Integration secrets are always sealed, even when db.json itself is not encrypted.
+  // Integration secrets are always sealed, even when the rest of the data is not encrypted.
   const secretKeys = keys ?? new LocalKeyProvider(cfg.dataDir);
   // AI: the studio default from the environment, and each workspace's own choice on top (see docs/AI-PROVIDERS.md).
   const aiPolicy: AiPolicy = { ...aiPolicyFromEnv(), ...cfg.aiPolicy };
@@ -1708,7 +1710,7 @@ export async function startServer(cfg: ServerConfig) {
       if (alerts) await Promise.race([alerts.idle(), new Promise((r) => setTimeout(r, 5000))]);
       runQueue.length = 0; // queued runs never start
       for (const r of runs.values()) r.stop();
-      store.flushNow();
+      store.close();
       for (const c of clients.keys()) c.terminate();
       wss.close();
       // close() alone waits for every keep-alive socket a browser still holds open;
@@ -1782,6 +1784,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   process.on('unhandledRejection', (e) => { console.error('Unhandled rejection (the server keeps running):', e); });
   let scripts: ScriptsConfig | false;
   let backups: BackupsConfig | false;
+  let storage: StorageKind | undefined;
+  try { storage = storageFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
   try { keepRunsFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
   try { backups = backupsFromEnv(); } catch (e) { console.error((e as Error).message); process.exit(1); }
   try { scripts = scriptsFromEnv({ loopback: isLoopback, authMode }); } catch (e) { console.error((e as Error).message); process.exit(1); }
@@ -1792,7 +1796,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     probe.listen(port, host, () => probe.close(() => resolve()));
   });
   let studio: Awaited<ReturnType<typeof startServer>> | undefined;
-  startServer({ featureDefaults, welcome: process.env.WELCOME !== 'off', port, host, dataDir, token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts, backups }).then((s) => {
+  startServer({ featureDefaults, welcome: process.env.WELCOME !== 'off', port, host, dataDir, storage, token, allowedHosts, encryptAtRest, rateLimit, extensionOrigins, auth: authMode, proxyAuth, sso, setupToken: process.env.SETUP_TOKEN, integrations, browserNetwork, planner, logs, grid: process.env.GRID === 'off' ? false : undefined, scripts, backups }).then((s) => {
     studio = s;
     // Whatever ends the process (a signal, process.exit, a crash), what is still only in memory is written first.
     process.on('exit', () => s.store.flushNow());

@@ -61,6 +61,30 @@ export function unseal(s: Sealed, keys: KeyProvider, scope: string): string {
   }
 }
 
+/**
+ * One record of a database, sealed with a given key: IV (12 bytes), tag (16),
+ * ciphertext. `place` says where the record belongs (scope, collection, key),
+ * so a sealed record cannot be passed off as another one.
+ */
+export function sealRecord(plaintext: string, k: DataKey, place: string): Buffer {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', k.key, iv);
+  c.setAAD(Buffer.from(`healwright:record:${k.id}:${place}`));
+  const body = c.update(plaintext, 'utf8'), rest = c.final();
+  return Buffer.concat([iv, c.getAuthTag(), body, rest]);
+}
+
+export function openRecord(sealed: Uint8Array, k: DataKey, place: string): string {
+  const d = createDecipheriv('aes-256-gcm', k.key, sealed.subarray(0, 12));
+  d.setAAD(Buffer.from(`healwright:record:${k.id}:${place}`));
+  d.setAuthTag(sealed.subarray(12, 28));
+  try {
+    return Buffer.concat([d.update(sealed.subarray(28)), d.final()]).toString('utf8');
+  } catch {
+    throw new Error('Stored data could not be decrypted: the file was damaged or tampered with');
+  }
+}
+
 /** Accepts a 32-byte key as base64 or hex; anything else is treated as a passphrase and stretched with scrypt. */
 export function parseKey(material: string): Buffer {
   const m = material.trim();

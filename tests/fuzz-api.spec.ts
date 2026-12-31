@@ -99,7 +99,7 @@ test('tests saved before the checks are repaired on start: bad steps are turned 
   const dataDir = path.join(TMP, 'fuzz-legacy');
   rmSync(dataDir, { recursive: true, force: true });
   mkdirSync(dataDir, { recursive: true });
-  const first = await startServer({ port: 0, dataDir, ai: null, rateLimit: false, grid: false, encryptAtRest: false });
+  const first = await startServer({ port: 0, dataDir, ai: null, rateLimit: false, grid: false, encryptAtRest: false, storage: 'json' });
   const ws = (first.store.listWorkspaces?.() ?? [])[0]?.id ?? 'default';
   await first.close();
   const db = JSON.parse((await import('node:fs')).readFileSync(path.join(dataDir, 'db.json'), 'utf8'));

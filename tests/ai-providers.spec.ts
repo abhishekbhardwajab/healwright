@@ -9,7 +9,7 @@
 import { test, expect } from '@playwright/test';
 import http from 'node:http';
 import http2 from 'node:http2';
-import { readFileSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod/v4';
 import { startServer, type ServerConfig } from '../src/server/index.js';
@@ -22,6 +22,7 @@ import { aiFromEnv, aiSettingsFromEnv, checkSettings, detectProvider } from '../
 import { HealResponseSchema, PlanResponseSchema, AiUnavailableError, type HealRequest } from '../src/ai/types.js';
 import { FakeAi } from './fake-ai.js';
 import { TMP, type Server } from './helpers.js';
+import { storedText } from './stored.js';
 
 // ---------------------------------------------------------------------------
 // A local stand-in for any vendor's HTTP API
@@ -375,10 +376,9 @@ test('workspace AI settings: owners choose, keys are write-only and sealed, endp
   view = (await s2.vic.get(u2)).json;
   expect(view.settings).toEqual({ provider: 'openai-compatible', model: 'llama3.1' });
   expect(view.secretHints).toEqual({});
-  // Sealed at rest, even though db.json itself is not encrypted here.
-  const db = readFileSync(path.join(s2.dataDir, 'db.json'), 'utf8');
-  expect(db).not.toContain('sk-workspace-secret');
-  expect(db).toContain('"workspaceAi"');
+  // Sealed at rest, even though the database itself is not encrypted here.
+  await expect.poll(() => storedText(s2.dataDir)).toContain('workspaceAi ');
+  expect(storedText(s2.dataDir)).not.toContain('sk-workspace-secret');
   // The other workspace keeps the studio default.
   expect((await s2.admin.get(`/api/ai/status?workspace=${s2.other}`)).json).toMatchObject({ model: 'fake-model', source: 'studio' });
   expect((await s2.vic.get(`/api/ai/status?workspace=${s2.other}`)).status).toBe(404); // not a member

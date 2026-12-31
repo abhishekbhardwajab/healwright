@@ -3,7 +3,7 @@ import type { Environment, ResolvedEnvironment } from './types.js';
 
 /**
  * Environment secrets are sealed on their own with the tenant's data key (even
- * when db.json encryption is off). The environment and workspace ids are sealed
+ * when database encryption is off). The environment and workspace ids are sealed
  * with them and checked on open, so a blob copied to another environment or
  * workspace will not open.
  */

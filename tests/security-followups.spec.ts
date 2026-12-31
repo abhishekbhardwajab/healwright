@@ -18,6 +18,7 @@ import { MemoryBucketStore, RateLimiter } from '../src/server/rateLimit.js';
 import { incompatibility, injectionSignals, promptJson, riskFlags, selectAutoApplicable } from '../src/ai/guard.js';
 import type { Action, Execution, HealProposal, TestCase } from '../src/model/actions.js';
 import type { SnapshotElement } from '../src/ai/types.js';
+import { storedText } from './stored.js';
 
 const freshDir = (name: string) => { const d = path.join(TMP, 'sec-' + name); rmSync(d, { recursive: true, force: true }); mkdirSync(d, { recursive: true }); return d; };
 const sampleTest = (name: string): TestCase => toTest(name, [{ id: 'n', type: 'navigate', url: 'https://app.example/login', pageAlias: 'page', timestamp: 1, metadata: { url: '' } } as Action]);
@@ -99,7 +100,7 @@ test.describe('L1 encryption at rest', () => {
     try {
       await request.post(`http://localhost:${ctx.server.port}/api/tests`, { data: { name: 'Server side secret flow', actions: [] } });
       await waitFlush();
-      expect(readFileSync(path.join(ctx.dataDir, 'db.json'), 'utf8')).not.toContain('Server side secret flow');
+      expect(storedText(ctx.dataDir)).not.toContain('Server side secret flow');
     } finally { await ctx.server.close(); }
 
     const dir = freshDir('enc-off');
@@ -107,7 +108,7 @@ test.describe('L1 encryption at rest', () => {
     try {
       await request.post(`http://localhost:${off.port}/api/tests`, { data: { name: 'plain flow', actions: [] } });
       await waitFlush();
-      expect(readFileSync(path.join(dir, 'db.json'), 'utf8')).toContain('plain flow');
+      expect(storedText(dir)).toContain('plain flow');
     } finally { await off.close(); }
   });
 });

@@ -11,11 +11,14 @@ import { LocalKeyProvider } from '../src/store/crypto.js';
 import { JsonFileStore } from '../src/store/Store.js';
 import type { TestCase } from '../src/model/actions.js';
 import { ROOT, TMP } from './helpers.js';
+import { reopen } from './stored.js';
 
 const fresh = (name: string) => { const d = path.join(TMP, 'backups', name); rmSync(d, { recursive: true, force: true }); mkdirSync(d, { recursive: true }); return d; };
 const tc = (id: string): TestCase => ({ id, name: id, projectId: 'default', createdAt: 1, updatedAt: 1, viewport: { width: 1280, height: 800 }, variables: {}, actions: [] });
-const names = (dir: string) => new JsonFileStore(dir, { keys: new LocalKeyProvider(dir, {}) }).listTests().map((t) => t.name).sort();
-const save = (dir: string, ...ids: string[]) => { const s = new JsonFileStore(dir, { keys: new LocalKeyProvider(dir, {}) }); for (const id of ids) s.saveTest(tc(id)); s.flushNow(); };
+const names = (dir: string) => { const s = reopen(dir); try { return s.listTests().map((t) => t.name).sort(); } finally { s.close(); } };
+const save = (dir: string, ...ids: string[]) => { const s = reopen(dir); for (const id of ids) s.saveTest(tc(id)); s.close(); };
+/** The data as the studio kept it before it had a database. */
+const saveJson = (dir: string, ...ids: string[]) => { const s = new JsonFileStore(dir, { keys: new LocalKeyProvider(dir, {}) }); for (const id of ids) s.saveTest(tc(id)); s.flushNow(); };
 async function cli(args: string[], env: NodeJS.ProcessEnv = {}) {
   let out = '', err = '';
   const code = await main(['backup', ...args], { out: (s) => { out += s + '\n'; }, err: (s) => { err += s + '\n'; }, cwd: ROOT, env });
@@ -52,6 +55,18 @@ test('a test saved just before the studio is stopped is still there', async () =
     } finally { s.p.kill('SIGKILL'); }
     expect(names(dir)).toContain(`saved before ${signal}`);
   }
+});
+
+test('a studio that is killed starts again with everything saved up to then', async () => {
+  const dir = fresh('killed'), port = await freePort();
+  let s = await studio(dir, port);
+  try {
+    for (let i = 0; i < 20; i++) expect((await fetch(`${s.url}/api/tests`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: `n${i}`, actions: [] }) })).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 500));
+    await stop(s.p, 'SIGKILL');
+    s = await studio(dir, port);
+    expect(await (await fetch(`${s.url}/api/tests`)).json()).toHaveLength(20);
+  } finally { s.p.kill('SIGKILL'); }
 });
 
 test('the studio backs itself up, and restoring goes back to that state on the next start', async () => {
@@ -117,7 +132,7 @@ test('unchanged files are linked, changed ones copied, and old backups are dropp
   expect(await pruneBackups(o)).toEqual([first.id]);
   expect((await listBackups(o)).map((b) => b.id)).toEqual([third.id, second.id]);
   expect(readFileSync(at(third.id, 'same.csv'), 'utf8')).toBe('same'); // still whole without the one it was linked from
-  if (process.platform !== 'win32') expect(statSync(path.join(dir, 'backups', third.id, 'db.json')).mode & 0o077).toBe(0);
+  if (process.platform !== 'win32') expect(statSync(path.join(dir, 'backups', third.id, 'healwright.db')).mode & 0o077).toBe(0);
 });
 
 test('a backup is made only when due, and a failure keeps the older ones and is retried', async () => {
@@ -163,7 +178,7 @@ test('restore refuses damaged backups, unknown ones and a missing key, and can b
   expect((await cli(['cancel', ...args])).out).toContain('cancelled');
   expect(await applyPendingRestore(dir)).toBeUndefined();
 
-  writeFileSync(path.join(dir, 'backups', b.id, 'db.json'), '{}');
+  writeFileSync(path.join(dir, 'backups', b.id, 'healwright.db'), '{}');
   expect((await cli(['restore', 'latest', ...args])).err).toContain('damaged');
 });
 
@@ -171,4 +186,45 @@ test('settings', () => {
   expect(backupsFromEnv({ BACKUPS: 'off' })).toBe(false);
   expect(backupsFromEnv({ BACKUP_DIR: '/b', BACKUP_EVERY_HOURS: '6', BACKUP_KEEP: '30' })).toEqual({ dir: '/b', everyHours: 6, keep: 30 });
   expect(() => backupsFromEnv({ BACKUP_KEEP: '0' })).toThrow(/BACKUP_KEEP/);
+});
+
+test('a backup from before the studio had a database can still be restored, and going back again too', async () => {
+  const dir = fresh('from-json');
+  saveJson(dir, 'old');
+  const old = await createBackup({ dataDir: dir }, 'manual');
+  save(dir, 'newer'); // moves the data into the database
+  expect(names(dir)).toEqual(['newer', 'old']);
+
+  expect((await cli(['restore', old.id, '--data-dir', dir])).code).toBe(0);
+  const { saved } = (await applyPendingRestore(dir))!;
+  expect(names(dir)).toEqual(['old']);
+
+  expect((await cli(['restore', saved!, '--data-dir', dir])).code).toBe(0);
+  await applyPendingRestore(dir);
+  expect(names(dir)).toEqual(['newer', 'old']);
+});
+
+test('a backup made while the studio is saving holds everything saved so far', async () => {
+  const dir = fresh('busy');
+  save(dir, 'a');
+  const s = reopen(dir);
+  s.saveTest(tc('b')); s.flushNow(); // still in the write-ahead log
+  const b = await createBackup({ dataDir: dir }, 'manual');
+  s.saveTest(tc('c')); s.close();
+  expect(readdirSync(path.join(dir, 'backups', b.id)).sort()).toEqual(['backup.json', 'healwright.db']);
+  expect((await cli(['restore', b.id, '--data-dir', dir])).code).toBe(0);
+  await applyPendingRestore(dir);
+  expect(names(dir)).toEqual(['a', 'b']);
+});
+
+test('a database that no longer opens can be replaced by a backup', async () => {
+  const dir = fresh('damaged');
+  save(dir, 'good');
+  const b = await createBackup({ dataDir: dir }, 'manual');
+  writeFileSync(path.join(dir, 'healwright.db'), 'not a database');
+  expect(() => reopen(dir)).toThrow();
+  await expect(createBackup({ dataDir: dir }, 'manual')).rejects.toThrow();
+  expect((await cli(['restore', b.id, '--data-dir', dir])).code).toBe(0);
+  await applyPendingRestore(dir);
+  expect(names(dir)).toEqual(['good']);
 });

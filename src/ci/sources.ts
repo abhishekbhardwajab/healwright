@@ -8,7 +8,9 @@ import path from 'node:path';
 import type { TestCase, TestQuarantine } from '../model/actions.js';
 import { sanitizeQuarantine } from '../model/quarantine.js';
 import { normalizeActions, normalizeVariables } from '../model/validate.js';
-import { JsonFileStore, type Store } from '../store/Store.js';
+import { dataFile } from '../store/open.js';
+import { SQLITE_FILE, SqliteStore } from '../store/SqliteStore.js';
+import { JsonFileStore, type MemoryStore } from '../store/Store.js';
 import { LocalKeyProvider, isSealed } from '../store/crypto.js';
 import type { LoadedTest } from './types.js';
 import { FileSnapshotStore, type BaselineMeta, type SnapshotKey, type SnapshotStore } from '../visual/store.js';
@@ -132,12 +134,21 @@ export class StoreSource implements TestSource {
   /** The studio's own baselines (<data-dir>/snapshots). Written only with --update-snapshots. */
   baselines() { return new FileSnapshotStore(path.join(this.dataDir, 'snapshots')); }
 
-  open(): Store {
-    const db = path.join(this.dataDir, 'db.json');
-    if (!existsSync(db)) throw new ConfigError(`No studio database at ${db}`);
+  open(): MemoryStore {
+    const db = dataFile(this.dataDir);
+    if (!db) throw new ConfigError(`No studio database in ${this.dataDir}`);
+    const hasKey = !!process.env.DATA_KEY || existsSync(path.join(this.dataDir, '.data-key'));
+    if (path.basename(db) === SQLITE_FILE) {
+      try {
+        return new SqliteStore(this.dataDir, { keys: hasKey ? new LocalKeyProvider(this.dataDir) : null, scope: this.tenant, readOnly: true });
+      } catch (e) {
+        const m = (e as Error).message;
+        throw new ConfigError(!hasKey && /encrypted/.test(m) ? 'The studio database is encrypted. Set DATA_KEY to the key it was written with.' : m);
+      }
+    }
     let sealed: boolean;
     try { sealed = isSealed(JSON.parse(readFileSync(db, 'utf8'))); } catch (e) { throw new ConfigError(`${db}: ${(e as Error).message}`); }
-    if (sealed && !process.env.DATA_KEY && !existsSync(path.join(this.dataDir, '.data-key'))) {
+    if (sealed && !hasKey) {
       throw new ConfigError('The studio database is encrypted. Set DATA_KEY to the key it was written with.');
     }
     // keys only when sealed: a plaintext store is then read as-is and never migrated.
@@ -150,7 +161,8 @@ export class StoreSource implements TestSource {
 
   async load(): Promise<LoadedTest[]> {
     const src = this.describe();
-    return this.open().listTests().map((test) => ({ test, source: src }));
+    const store = this.open();
+    try { return store.listTests().map((test) => ({ test, source: src })); } finally { store.close(); }
   }
 }
 

@@ -24,6 +24,7 @@ import { startServer, type ServerConfig } from '../src/server/index.js';
 import { main } from '../src/cli/main.js';
 import { FakeAi } from './fake-ai.js';
 import { TMP, type Server } from './helpers.js';
+import { storedText } from './stored.js';
 
 type Script = (r: JudgeRequest) => Partial<JudgeResponse> | Promise<Partial<JudgeResponse>>;
 const answer = (o: Partial<JudgeResponse>): JudgeResponse => ({ reasoning: 'ok', unsupportedClaims: [], issues: [], score: 1, verdict: 'pass', ...o });
@@ -357,7 +358,7 @@ test('workspace jury: owners set seats and keys, viewers see who judges, keys ar
   // Viewers see which models judge, not endpoints or key hints.
   view = (await vic.get(url)).json;
   expect(view.jurors[1]).toEqual({ kind: 'custom', settings: { provider: 'openai-compatible', model: 'judge-b' }, secretHints: {} });
-  expect(readFileSync(path.join(dataDir, 'db.json'), 'utf8')).not.toContain('secret-9876');
+  expect(storedText(dataDir)).not.toContain('secret-9876');
 
   // Saving again without keys keeps them (same provider and endpoint).
   const again = await own.put(url, { mode: 'jury+escalate', jurors: [{ kind: 'workspace' }, { ...seat('judge-b'), secrets: {} }, { ...seat('judge-c'), secrets: {} }], chair: { ...seat('chair-x'), secrets: {} } });

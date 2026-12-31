@@ -9,6 +9,7 @@ import { LocalKeyProvider } from '../src/store/crypto.js';
 import { issueToken } from '../src/team/auth.js';
 import type { Execution, TestCase } from '../src/model/actions.js';
 import { TMP } from './helpers.js';
+import { reopen } from './stored.js';
 
 const fresh = (name: string) => { const d = path.join(TMP, `limits-${name}`); rmSync(d, { recursive: true, force: true }); mkdirSync(d, { recursive: true }); return d; };
 const aTest = (id: string) => ({ id, name: id, projectId: 'default', createdAt: 1, updatedAt: 1, viewport: { width: 800, height: 600 }, variables: {}, actions: [] }) as TestCase;
@@ -67,7 +68,9 @@ test.describe('old studio runs are cleaned up', () => {
       expect(existsSync(path.join(dir, 'artifacts', 'exec-49', 'step-0.jpg'))).toBe(true);
     } finally { await s.close(); }
     // What was written reads back.
-    expect(new JsonFileStore(dir, { keys: new LocalKeyProvider(dir) }).listExecutions('t').length).toBe(19);
+    const again = reopen(dir);
+    expect(again.listExecutions('t').length).toBe(19);
+    again.close();
   });
 
   test('STUDIO_RUNS_KEEP is a number or "all"; a typo is refused', () => {
@@ -80,7 +83,7 @@ test.describe('old studio runs are cleaned up', () => {
 
 test('when saving fails the studio keeps running, refuses new changes, still deletes, and recovers', async () => {
   const dir = fresh('full');
-  const s = await startServer({ port: 0, dataDir: dir, ai: null, grid: false });
+  const s = await startServer({ port: 0, dataDir: dir, ai: null, grid: false, storage: 'json' });
   const api = (method: string, p: string, body?: unknown) => fetch(`http://localhost:${s.port}${p}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   try {
     const t = await (await api('POST', '/api/tests', { name: 'before', actions: [] })).json() as TestCase;

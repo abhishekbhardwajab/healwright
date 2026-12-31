@@ -59,6 +59,6 @@ With rate limits off, to see what the server itself can take, it handled 300 act
 
 ## Remaining limits (not fixed)
 
-- **Whole-file store.** Every save rewrites `db.json` and everyone waits while it does: about 0.5 s with 5,000 history records and 5,000 studio runs, and about 1.5 s at the caps (50,000 history records, 5,000 studio runs; it was 4 s with 50,000 of each). The real fix is the Postgres store from `docs/schema.sql` (or SQLite for single-node), which the `Store` port already allows.
+- **Data in memory.** Since the studio moved to a database ([STORAGE.md](STORAGE.md)) a save takes under 1 ms whatever the size (it was 0.8 s at the default caps), but everything except studio runs is still loaded at start: about 1.2 s with 50,000 history records.
 - **list-tests / run-history** sort in memory. Since 2026-12-26 both can be read in pages (`?limit=`, then `?cursor=` with the `X-Next-Cursor` of the page before), the studio asks for tests without their steps (`?view=list`), and responses are compressed. The numbers above are from before that.
 - **Single process.** Rate limiter, SSO state and sessions are in memory; running more than one instance needs the pluggable shared stores (`BucketStore`, `SsoStateStore`).
