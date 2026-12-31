@@ -11,19 +11,18 @@ Nothing has to be rewritten or recorded again.
 
 ## How it works
 
-1. **Add the project.** On the **🧪 Script suites** page press **Add a suite**,
-   then either upload a `.zip` / `.tar.gz` of the test project or give its git
-   repository (https clone URL, branch, optional folder and a read-only access
-   token for private repositories).
-2. **Say how to run it.** Pick a runtime (Node.js, Python, Java with Maven or
-   Gradle, .NET, Cypress, or any shell command). Each fills in a sensible
-   install step and test command, which you can change, e.g. `npm ci` +
-   `npx playwright test --reporter=junit`, or `mvn -B test`.
-3. **Point at the results.** List the result files, e.g.
-   `**/target/surefire-reports/*.xml`. healwright reads JUnit XML (written by
-   practically every framework), TRX (`dotnet test`) and healwright's own
-   `results.json`. With no result files, the exit code decides pass or fail.
-4. **Schedule it.** Add one or more schedules ("Every weekday 07:00", or any
+1. **Paste the link.** On the **Script suites** page press **Add your tests**
+   and paste the link to your repository: the address of its page, of a branch
+   or folder in it, or the clone address. No repository? Choose a `.zip` or
+   `.tar.gz` of the project instead. For a private repository, healwright asks
+   for a read-only access token.
+2. **Check what was found.** healwright reads the project and lists the suites
+   in it, with the command, install step, result files and container image
+   already filled in. Untick what you do not want. Under **How it will run** you
+   can change the name, install step and command, and under **Settings your
+   tests read** you can fill in the variables your code expects.
+3. **Press Add and run.** The first run starts and its results appear below.
+4. **Schedule it.** Press **Edit** on the suite and add one or more schedules ("Every weekday 07:00", or any
    cron expression) in your time zone.
 5. **Send the results.** Pick destinations from the workspace's **🔔 Alerts**
    settings and, for each, when it hears about a run: **every run**, **only
@@ -32,7 +31,37 @@ Nothing has to be rewritten or recorded again.
 Each run shows its status, every test case with its error, the full output,
 the commit (git suites), and which destinations were told.
 
-### What the frameworks need
+![What healwright found in a repository](screenshots/suite-import.png)
+
+### What healwright recognises
+
+| Project | How it knows |
+| --- | --- |
+| Java with Maven or Gradle | `pom.xml`, `build.gradle(.kts)`. A Maven profile that picks other tests (`-Papi`) becomes a suite of its own |
+| Playwright, Cypress, WebdriverIO, Jest, Vitest, Mocha, Cucumber | `package.json`, its lockfile and scripts. Other tools run through `npm test` |
+| pytest, Robot Framework, Behave | `requirements*.txt`, `pyproject.toml`, `Pipfile`, `.robot` files |
+| .NET | test projects (`Microsoft.NET.Test.Sdk`) |
+| Anything else | `run-tests.sh` or `test.sh` at the top, or **Set it up by hand** |
+
+- **Browsers.** Selenium projects get the studio's browser grid when it is
+  available. If the code reads the address from another variable, such as
+  `HUB_URL`, that variable is filled in too. If it reads none, a note says so.
+- **Missing programs.** Without containers, tests run on the studio's own
+  machine. If Maven, Node.js or Python is not installed there, healwright says so
+  before you run.
+- **Safety.** Looking at a project only reads files: nothing from it is run or
+  kept, and only owners can do it. The same git rules apply as for a run.
+- It works from the files alone, so check the first run. Tests that need a
+  database or a site of their own still need those.
+
+### Setting it up by hand
+
+**Set it up by hand** opens the full form: pick a runtime, change the install
+step and command, and list the result files, e.g.
+`**/target/surefire-reports/*.xml`. healwright reads JUnit XML (written by
+practically every framework), TRX (`dotnet test`) and its own `results.json`.
+With no result files, the exit code decides pass or fail.
+
 
 | Framework | Install step | Command | Result files |
 | --- | --- | --- | --- |
@@ -295,6 +324,8 @@ Rules for runs from local files:
 | POST | `/api/scripts/cron` | any | `{cron, timezone}` → description and next 5 times |
 | GET | `/api/workspaces/:id/suites` | viewer | Suites (no secrets) |
 | POST | `/api/workspaces/:id/suites` | owner | Create |
+| POST | `/api/workspaces/:id/suite-inspect` | owner | `{url, token?}` → the suites and variables found, or `{needsToken}`. Saves nothing |
+| POST | `/api/workspaces/:id/suite-inspect/files?name=x.zip` | owner | The same for an archive sent as the raw body |
 | GET / PATCH / DELETE | `/api/workspaces/:id/suites/:sid` | viewer / owner / owner | Read (with file list), change, delete |
 | PUT | `/api/workspaces/:id/suites/:sid/files?name=x.zip` | owner | Upload the archive as the raw body |
 | POST | `/api/workspaces/:id/suites/:sid/runs` | editor | Run now; `{env}` changes the suite's variables (owners may add new ones) |

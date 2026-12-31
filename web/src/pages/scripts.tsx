@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { integrationsApi, scriptsApi, type Integration, type PublicSuite, type RuntimePreset, type ScriptRun, type ScriptRunSummary, type SuiteInput, type SuiteNotify, type Workspace } from '../api';
 import { Btn, Field, Modal } from '../panels';
 import { PageHeader } from '../nav';
+import { SuiteImport } from './suite-import';
 import { ago, dur } from './tests';
 
 type Info = Awaited<ReturnType<typeof scriptsApi.info>>;
@@ -39,6 +40,9 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
   const [integrations, setIntegrations] = useState<Integration[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PublicSuite | 'new' | null>(null);
+  const [importing, setImporting] = useState(false);
+  /** A link somebody pasted, carried over when they choose to fill in the form themselves. */
+  const [startUrl, setStartUrl] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [openRun, setOpenRun] = useState<string | null>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('run'));
   const [tick, setTick] = useState(0);
@@ -68,11 +72,11 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
       <div className="page-body">
         <PageHeader page="scripts">
           {info && <span className="text-xs text-slate-500" title={info.executor.description}>Runs in: {info.executor.id === 'docker' ? 'Docker' : 'this machine'}{info.running ? ` · ${info.running} running` : ''}{info.queued ? ` · ${info.queued} waiting` : ''}</span>}
-          {owner && <Btn title="Bring tests you already have, in any language" variant="primary" data-testid="new-suite" onClick={() => setEditing('new')}>+ Add a suite</Btn>}
+          {owner && <Btn title="Bring tests you already have, in any language" variant="primary" data-testid="new-suite" onClick={() => setImporting(true)}>+ Add your tests</Btn>}
         </PageHeader>
         {error && <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2" role="alert"><Icon name="warn" /> {error}</div>}
 
-        {suites && suites.length === 0 && <Empty info={info} owner={owner} onNew={() => setEditing('new')} />}
+        {suites && suites.length === 0 && <Empty info={info} owner={owner} onNew={() => setImporting(true)} />}
 
         {suites && suites.length > 0 && (
           <div className="grid gap-3 @3xl:grid-cols-2" data-testid="suite-list">
@@ -130,8 +134,14 @@ export function ScriptsPage({ workspace, refreshKey, onAlerts }: { workspace: Wo
           </div>
         )}
       </div>
+      {importing && info && (
+        <SuiteImport workspace={workspace} onClose={() => setImporting(false)}
+          onManual={(url) => { setImporting(false); setStartUrl(url); setEditing('new'); }}
+          onAdded={(added, runs) => { setImporting(false); setSelected(added.length === 1 ? added[0].id : null); if (runs[0]) pickRun(runs[0].id); setTick((n) => n + 1); }}
+          onPartly={() => setTick((n) => n + 1)} />
+      )}
       {editing && info && (
-        <SuiteEditor workspace={workspace} info={info} suite={editing === 'new' ? undefined : editing} integrations={integrations} onAlerts={onAlerts}
+        <SuiteEditor workspace={workspace} info={info} startUrl={editing === 'new' ? startUrl : ''} suite={editing === 'new' ? undefined : editing} integrations={integrations} onAlerts={onAlerts}
           onClose={() => setEditing(null)} onSaved={(s) => { setEditing(null); setSelected(s.id); setTick((n) => n + 1); }}
           onDeleted={() => { setEditing(null); setSelected(null); setTick((n) => n + 1); }} />
       )}
@@ -153,15 +163,15 @@ function Empty({ info, owner, onNew }: { info: Info | null; owner: boolean; onNe
       <div className="text-center space-y-1">
         <div className="empty-icon"><Icon name="scripts" size={20} /></div>
         <p className="font-medium">Run the tests you already have</p>
-        <p className="text-sm text-slate-500 max-w-xl mx-auto">Selenium in Java, Python, JavaScript or C#, Cypress, Playwright, WebdriverIO, pytest, Robot Framework, or any script. Upload the project or point at its git repository, run it here or on a schedule, and send the results to Slack, Teams, email or a webhook.</p>
+        <p className="text-sm text-slate-500 max-w-xl mx-auto">Selenium in Java, Python, JavaScript or C#, Cypress, Playwright, WebdriverIO, pytest, Robot Framework, or any script. Paste the link to your repository and healwright works out how to run it. Nothing in your code changes.</p>
       </div>
       <ol className="grid @3xl:grid-cols-3 gap-3 text-sm">
-        <li className="border border-slate-200 rounded-md p-3"><b>1. Add the project.</b> Upload a .zip, or give the git URL. Say how to install and run it, e.g. <code className="text-xs">mvn test</code>.</li>
-        <li className="border border-slate-200 rounded-md p-3"><b>2. Point at the results.</b> JUnit XML (every major framework writes it), TRX for .NET, or none: the exit code decides.</li>
+        <li className="border border-slate-200 rounded-md p-3"><b>1. Paste the link.</b> Or choose a .zip of the project. healwright reads it and finds the tests.</li>
+        <li className="border border-slate-200 rounded-md p-3"><b>2. Check and run.</b> See what was found, untick what you do not want, and press Add and run.</li>
         <li className="border border-slate-200 rounded-md p-3"><b>3. Schedule and share.</b> Pick when it runs and where results go: every run, only failures, or only when something changes.</li>
       </ol>
       {info && <p className="text-xs text-slate-500 text-center">Ready for: {info.runtimes.flatMap((r) => r.frameworks).filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</p>}
-      {owner ? <div className="text-center"><Btn title="Bring tests you already have, in any language" variant="primary" onClick={onNew}>+ Add your first suite</Btn></div> : <p className="text-center text-sm text-slate-500">Ask a workspace owner to add a suite.</p>}
+      {owner ? <div className="text-center"><Btn title="Bring tests you already have, in any language" variant="primary" onClick={onNew}>+ Add your tests</Btn></div> : <p className="text-center text-sm text-slate-500">Ask a workspace owner to add a suite.</p>}
     </div>
   );
 }
@@ -220,8 +230,8 @@ function RunDetail({ workspace, id, canRun, tick, onChanged }: { workspace: Work
 const linesToEnv = (s: string) => Object.fromEntries(s.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1)]; }));
 const envToLines = (e: Record<string, string>) => Object.entries(e).map(([k, v]) => `${k}=${v}`).join('\n');
 
-function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, onDeleted, onAlerts }: {
-  workspace: Workspace; info: Info; suite?: PublicSuite; integrations: Integration[];
+function SuiteEditor({ workspace, info, suite, startUrl = '', integrations, onClose, onSaved, onDeleted, onAlerts }: {
+  workspace: Workspace; info: Info; suite?: PublicSuite; startUrl?: string; integrations: Integration[];
   onClose: () => void; onSaved: (s: PublicSuite) => void; onDeleted: () => void; onAlerts: () => void;
 }) {
   const first = info.runtimes[0];
@@ -229,9 +239,9 @@ function SuiteEditor({ workspace, info, suite, integrations, onClose, onSaved, o
   const preset = info.runtimes.find((r) => r.id === runtime) as RuntimePreset;
   const [name, setName] = useState(suite?.name ?? '');
   const [framework, setFramework] = useState(suite?.framework ?? '');
-  const [sourceKind, setSourceKind] = useState<'upload' | 'git' | 'none'>(suite?.source.kind ?? 'upload');
+  const [sourceKind, setSourceKind] = useState<'upload' | 'git' | 'none'>(suite?.source.kind ?? (startUrl ? 'git' : 'upload'));
   const [file, setFile] = useState<File | null>(null);
-  const [gitUrl, setGitUrl] = useState(suite?.source.kind === 'git' ? suite.source.url : '');
+  const [gitUrl, setGitUrl] = useState(suite?.source.kind === 'git' ? suite.source.url : startUrl);
   const [gitRef, setGitRef] = useState(suite?.source.kind === 'git' ? suite.source.ref ?? '' : '');
   const [gitDir, setGitDir] = useState(suite?.source.kind === 'git' ? suite.source.dir ?? '' : '');
   const [gitToken, setGitToken] = useState('');

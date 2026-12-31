@@ -10,6 +10,7 @@ import { secretHint } from '../integrations/secrets.js';
 import { unpackArchive } from '../scripts/archive.js';
 import { CronError, describeCron, isValidTimeZone, nextRun, parseCron } from '../scripts/cron.js';
 import { checkGlob } from '../scripts/glob.js';
+import { inspectRepo, inspectUpload } from '../scripts/inspect.js';
 import type { ScriptService } from '../scripts/service.js';
 import { checkGitUrl, GIT_REF_RE, type GitPolicy, type SuiteSourceStore } from '../scripts/sources.js';
 import { NOTIFY_WHEN, RUNTIMES, runtimePreset, SuiteError, type NotifyWhen, type ScriptSuite, type SuiteNotify, type SuiteSchedule, type SuiteSource } from '../scripts/types.js';
@@ -255,6 +256,24 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
     return pub(s);
   }));
 
+  // Looks at a project and proposes how to run it. Reads files only: nothing is run and nothing is saved.
+  let looking = 0;
+  const look = async <T>(fn: () => T | Promise<T>): Promise<T> => {
+    if (looking >= 3) throw new HttpError(429, 'Other projects are being looked at right now; try again in a moment');
+    looking++;
+    try { return await fn(); } catch (e) { if (e instanceof SuiteError) throw new HttpError(400, e.message); throw e; } finally { looking--; }
+  };
+  const detectOpts = () => ({ executor: scripts.executorId, grid: scripts.gridAvailable });
+  app.post('/api/workspaces/:id/suite-inspect', wrap((req) => {
+    workspace(req, 'owner');
+    const link = str(req.body?.url, 'Repository link', 500, true)!;
+    const token = str(req.body?.token, 'Access token', 1000);
+    return look(async () => {
+      try { return await inspectRepo({ link, token, policy: d.git, ...detectOpts() }); }
+      catch (e) { if (e instanceof SuiteError && /needs an access token/.test(e.message)) return { needsToken: true, tokenRefused: !!token }; throw e; }
+    });
+  }));
+
   app.get('/api/workspaces/:id/suites/:sid', wrap(async (req) => {
     const s = suiteOf(req, 'viewer');
     return { ...pub(s), files: s.source.kind === 'upload' ? await d.sources.list(d.tenant, s.id, 300) : [] };
@@ -286,11 +305,23 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
     try { suiteOf(req, 'owner'); next(); }
     catch (e) { res.status(e instanceof HttpError ? e.status : 400).json({ error: (e as Error).message }); }
   };
-  app.put('/api/workspaces/:id/suites/:sid/files', ownerFirst, (req, res, next) => raw(req, res, (err?: unknown) => {
+  const readRaw: express.RequestHandler = (req, res, next) => raw(req, res, (err?: unknown) => {
     if ((err as { type?: string })?.type === 'entity.too.large') { res.status(413).json({ error: `The upload is larger than ${Math.round((d.maxUploadBytes ?? 100 * 1024 * 1024) / 1048576)} MB` }); return; }
     if (err) { next(err); return; }
     next();
-  }), wrap(async (req) => {
+  });
+  const wsOwnerFirst: express.RequestHandler = (req, res, next) => {
+    try { workspace(req, 'owner'); next(); }
+    catch (e) { res.status(e instanceof HttpError ? e.status : 400).json({ error: (e as Error).message }); }
+  };
+  app.post('/api/workspaces/:id/suite-inspect/files', wsOwnerFirst, readRaw, wrap((req) => {
+    const body = req.body as Buffer;
+    if (!Buffer.isBuffer(body) || !body.length) throw new HttpError(400, 'Send the .zip or .tar.gz as the request body');
+    const name = String(req.query.name ?? 'suite.zip').replace(/[^\w.\- ]/g, '_').slice(0, 120);
+    return look(() => inspectUpload(name, unpackArchive(name, body), detectOpts()));
+  }));
+
+  app.put('/api/workspaces/:id/suites/:sid/files', ownerFirst, readRaw, wrap(async (req) => {
     const p = who(req);
     const s = suiteOf(req, 'owner');
     const body = req.body as Buffer;
@@ -317,11 +348,7 @@ export function mountScriptRoutes(app: express.Express, d: ScriptRouteDeps) {
       next();
     } catch (e) { res.status(e instanceof HttpError ? e.status : 400).json({ error: (e as Error).message }); }
   };
-  app.post('/api/workspaces/:id/suites/:sid/local-runs', editorFirst, (req, res, next) => raw(req, res, (err?: unknown) => {
-    if ((err as { type?: string })?.type === 'entity.too.large') { res.status(413).json({ error: `The upload is larger than ${Math.round((d.maxUploadBytes ?? 100 * 1024 * 1024) / 1048576)} MB` }); return; }
-    if (err) { next(err); return; }
-    next();
-  }), wrap((req) => {
+  app.post('/api/workspaces/:id/suites/:sid/local-runs', editorFirst, readRaw, wrap((req) => {
     const p = who(req);
     const s = suiteOf(req, 'editor');
     const q = req.query as Record<string, unknown>;
